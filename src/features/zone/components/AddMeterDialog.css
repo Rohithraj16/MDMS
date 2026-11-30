@@ -62,10 +62,10 @@
 .add-meter-dialog__error {
 	margin: 0;
 	padding: 12px 14px;
-	border: 1px solid #fecaca;
+	border: 1px solid var(--danger-border);
 	border-radius: 8px;
-	background: #fef2f2;
-	color: #b91c1c;
+	background: var(--danger-background);
+	color: var(--danger-text);
 	font-size: 14px;
 }
 
@@ -93,12 +93,12 @@
 }
 
 .add-meter-dialog__button--primary {
-	background: #2563eb;
-	color: #ffffff;
+	background: var(--accent-color);
+	color: var(--accent-foreground);
 }
 
 .add-meter-dialog__button--primary:hover:not(:disabled) {
-	background: #1d4ed8;
+	filter: brightness(0.9);
 }
 
 .add-meter-dialog__button--secondary {

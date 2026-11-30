@@ -217,14 +217,14 @@
   flex-shrink: 0;
   place-items: center;
   border-radius: 50%;
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--info-background);
+  color: var(--info-text);
   font-size: 13px;
   font-weight: 700;
 }
 
 .users-id {
-  color: #2563eb;
+  color: var(--link-color);
   font-size: 13px;
 }
 

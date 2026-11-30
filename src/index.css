@@ -22,6 +22,32 @@
   --badge-warning-text: #92400e;
   --badge-neutral-background: #e5e7eb;
   --badge-neutral-text: #374151;
+  --accent-foreground: #ffffff;
+  --link-color: #2563eb;
+  --danger-background: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-text: #991b1b;
+  --success-background: #ecfdf5;
+  --success-border: #a7f3d0;
+  --success-text: #065f46;
+  --info-background: #eff6ff;
+  --info-border: #bfdbfe;
+  --info-text: #1d4ed8;
+  --warning-background: #fff7ed;
+  --warning-border: #fed7aa;
+  --warning-text: #c2410c;
+  --danger-button-foreground: #ffffff;
+
+  --surface: var(--surface-background);
+  --surface-bg: var(--surface-background);
+  --surface-primary: var(--surface-background);
+  --surface-secondary: var(--surface-muted);
+  --card-bg: var(--surface-background);
+  --input-background: var(--surface-background);
+  --hover: var(--surface-muted);
+  --border: var(--border-color);
+  --primary: var(--accent-color);
+  --primary-color: var(--accent-color);
 }
 
 :root[data-theme="dark"] {
@@ -45,6 +71,21 @@
   --badge-warning-text: #fde68a;
   --badge-neutral-background: #374151;
   --badge-neutral-text: #e5e7eb;
+  --accent-foreground: #111827;
+  --link-color: #93c5fd;
+  --danger-background: #450a0a;
+  --danger-border: #7f1d1d;
+  --danger-text: #fecaca;
+  --success-background: #052e16;
+  --success-border: #166534;
+  --success-text: #bbf7d0;
+  --info-background: #172554;
+  --info-border: #1e3a8a;
+  --info-text: #bfdbfe;
+  --warning-background: #431407;
+  --warning-border: #9a3412;
+  --warning-text: #fed7aa;
+  --danger-button-foreground: #ffffff;
 }
 
 * {

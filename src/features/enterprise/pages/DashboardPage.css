@@ -140,7 +140,7 @@
 }
 
 .dashboard-view-all {
-  color: #2563eb;
+  color: var(--link-color);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -180,8 +180,8 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: #fef2f2;
-  color: #dc2626;
+  background: var(--danger-background);
+  color: var(--danger-text);
   font-weight: 700;
 }
 
@@ -223,13 +223,13 @@
 }
 
 .alert-severity--critical {
-  background: #fef2f2;
-  color: #dc2626;
+  background: var(--danger-background);
+  color: var(--danger-text);
 }
 
 .alert-severity--high {
-  background: #fff7ed;
-  color: #c2410c;
+  background: var(--warning-background);
+  color: var(--warning-text);
 }
 
 .alert-time {

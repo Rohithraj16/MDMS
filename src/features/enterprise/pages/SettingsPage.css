@@ -22,8 +22,8 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #edf3ff;
-  color: #3978e8;
+  background: var(--info-background);
+  color: var(--info-text);
   font-size: 23px;
 }
 
@@ -47,8 +47,8 @@
   margin-left: auto;
   padding: 6px 11px;
   border-radius: 20px;
-  background: #edf3ff;
-  color: #3978e8;
+  background: var(--info-background);
+  color: var(--info-text);
   font-size: 11px;
   font-weight: 700;
 }
@@ -94,28 +94,28 @@
 }
 
 .retention-icon {
-  color: #3978e8;
-  background: #edf3ff;
+  color: var(--info-text);
+  background: var(--info-background);
 }
 
 .security-icon {
-  color: #8b5cf6;
-  background: #f3edff;
+  color: var(--info-text);
+  background: var(--info-background);
 }
 
 .audit-icon {
-  color: #0891b2;
-  background: #e7f8fc;
+  color: var(--info-text);
+  background: var(--info-background);
 }
 
 .localization-icon {
-  color: #0d9488;
-  background: #e6f7f4;
+  color: var(--success-text);
+  background: var(--success-background);
 }
 
 .notification-icon {
-  color: #d97706;
-  background: #fff5e5;
+  color: var(--warning-text);
+  background: var(--warning-background);
 }
 
 .settings-fields-grid {
@@ -218,12 +218,12 @@
 }
 
 .settings-info-card {
-  background: #f5f8ff;
-  border-color: #e2eaff;
+  background: var(--info-background);
+  border-color: var(--info-border);
 }
 
 .settings-info-icon {
-  color: #3978e8;
+  color: var(--info-text);
   font-size: 23px;
 }
 
@@ -279,15 +279,15 @@
 }
 
 .settings-feedback-success {
-  border: 1px solid #b9e6ca;
-  background: #effaf3;
-  color: #18733b;
+  border: 1px solid var(--success-border);
+  background: var(--success-background);
+  color: var(--success-text);
 }
 
 .settings-feedback-info {
-  border: 1px solid #c9d9f5;
-  background: #f1f6ff;
-  color: #285a9e;
+  border: 1px solid var(--info-border);
+  background: var(--info-background);
+  color: var(--info-text);
 }
 
 .settings-actions {
@@ -320,11 +320,11 @@
 .settings-save-button {
   border: 1px solid var(--primary-color, #2563eb);
   background: var(--primary-color, #2563eb);
-  color: #fff;
+  color: var(--accent-foreground);
 }
 
 .settings-save-button:hover {
-  background: #1d4ed8;
+  filter: brightness(0.9);
 }
 
 @media (max-width: 1000px) {
