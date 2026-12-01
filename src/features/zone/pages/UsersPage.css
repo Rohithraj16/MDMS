@@ -8,7 +8,7 @@
 	border: 1px solid var(--border-color, #e5e7eb);
 	border-radius: 6px;
 	background: var(--card-bg, #ffffff);
-	color: #2563eb;
+	color: var(--link-color);
 	font: inherit;
 	font-size: 12px;
 	font-weight: 600;
@@ -29,8 +29,8 @@
 	padding: 12px 14px;
 	border: 1px solid #fecaca;
 	border-radius: 8px;
-	background: #fef2f2;
-	color: #b91c1c;
+	background: var(--danger-background);
+	color: var(--danger-text);
 }
 
 .zone-users__backdrop {

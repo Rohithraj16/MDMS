@@ -9,7 +9,7 @@
   min-height: 220px;
   padding: 32px 20px;
   text-align: center;
-  background: var(--surface-primary, #ffffff);
+  background: var(--surface-background);
   border: 1px dashed var(--border-color, #d1d5db);
   border-radius: 12px;
 }

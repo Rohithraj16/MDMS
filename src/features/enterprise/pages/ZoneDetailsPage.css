@@ -16,7 +16,7 @@
 }
 
 .zone-breadcrumb a {
-  color: #2563eb;
+  color: var(--link-color);
   text-decoration: none;
 }
 
@@ -67,12 +67,12 @@
   flex-shrink: 0;
   place-items: center;
   border-radius: 13px;
-  background: #eff6ff;
+  background: var(--info-background);
   font-size: 25px;
 }
 
 .zone-overview-label {
-  color: #2563eb;
+  color: var(--info-text);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 1.1px;

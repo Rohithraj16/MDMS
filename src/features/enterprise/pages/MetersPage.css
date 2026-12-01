@@ -158,7 +158,7 @@
 }
 
 .meter-id {
-  color: #2563eb;
+  color: var(--link-color);
   font-size: 13px;
 }
 

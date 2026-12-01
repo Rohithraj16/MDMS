@@ -5,7 +5,7 @@
 
 .meter-details__back-link,
 .meter-details__customers-link {
-	color: #2563eb;
+	color: var(--link-color);
 	font-size: 14px;
 	font-weight: 600;
 	text-decoration: none;
@@ -80,8 +80,8 @@
 
 .meter-details__error {
 	border: 1px solid #fecaca;
-	background: #fef2f2;
-	color: #b91c1c;
+	background: var(--danger-background);
+	color: var(--danger-text);
 }
 
 @media (max-width: 700px) {

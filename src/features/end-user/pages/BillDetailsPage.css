@@ -1,8 +1,8 @@
 .bill-details-page { max-width: 1100px; margin: 0 auto; }
 .bill-details-state { padding: 24px 0; color: var(--text-secondary); }
-.bill-details-error { padding: 14px; background: #fef2f2; color: #991b1b; border-radius: 8px; }
+.bill-details-error { padding: 14px; background: var(--danger-background); color: var(--danger-text); border-radius: 8px; }
 .bill-details-demo-note { padding: 10px 12px; border-radius: 8px; background: var(--surface-muted); color: var(--text-secondary); font-size: .85rem; }
-.bill-print-button { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent-color); color: white; font: inherit; cursor: pointer; }
+.bill-print-button { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent-color); color: var(--accent-foreground); font: inherit; cursor: pointer; }
 .bill-summary { display: flex; flex-wrap: wrap; gap: 12px; padding: 18px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--surface-background); }
 .bill-summary > div { display: flex; flex: 1 1 150px; flex-direction: column; align-items: flex-start; gap: 7px; }
 .bill-summary span { color: var(--text-secondary); font-size: .82rem; }

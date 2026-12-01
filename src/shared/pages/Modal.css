@@ -15,8 +15,8 @@
   max-height: 85vh;
   overflow-y: auto;
   border-radius: 12px;
-  background: #ffffff;
-  color: #111827;
+  background: var(--surface-background);
+  color: var(--text-primary);
   box-shadow: 0 20px 25px rgba(0, 0, 0, 0.15);
 }
 
@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .modal__header h2 {
@@ -36,7 +36,7 @@
 .modal__close {
   border: none;
   background: transparent;
-  color: #6b7280;
+  color: var(--text-secondary);
   font-size: 1.75rem;
   cursor: pointer;
 }
@@ -50,11 +50,11 @@
   justify-content: flex-end;
   gap: 0.75rem;
   padding: 1rem 1.25rem;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--border-color);
 }
 .confirm-dialog__danger {
   background: #dc2626;
-  color: #ffffff;
+  color: var(--danger-button-foreground);
   border: none;
   padding: 0.5rem 1rem;
   border-radius: 6px;

@@ -5,7 +5,7 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
-  background: var(--surface-secondary, #f3f4f6);
+  background: var(--surface-muted);
   border: 1px solid var(--border-color, #e5e7eb);
   border-radius: 8px;
 }
@@ -30,14 +30,14 @@
 }
 
 .time-range-toggle__button.active {
-  background: var(--surface-primary, #ffffff);
-  color: var(--primary-color, #2563eb);
+  background: var(--surface-background);
+  color: var(--accent-color);
   font-weight: 600;
   box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
 }
 
 .time-range-toggle__button:focus-visible {
-  outline: 2px solid var(--primary-color, #2563eb);
+  outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
 

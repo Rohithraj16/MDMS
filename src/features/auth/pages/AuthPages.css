@@ -45,7 +45,7 @@
 	font-size: 1rem;
 }
 .auth-field input[aria-invalid="true"] {
-	border-color: #dc2626;
+	border-color: var(--danger-text);
 }
 
 .auth-password {
@@ -68,15 +68,15 @@
 
 .auth-error {
 	margin: 4px 0 0;
-	color: #dc2626;
+	color: var(--danger-text);
 	font-size: 0.85rem;
 }
 .auth-success {
 	padding: 12px;
 	margin-bottom: 16px;
 	border-radius: 8px;
-	background: #ecfdf5;
-	color: #065f46;
+	background: var(--success-background);
+	color: var(--success-text);
 	font-size: 0.9rem;
 }
 
@@ -99,7 +99,7 @@
 	border: none;
 	border-radius: 8px;
 	background: var(--primary, #2563eb);
-	color: #fff;
+	color: var(--accent-foreground);
 	font-size: 1rem;
 	cursor: pointer;
 }

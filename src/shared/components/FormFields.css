@@ -34,13 +34,13 @@
 }
 
 .form-field__input--error {
-	border-color: #dc2626;
+	border-color: var(--danger-text);
 }
 
 .form-field__error {
 	margin: 0;
 	font-size: 0.8rem;
-	color: #dc2626;
+	color: var(--danger-text);
 }
 
 .password-field {

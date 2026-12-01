@@ -3,7 +3,7 @@
 	margin-bottom: 20px;
 	border-radius: 12px;
 	background: var(--primary, #2563eb);
-	color: #fff;
+	color: var(--accent-foreground);
 }
 .welcome-banner h2 {
 	margin: 0 0 4px;
@@ -83,7 +83,7 @@
 }
 .period-selector__btn--active {
 	background: var(--primary, #2563eb);
-	color: #fff;
+	color: var(--accent-foreground);
 }
 
 .chart {
@@ -146,11 +146,11 @@
 	padding: 12px 16px;
 	margin-bottom: 20px;
 	border-radius: 8px;
-	background: #fef2f2;
-	color: #991b1b;
+	background: var(--danger-background);
+	color: var(--danger-text);
 }
 .dash-error button {
-	border: 1px solid #991b1b;
+	border: 1px solid var(--danger-text);
 	border-radius: 6px;
 	background: none;
 	color: inherit;

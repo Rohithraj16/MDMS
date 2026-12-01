@@ -30,7 +30,7 @@
 	font-size: 1rem;
 }
 .profile-field input[aria-invalid="true"] {
-	border-color: #dc2626;
+	border-color: var(--danger-text);
 }
 .profile-check {
 	display: flex;
@@ -40,7 +40,7 @@
 }
 .profile-error {
 	margin: 4px 0 0;
-	color: #dc2626;
+	color: var(--danger-text);
 	font-size: 0.85rem;
 }
 .profile-success {
@@ -53,7 +53,7 @@
 	border: none;
 	border-radius: 8px;
 	background: var(--accent-color, #2563eb);
-	color: #fff;
+	color: var(--accent-foreground);
 	cursor: pointer;
 }
 .profile-save:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }

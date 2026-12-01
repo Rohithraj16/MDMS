@@ -120,7 +120,7 @@
 	border: 0;
 	border-radius: 7px;
 	background: var(--accent-color);
-	color: #ffffff;
+	color: var(--accent-foreground);
 	font: inherit;
 	font-weight: 600;
 	cursor: pointer;
@@ -147,14 +147,14 @@
 
 .zone-settings__error {
 	border: 1px solid #fecaca;
-	background: #fef2f2;
-	color: #b91c1c;
+	background: var(--danger-background);
+	color: var(--danger-text);
 }
 
 .zone-settings__success {
 	border: 1px solid #bbf7d0;
-	background: #f0fdf4;
-	color: #166534;
+	background: var(--success-background);
+	color: var(--success-text);
 }
 
 @media (max-width: 700px) {
