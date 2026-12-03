@@ -1,0 +1,95 @@
+using MDMS.Application.Common;
+using MDMS.Application.Customers;
+using MDMS.Application.Meters;
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace MDMS.Infrastructure.Repositories;
+
+public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQueries
+{
+    private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
+    { "name", "email", "status", "meterCount", "zoneName" };
+
+    public async Task<PagedResult<CustomerListItemDto>> GetPagedAsync(
+        PagedQuery query, Guid? zoneId = null, UserStatus? status = null, CancellationToken cancellationToken = default)
+    {
+        var sortBy = string.IsNullOrWhiteSpace(query.SortBy) ? "name" : query.SortBy.Trim();
+        if (!AllowedSortFields.Contains(sortBy))
+            throw new InvalidPagedQueryException("sortBy", "sortBy must be one of: email, meterCount, name, status, zoneName.");
+        if (status.HasValue && !Enum.IsDefined(status.Value))
+            throw new InvalidPagedQueryException("status", "status is not a supported user status.");
+        var sortDir = string.IsNullOrWhiteSpace(query.SortDir) ? "asc" : query.SortDir.Trim();
+        if (!sortDir.Equals("asc", StringComparison.OrdinalIgnoreCase) && !sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidPagedQueryException("sortDir", "sortDir must be either 'asc' or 'desc'.");
+        if (query.Search is { Length: > 200 })
+            throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
+
+        IQueryable<User> customers = dbContext.Users.AsNoTracking().Where(user => user.Role == Role.Customer);
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var search = query.Search.Trim();
+            customers = customers.Where(user => user.Name.Contains(search) || user.Email.Contains(search) || user.Phone.Contains(search));
+        }
+        if (zoneId.HasValue) customers = customers.Where(user => user.ZoneId == zoneId.Value);
+        if (status.HasValue) customers = customers.Where(user => user.Status == status.Value);
+
+        var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = sortBy.ToLowerInvariant() switch
+        {
+            "name" => descending ? customers.OrderByDescending(user => user.Name) : customers.OrderBy(user => user.Name),
+            "email" => descending ? customers.OrderByDescending(user => user.Email) : customers.OrderBy(user => user.Email),
+            "status" => descending ? customers.OrderByDescending(user => user.Status) : customers.OrderBy(user => user.Status),
+            "metercount" => descending ? customers.OrderByDescending(user => user.OwnedMeters.Count()) : customers.OrderBy(user => user.OwnedMeters.Count()),
+            "zonename" => descending ? customers.OrderByDescending(user => user.Zone!.Name) : customers.OrderBy(user => user.Zone!.Name),
+            _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
+        };
+        var totalCount = await customers.CountAsync(cancellationToken);
+        var page = query.Page;
+        var pageSize = query.PageSize;
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+        var items = await ordered.Skip(skip).Take(pageSize)
+            .Select(user => new CustomerListItemDto(user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
+                user.Zone == null ? null : user.Zone.Name, user.OwnedMeters.Count(), user.Status))
+            .ToListAsync(cancellationToken);
+        return new PagedResult<CustomerListItemDto>(items, totalCount, page, pageSize);
+    }
+
+    public async Task<CustomerDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var customer = await dbContext.Users.AsNoTracking()
+            .Where(user => user.Id == id && user.Role == Role.Customer)
+            .Select(user => new
+            {
+                user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
+                ZoneName = user.Zone == null ? null : user.Zone.Name,
+                MeterCount = user.OwnedMeters.Count(), user.Status
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (customer is null) return null;
+
+        var pageItems = await dbContext.Meters.AsNoTracking()
+            .Where(meter => meter.OwnerUserId == customer.Id)
+            .OrderBy(meter => meter.MeterNumber)
+            .Select(meter => new
+            {
+                meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId,
+                ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading
+            })
+            .ToListAsync(cancellationToken);
+        var meterIds = pageItems.Select(meter => meter.Id).ToArray();
+        var timestamps = await dbContext.MeterReadings.AsNoTracking()
+            .Where(reading => meterIds.Contains(reading.MeterId))
+            .Select(reading => new { reading.MeterId, reading.Timestamp })
+            .ToListAsync(cancellationToken);
+        var latestByMeter = timestamps.GroupBy(reading => reading.MeterId)
+            .ToDictionary(group => group.Key, group => group.Max(reading => reading.Timestamp));
+        var meters = pageItems.Select(meter => new MeterListItemDto(meter.Id, meter.MeterNumber, meter.OwnerName,
+            meter.ZoneId, meter.ZoneName, meter.Status, meter.LastReading, latestByMeter.GetValueOrDefault(meter.Id))).ToList();
+
+        return new CustomerDetailsDto(customer.Id, customer.Name, customer.Email, customer.Phone, customer.ZoneId,
+            customer.ZoneName, customer.MeterCount, customer.Status, meters);
+    }
+}
