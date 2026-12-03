@@ -1,4 +1,5 @@
-﻿using MDMS.Application.Zones;
+using MDMS.Application.Zones;
+using MDMS.Application.Meters;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,7 @@ public static class DependencyInjection
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(connectionString));
         services.AddScoped<IZoneQueries, ZoneQueries>();
+        services.AddScoped<IMeterQueries, MeterQueries>();
 
         return services;
     }
