@@ -16,9 +16,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Backend\MDMS.Domain\MDMS.Domain.csproj" />
-    <ProjectReference Include="..\..\Backend\MDMS.Application\MDMS.Application.csproj" />
-    <ProjectReference Include="..\..\Backend\MDMS.Infrastructure\MDMS.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\Backend\MDMS.API\MDMS.API.csproj" />
+    <ProjectReference Include="..\..\backend\MDMS.Domain\MDMS.Domain.csproj" />
+    <ProjectReference Include="..\..\backend\MDMS.Application\MDMS.Application.csproj" />
+    <ProjectReference Include="..\..\backend\MDMS.Infrastructure\MDMS.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\backend\MDMS.API\MDMS.API.csproj" />
   </ItemGroup>
 </Project>
