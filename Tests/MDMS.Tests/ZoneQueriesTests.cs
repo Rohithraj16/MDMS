@@ -1,0 +1,118 @@
+﻿using MDMS.Application.Common;
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Repositories;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace MDMS.Tests;
+
+public sealed class ZoneQueriesTests
+{
+    [Fact]
+    public async Task GetPagedAsync_FiltersSortsAndProjectsZoneDetailsInSqlite()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var coastalAdmin = NewUser("Coastal Admin", Role.ZoneAdmin);
+        var inlandAdmin = NewUser("Inland Admin", Role.ZoneAdmin);
+        var inactiveAdmin = NewUser("Inactive Admin", Role.ZoneAdmin);
+        dbContext.Users.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
+        await dbContext.SaveChangesAsync();
+
+        var coastalZone = NewZone("Coastal", "South Coast", coastalAdmin.Id, ZoneStatus.Active);
+        var inlandZone = NewZone("Inland", "Udupi", inlandAdmin.Id, ZoneStatus.Active);
+        var inactiveZone = NewZone("Inactive", "North Coast", inactiveAdmin.Id, ZoneStatus.Inactive);
+        dbContext.Zones.AddRange(coastalZone, inlandZone, inactiveZone);
+        await dbContext.SaveChangesAsync();
+
+        var coastalCustomer = NewUser("Coastal Customer", Role.Customer, coastalZone.Id);
+        var inlandCustomer = NewUser("Inland Customer", Role.Customer, inlandZone.Id);
+        var inactiveCustomer = NewUser("Inactive Customer", Role.Customer, inactiveZone.Id);
+        dbContext.Users.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
+        dbContext.Meters.AddRange(
+            NewMeter("COAST-001", coastalCustomer.Id, coastalZone.Id),
+            NewMeter("COAST-002", coastalCustomer.Id, coastalZone.Id),
+            NewMeter("INLAND-001", inlandCustomer.Id, inlandZone.Id),
+            NewMeter("INACTIVE-001", inactiveCustomer.Id, inactiveZone.Id));
+        await dbContext.SaveChangesAsync();
+
+        var queries = new ZoneQueries(dbContext);
+        var searchResult = await queries.GetPagedAsync(
+            new PagedQuery
+            {
+                Search = "Coast",
+                SortBy = "totalMeters",
+                SortDir = "desc",
+                Page = 0,
+                PageSize = 1000
+            },
+            ZoneStatus.Active);
+
+        var coastal = Assert.Single(searchResult.Items);
+        Assert.Equal(1, searchResult.TotalCount);
+        Assert.Equal(1, searchResult.Page);
+        Assert.Equal(100, searchResult.PageSize);
+        Assert.Equal(coastalZone.Id, coastal.Id);
+        Assert.Equal("Coastal Admin", coastal.AdminName);
+        Assert.Equal(2, coastal.TotalMeters);
+        Assert.Equal(ZoneStatus.Active, coastal.Status);
+
+        var sortedResult = await queries.GetPagedAsync(new PagedQuery
+        {
+            SortBy = "totalMeters",
+            SortDir = "desc",
+            PageSize = 1
+        });
+        Assert.Equal(3, sortedResult.TotalCount);
+        Assert.Equal("Coastal", Assert.Single(sortedResult.Items).Name);
+
+        var byId = await queries.GetByIdAsync(coastalZone.Id);
+        Assert.NotNull(byId);
+        Assert.Equal("Coastal Admin", byId.AdminName);
+        Assert.Equal(2, byId.TotalMeters);
+    }
+
+    private static User NewUser(string name, Role role, Guid? zoneId = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        Email = $"{Guid.NewGuid():N}@test.local",
+        Phone = "+910000000000",
+        Role = role,
+        ZoneId = zoneId,
+        Status = UserStatus.Active
+    };
+
+    private static Zone NewZone(string name, string location, Guid adminUserId, ZoneStatus status) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        Location = location,
+        Pincode = "575001",
+        Description = null,
+        AdminUserId = adminUserId,
+        Status = status
+    };
+
+    private static Meter NewMeter(string number, Guid ownerUserId, Guid zoneId) => new()
+    {
+        Id = Guid.NewGuid(),
+        MeterNumber = number,
+        OwnerUserId = ownerUserId,
+        ZoneId = zoneId,
+        Status = MeterStatus.Active,
+        LastReading = 0,
+        InstalledDate = DateTimeOffset.UnixEpoch,
+        TariffCategory = TariffCategory.Residential
+    };
+}

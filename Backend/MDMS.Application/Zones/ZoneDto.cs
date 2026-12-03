@@ -8,5 +8,6 @@ public sealed record ZoneDto(
     string Location,
     string Pincode,
     string? Description,
-    Guid AdminUserId,
+    string AdminName,
+    int TotalMeters,
     ZoneStatus Status);
