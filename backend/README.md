@@ -1,30 +1,36 @@
 # MDMS API
 
-The API uses ASP.NET Core 10, Entity Framework Core, and SQL Server.
+The API targets ASP.NET Core 10 and uses Entity Framework Core with the Npgsql PostgreSQL provider.
 
 ## Local setup
 
-1. Start a local SQL Server instance reachable at `127.0.0.1,1433`, or update the connection string for your instance.
-2. From `backend/MDMS.Api`, save the connection string in .NET User Secrets:
+Run commands from the repository root. Start a PostgreSQL server on `localhost:5432`, then store the connection string with .NET User Secrets:
 
-   ```powershell
-   dotnet user-secrets set "ConnectionStrings:MDMS" "Server=127.0.0.1,1433;Database=MDMS;User Id=YOUR_SQL_LOGIN;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=True;"
-   ```
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
+```
 
-   Replace the placeholders locally. Never commit passwords or paste them into source files.
-3. Create or update the database and seed data:
+Alternatively, set the `ConnectionStrings__DefaultConnection` environment variable. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
 
-   ```powershell
-   dotnet ef database update
-   ```
-4. Run the API:
+Apply the migrations (this creates the database if it does not exist):
 
-   ```powershell
-   dotnet run --launch-profile http
-   ```
-5. Open Swagger UI at `http://localhost:5247/swagger`.
+```powershell
+dotnet ef database update --project backend\MDMS.Infrastructure --startup-project backend\MDMS.API
+```
 
-The migrations seed four zones, twelve customers per zone, one meter per customer, and sample pending/resolved alerts. In Development, the API seeds 30 days of meter-reading history on startup if the reading-history table is empty.
+To add a migration before applying it:
+
+```powershell
+dotnet ef migrations add <MigrationName> --project backend\MDMS.Infrastructure --startup-project backend\MDMS.API --output-dir Migrations
+```
+
+Run the API on the frontend's default development URL:
+
+```powershell
+dotnet run --project backend\MDMS.API --urls http://localhost:5247
+```
+
+In Development, the API seeds sample data on startup when the database has no zones. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
 
 ## Endpoints
 
