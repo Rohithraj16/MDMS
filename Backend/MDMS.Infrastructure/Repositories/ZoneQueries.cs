@@ -1,31 +1,26 @@
-using System.Linq.Expressions;
-using MDMS.Application.Common;
+﻿using MDMS.Application.Common;
 using MDMS.Application.Zones;
 using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace MDMS.Infrastructure.Services;
+namespace MDMS.Infrastructure.Repositories;
 
-public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQueryService
+public sealed class ZoneQueries(ApplicationDbContext dbContext) : IZoneQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "name",
         "location",
-        "pincode",
-        "status"
+        "status",
+        "totalMeters"
     };
 
-    // This endpoint permits searching only these Zone fields; clients cannot provide property names.
-    private static readonly HashSet<string> SearchFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        nameof(Zone.Name),
-        nameof(Zone.Location),
-        nameof(Zone.Pincode)
-    };
-
-    public async Task<PagedResult<ZoneDto>> GetPagedAsync(PagedQuery query, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<ZoneDto>> GetPagedAsync(
+        PagedQuery query,
+        ZoneStatus? status = null,
+        CancellationToken cancellationToken = default)
     {
         var sortBy = string.IsNullOrWhiteSpace(query.SortBy) ? "name" : query.SortBy.Trim();
         if (!AllowedSortFields.Contains(sortBy))
@@ -33,6 +28,11 @@ public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQuer
             throw new InvalidPagedQueryException(
                 "sortBy",
                 $"sortBy must be one of: {string.Join(", ", AllowedSortFields.OrderBy(x => x))}.");
+        }
+
+        if (status.HasValue && !Enum.IsDefined(status.Value))
+        {
+            throw new InvalidPagedQueryException("status", "status is not a supported zone status.");
         }
 
         var sortDir = string.IsNullOrWhiteSpace(query.SortDir) ? "asc" : query.SortDir.Trim();
@@ -50,31 +50,13 @@ public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQuer
         IQueryable<Zone> zones = dbContext.Zones.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var pattern = $"%{query.Search.Trim()}%";
-            var matchingFields = new List<Expression<Func<Zone, bool>>>(3);
-            if (SearchFields.Contains(nameof(Zone.Name)))
-            {
-                matchingFields.Add(zone => EF.Functions.ILike(zone.Name, pattern));
-            }
-            if (SearchFields.Contains(nameof(Zone.Location)))
-            {
-                matchingFields.Add(zone => EF.Functions.ILike(zone.Location, pattern));
-            }
-            if (SearchFields.Contains(nameof(Zone.Pincode)))
-            {
-                matchingFields.Add(zone => EF.Functions.ILike(zone.Pincode, pattern));
-            }
+            var search = query.Search.Trim();
+            zones = zones.Where(zone => zone.Name.Contains(search) || zone.Location.Contains(search));
+        }
 
-            if (matchingFields.Count > 0)
-            {
-                var predicate = matchingFields.Aggregate((left, right) =>
-                    Expression.Lambda<Func<Zone, bool>>(
-                        Expression.OrElse(
-                            left.Body,
-                            new ParameterReplaceVisitor(right.Parameters[0], left.Parameters[0]).Visit(right.Body)!),
-                        left.Parameters[0]));
-                zones = zones.Where(predicate);
-            }
+        if (status.HasValue)
+        {
+            zones = zones.Where(zone => zone.Status == status.Value);
         }
 
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
@@ -83,8 +65,10 @@ public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQuer
         {
             "name" => descending ? zones.OrderByDescending(zone => zone.Name) : zones.OrderBy(zone => zone.Name),
             "location" => descending ? zones.OrderByDescending(zone => zone.Location) : zones.OrderBy(zone => zone.Location),
-            "pincode" => descending ? zones.OrderByDescending(zone => zone.Pincode) : zones.OrderBy(zone => zone.Pincode),
             "status" => descending ? zones.OrderByDescending(zone => zone.Status) : zones.OrderBy(zone => zone.Status),
+            "totalmeters" => descending
+                ? zones.OrderByDescending(zone => zone.Meters.Count())
+                : zones.OrderBy(zone => zone.Meters.Count()),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
 
@@ -101,7 +85,8 @@ public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQuer
                 zone.Location,
                 zone.Pincode,
                 zone.Description,
-                zone.AdminUserId,
+                zone.AdminUser!.Name,
+                zone.Meters.Count(),
                 zone.Status))
             .ToListAsync(cancellationToken);
 
@@ -118,13 +103,8 @@ public sealed class ZoneQueryService(ApplicationDbContext dbContext) : IZoneQuer
                 zone.Location,
                 zone.Pincode,
                 zone.Description,
-                zone.AdminUserId,
+                zone.AdminUser!.Name,
+                zone.Meters.Count(),
                 zone.Status))
             .SingleOrDefaultAsync(cancellationToken);
-
-    private sealed class ParameterReplaceVisitor(ParameterExpression source, ParameterExpression target) : ExpressionVisitor
-    {
-        protected override Expression VisitParameter(ParameterExpression node) =>
-            node == source ? target : base.VisitParameter(node);
-    }
 }

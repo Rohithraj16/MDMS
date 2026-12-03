@@ -1,21 +1,23 @@
 ﻿using MDMS.Application.Common;
 using MDMS.Application.Zones;
+using MDMS.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class ZonesController(IZoneQueryService zoneQueryService) : ControllerBase
+public sealed class ZonesController(IZoneQueries zoneQueries) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ZoneDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<ZoneDto>>> GetPaged(
         [FromQuery] PagedQuery query,
+        [FromQuery] ZoneStatus? status,
         CancellationToken cancellationToken)
     {
-        var result = await zoneQueryService.GetPagedAsync(query, cancellationToken);
+        var result = await zoneQueries.GetPagedAsync(query, status, cancellationToken);
         return Ok(result);
     }
 
@@ -24,7 +26,7 @@ public sealed class ZonesController(IZoneQueryService zoneQueryService) : Contro
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ZoneDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var zone = await zoneQueryService.GetByIdAsync(id, cancellationToken);
+        var zone = await zoneQueries.GetByIdAsync(id, cancellationToken);
         if (zone is null)
         {
             var problem = new ProblemDetails
