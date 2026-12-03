@@ -32,11 +32,12 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
         IQueryable<User> users = dbContext.Users.AsNoTracking();
         if (roles is { Count: > 0 }) users = users.Where(user => roles.Contains(user.Role));
         if (zoneId.HasValue) users = users.Where(user => user.ZoneId == zoneId.Value);
-        if (status.HasValue) users = users.Where(user => user.Status == status.Value);
+        if (status.HasValue) users = users.Where(user => user.IsActive == (status.Value == UserStatus.Active));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            users = users.Where(user => user.Name.Contains(search) || user.Email.Contains(search) || user.Phone.Contains(search));
+            var emailSearch = User.NormalizeEmail(search);
+            users = users.Where(user => user.Name.Contains(search) || user.Email.Contains(emailSearch) || user.Phone.Contains(search));
         }
 
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
@@ -46,7 +47,7 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
             "email" => descending ? users.OrderByDescending(user => user.Email) : users.OrderBy(user => user.Email),
             "role" => descending ? users.OrderByDescending(user => user.Role) : users.OrderBy(user => user.Role),
             "zonename" => descending ? users.OrderByDescending(user => user.Zone!.Name) : users.OrderBy(user => user.Zone!.Name),
-            "status" => descending ? users.OrderByDescending(user => user.Status) : users.OrderBy(user => user.Status),
+            "status" => descending ? users.OrderBy(user => user.IsActive) : users.OrderByDescending(user => user.IsActive),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
         var totalCount = await users.CountAsync(cancellationToken);
@@ -55,7 +56,8 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
         var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var items = await ordered.Skip(skip).Take(pageSize)
             .Select(user => new UserListItemDto(user.Id, user.Name, user.Email, user.Role,
-                user.Zone == null ? null : user.Zone.Name, user.Status))
+                user.Zone == null ? null : user.Zone.Name,
+                user.IsActive ? UserStatus.Active : UserStatus.Inactive))
             .ToListAsync(cancellationToken);
         return new PagedResult<UserListItemDto>(items, totalCount, page, pageSize);
     }
@@ -63,12 +65,9 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
     public async Task<UserStatusSummaryDto> GetStatusSummaryAsync(int year, CancellationToken cancellationToken = default)
     {
         if (year is < 1 or > 9999) throw new InvalidPagedQueryException("year", "year must be between 1 and 9999.");
-        var countsByStatus = await dbContext.Users.AsNoTracking()
-            .GroupBy(user => user.Status)
-            .Select(group => new { Status = group.Key, Count = group.Count() })
-            .ToListAsync(cancellationToken);
-        var active = countsByStatus.Where(item => item.Status == UserStatus.Active).Sum(item => item.Count);
-        var deactivated = countsByStatus.Where(item => item.Status != UserStatus.Active).Sum(item => item.Count);
+        var users = dbContext.Users.AsNoTracking();
+        var active = await users.CountAsync(user => user.IsActive, cancellationToken);
+        var deactivated = await users.CountAsync(user => !user.IsActive, cancellationToken);
         return new UserStatusSummaryDto(year, active, deactivated);
     }
 }

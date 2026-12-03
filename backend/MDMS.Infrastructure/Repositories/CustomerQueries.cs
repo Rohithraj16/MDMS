@@ -27,21 +27,22 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<User> customers = dbContext.Users.AsNoTracking().Where(user => user.Role == Role.Customer);
+        IQueryable<User> customers = dbContext.Users.AsNoTracking().Where(user => user.Role == Role.EndUser);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            customers = customers.Where(user => user.Name.Contains(search) || user.Email.Contains(search) || user.Phone.Contains(search));
+            var emailSearch = User.NormalizeEmail(search);
+            customers = customers.Where(user => user.Name.Contains(search) || user.Email.Contains(emailSearch) || user.Phone.Contains(search));
         }
         if (zoneId.HasValue) customers = customers.Where(user => user.ZoneId == zoneId.Value);
-        if (status.HasValue) customers = customers.Where(user => user.Status == status.Value);
+        if (status.HasValue) customers = customers.Where(user => user.IsActive == (status.Value == UserStatus.Active));
 
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
         var ordered = sortBy.ToLowerInvariant() switch
         {
             "name" => descending ? customers.OrderByDescending(user => user.Name) : customers.OrderBy(user => user.Name),
             "email" => descending ? customers.OrderByDescending(user => user.Email) : customers.OrderBy(user => user.Email),
-            "status" => descending ? customers.OrderByDescending(user => user.Status) : customers.OrderBy(user => user.Status),
+            "status" => descending ? customers.OrderBy(user => user.IsActive) : customers.OrderByDescending(user => user.IsActive),
             "metercount" => descending ? customers.OrderByDescending(user => user.OwnedMeters.Count()) : customers.OrderBy(user => user.OwnedMeters.Count()),
             "zonename" => descending ? customers.OrderByDescending(user => user.Zone!.Name) : customers.OrderBy(user => user.Zone!.Name),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
@@ -52,7 +53,8 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
         var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var items = await ordered.Skip(skip).Take(pageSize)
             .Select(user => new CustomerListItemDto(user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
-                user.Zone == null ? null : user.Zone.Name, user.OwnedMeters.Count(), user.Status))
+                user.Zone == null ? null : user.Zone.Name, user.OwnedMeters.Count(),
+                user.IsActive ? UserStatus.Active : UserStatus.Inactive))
             .ToListAsync(cancellationToken);
         return new PagedResult<CustomerListItemDto>(items, totalCount, page, pageSize);
     }
@@ -60,12 +62,12 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
     public async Task<CustomerDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var customer = await dbContext.Users.AsNoTracking()
-            .Where(user => user.Id == id && user.Role == Role.Customer)
+            .Where(user => user.Id == id && user.Role == Role.EndUser)
             .Select(user => new
             {
                 user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
                 ZoneName = user.Zone == null ? null : user.Zone.Name,
-                MeterCount = user.OwnedMeters.Count(), user.Status
+                MeterCount = user.OwnedMeters.Count(), user.IsActive
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (customer is null) return null;
@@ -90,6 +92,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
             meter.ZoneId, meter.ZoneName, meter.Status, meter.LastReading, latestByMeter.GetValueOrDefault(meter.Id))).ToList();
 
         return new CustomerDetailsDto(customer.Id, customer.Name, customer.Email, customer.Phone, customer.ZoneId,
-            customer.ZoneName, customer.MeterCount, customer.Status, meters);
+            customer.ZoneName, customer.MeterCount,
+            customer.IsActive ? UserStatus.Active : UserStatus.Inactive, meters);
     }
 }

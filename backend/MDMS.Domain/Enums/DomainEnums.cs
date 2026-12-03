@@ -2,16 +2,15 @@
 
 public enum Role
 {
-    Enterprise,
+    EndUser,
     ZoneAdmin,
-    Customer
+    Enterprise,
 }
 
 public enum UserStatus
 {
     Active,
-    Inactive,
-    Suspended
+    Inactive
 }
 
 public enum ZoneStatus
