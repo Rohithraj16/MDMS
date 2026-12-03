@@ -13,6 +13,22 @@ dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSW
 
 The development seeder uses `Authentication:DemoSeedPassword` for its demo accounts and stores only BCrypt hashes. Alternatively, set `ConnectionStrings__DefaultConnection` and `Authentication__DemoSeedPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
 
+Configure JWT settings locally in User Secrets before starting the API:
+
+```powershell
+$bytes = New-Object byte[] 48
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$jwtSecret = [Convert]::ToBase64String($bytes)
+$rng.Dispose()
+dotnet user-secrets set "Authentication:Jwt:Secret" $jwtSecret --project backend\MDMS.API
+dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend\MDMS.API
+dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project backend\MDMS.API
+dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend\MDMS.API
+```
+
+The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login returns distinct error codes for unknown email, incorrect password, and deactivated accounts.
+
 Apply the migrations (this creates the database if it does not exist):
 
 ```powershell
