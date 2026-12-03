@@ -2,6 +2,7 @@ using MDMS.Application.Zones;
 using MDMS.Application.Meters;
 using MDMS.Application.Customers;
 using MDMS.Application.Users;
+using MDMS.Application.Bills;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IMeterQueries, MeterQueries>();
         services.AddScoped<ICustomerQueries, CustomerQueries>();
         services.AddScoped<IUserQueries, UserQueries>();
+        services.AddScoped<IBillQueries, BillQueries>();
 
         return services;
     }
