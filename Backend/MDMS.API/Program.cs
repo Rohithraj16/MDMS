@@ -1,4 +1,5 @@
-﻿using MDMS.Infrastructure;
+﻿using MDMS.API;
+using MDMS.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,11 @@ builder.Services.AddCors(options =>
         .AllowAnyHeader()
         .AllowAnyMethod());
 });
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHostedService<DevelopmentDataSeederHostedService>();
+}
 
 var app = builder.Build();
 
