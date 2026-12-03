@@ -1,11 +1,13 @@
 ﻿using MDMS.Application.Common;
 using MDMS.Application.Zones;
 using MDMS.Domain.Enums;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = "ZoneAdmin,Enterprise")]
 [Route("api/[controller]")]
 public sealed class ZonesController(IZoneQueries zoneQueries) : ControllerBase
 {

@@ -2,6 +2,7 @@
 using MDMS.API;
 using MDMS.API.Middleware;
 using MDMS.API.Security;
+using MDMS.Application.Access;
 using MDMS.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +14,8 @@ var jwtSettings = JwtSettings.Load(builder.Configuration);
 builder.Services.AddControllers();
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

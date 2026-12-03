@@ -1,4 +1,5 @@
 using MDMS.Application.Common;
+using MDMS.Application.Access;
 using MDMS.Application.Meters;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class MeterQueries(ApplicationDbContext dbContext) : IMeterQueries
+public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IMeterQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "meterNumber", "ownerName", "status", "lastReading", "zoneName" };
@@ -22,7 +23,8 @@ public sealed class MeterQueries(ApplicationDbContext dbContext) : IMeterQueries
             throw new InvalidPagedQueryException("sortDir", "sortDir must be either 'asc' or 'desc'.");
         if (query.Search is { Length: > 200 }) throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<Meter> meters = dbContext.Meters.AsNoTracking();
+        IQueryable<Meter> meters = dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -61,7 +63,9 @@ public sealed class MeterQueries(ApplicationDbContext dbContext) : IMeterQueries
 
     public async Task<MeterDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var meter = await dbContext.Meters.AsNoTracking().Where(meter => meter.Id == id)
+        var meter = await dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId)
+            .Where(meter => meter.Id == id)
             .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.InstalledDate, meter.TariffCategory })
             .SingleOrDefaultAsync(cancellationToken);
         if (meter is null) return null;
@@ -91,7 +95,9 @@ public sealed class MeterQueries(ApplicationDbContext dbContext) : IMeterQueries
         else if (!string.IsNullOrWhiteSpace(range) && !new[] { "day", "week", "month", "year" }.Contains(range.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new InvalidPagedQueryException("range", "range must be one of: day, week, month, year.");
 
-        if (!await dbContext.Meters.AsNoTracking().AnyAsync(meter => meter.Id == meterId, cancellationToken)) return null;
+        var accessibleMeter = dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId);
+        if (!await accessibleMeter.AnyAsync(meter => meter.Id == meterId, cancellationToken)) return null;
         IQueryable<MeterReading> readings = dbContext.MeterReadings.AsNoTracking().Where(reading => reading.MeterId == meterId);
         if (start.HasValue) readings = readings.Where(reading => reading.Timestamp >= start.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         if (end.HasValue) readings = readings.Where(reading => reading.Timestamp < end.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));

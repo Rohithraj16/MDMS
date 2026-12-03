@@ -12,7 +12,7 @@ namespace MDMS.Tests;
 public sealed class MeterQueriesTests
 {
     [Fact]
-    public async Task GetPagedAsync_ZoneIdFilterReturnsOnlyMetersInThatZone()
+    public async Task Queries_ZoneAdminAndEndUserScopesCannotBeBypassed()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -30,15 +30,30 @@ public sealed class MeterQueriesTests
         var targetOwner = NewUser("Target Owner", Role.EndUser, targetZone.Id);
         var otherOwner = NewUser("Other Owner", Role.EndUser, otherZone.Id);
         dbContext.Users.AddRange(targetOwner, otherOwner);
+        var otherMeter = NewMeter("OTHER-1", otherOwner.Id, otherZone.Id);
         dbContext.Meters.AddRange(NewMeter("TARGET-1", targetOwner.Id, targetZone.Id),
-            NewMeter("TARGET-2", targetOwner.Id, targetZone.Id), NewMeter("OTHER-1", otherOwner.Id, otherZone.Id));
+            NewMeter("TARGET-2", targetOwner.Id, targetZone.Id), otherMeter);
         await dbContext.SaveChangesAsync();
 
-        var result = await new MeterQueries(dbContext).GetPagedAsync(new PagedQuery(), zoneId: targetZone.Id);
+        var zoneAdminQueries = new MeterQueries(
+            dbContext,
+            new TestCurrentUser(Role.ZoneAdmin, admin.Id, targetZone.Id));
+        var result = await zoneAdminQueries.GetPagedAsync(new PagedQuery());
 
         Assert.Equal(2, result.TotalCount);
         Assert.All(result.Items, meter => Assert.Equal(targetZone.Id, meter.ZoneId));
         Assert.Equal(new[] { "TARGET-1", "TARGET-2" }, result.Items.Select(meter => meter.MeterNumber));
+        Assert.Null(await zoneAdminQueries.GetByIdAsync(otherMeter.Id));
+        var requestedOtherZone = await zoneAdminQueries.GetPagedAsync(new PagedQuery(), zoneId: otherZone.Id);
+        Assert.Empty(requestedOtherZone.Items);
+        Assert.Null(await zoneAdminQueries.GetReadingsAsync(otherMeter.Id, null, null, null, 1, 20));
+
+        var endUserQueries = new MeterQueries(
+            dbContext,
+            new TestCurrentUser(Role.EndUser, targetOwner.Id, targetZone.Id));
+        var ownedMeters = await endUserQueries.GetPagedAsync(new PagedQuery());
+        Assert.Equal(2, ownedMeters.TotalCount);
+        Assert.All(ownedMeters.Items, meter => Assert.Equal("Target Owner", meter.OwnerName));
     }
 
     private static User NewUser(string name, Role role, Guid? zoneId = null) => new()

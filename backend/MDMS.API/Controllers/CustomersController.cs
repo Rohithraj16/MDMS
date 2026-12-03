@@ -1,11 +1,13 @@
 using MDMS.Application.Common;
 using MDMS.Application.Customers;
 using MDMS.Domain.Enums;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
 [Route("api/customers")]
 public sealed class CustomersController(ICustomerQueries customerQueries) : ControllerBase
 {
