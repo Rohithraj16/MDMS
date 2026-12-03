@@ -46,7 +46,7 @@ public sealed class ZoneQueriesTests
             NewMeter("INACTIVE-001", inactiveCustomer.Id, inactiveZone.Id));
         await dbContext.SaveChangesAsync();
 
-        var queries = new ZoneQueries(dbContext);
+        var queries = new ZoneQueries(dbContext, new TestCurrentUser(Role.Enterprise));
         var searchResult = await queries.GetPagedAsync(
             new PagedQuery
             {
@@ -80,6 +80,13 @@ public sealed class ZoneQueriesTests
         Assert.NotNull(byId);
         Assert.Equal("Coastal Admin", byId.AdminName);
         Assert.Equal(2, byId.TotalMeters);
+
+        var zoneAdminQueries = new ZoneQueries(
+            dbContext,
+            new TestCurrentUser(Role.ZoneAdmin, coastalAdmin.Id, coastalZone.Id));
+        var zoneAdminZones = await zoneAdminQueries.GetPagedAsync(new PagedQuery());
+        Assert.Equal(1, zoneAdminZones.TotalCount);
+        Assert.Equal(coastalZone.Id, Assert.Single(zoneAdminZones.Items).Id);
     }
 
     private static User NewUser(string name, Role role, Guid? zoneId = null) => new()

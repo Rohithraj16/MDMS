@@ -1,4 +1,5 @@
 using MDMS.Application.Common;
+using MDMS.Application.Access;
 using MDMS.Application.Users;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
+public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IUserQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "name", "email", "role", "zoneName", "status" };
@@ -29,7 +30,8 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<User> users = dbContext.Users.AsNoTracking();
+        IQueryable<User> users = dbContext.Users.AsNoTracking()
+            .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id);
         if (roles is { Count: > 0 }) users = users.Where(user => roles.Contains(user.Role));
         if (zoneId.HasValue) users = users.Where(user => user.ZoneId == zoneId.Value);
         if (status.HasValue) users = users.Where(user => user.IsActive == (status.Value == UserStatus.Active));
@@ -65,7 +67,8 @@ public sealed class UserQueries(ApplicationDbContext dbContext) : IUserQueries
     public async Task<UserStatusSummaryDto> GetStatusSummaryAsync(int year, CancellationToken cancellationToken = default)
     {
         if (year is < 1 or > 9999) throw new InvalidPagedQueryException("year", "year must be between 1 and 9999.");
-        var users = dbContext.Users.AsNoTracking();
+        var users = dbContext.Users.AsNoTracking()
+            .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id);
         var active = await users.CountAsync(user => user.IsActive, cancellationToken);
         var deactivated = await users.CountAsync(user => !user.IsActive, cancellationToken);
         return new UserStatusSummaryDto(year, active, deactivated);

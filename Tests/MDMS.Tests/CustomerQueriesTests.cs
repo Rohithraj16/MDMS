@@ -40,7 +40,9 @@ public sealed class CustomerQueriesTests
             NewMeter("OTHER-001", otherCustomer.Id, zone.Id));
         await dbContext.SaveChangesAsync();
 
-        var result = await new CustomerQueries(dbContext).GetByIdAsync(customer.Id);
+        var result = await new CustomerQueries(
+            dbContext,
+            new TestCurrentUser(Role.Enterprise)).GetByIdAsync(customer.Id);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.MeterCount);

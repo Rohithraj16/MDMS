@@ -1,4 +1,5 @@
 ﻿using MDMS.Application.Common;
+using MDMS.Application.Access;
 using MDMS.Application.Zones;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class ZoneQueries(ApplicationDbContext dbContext) : IZoneQueries
+public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IZoneQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -47,7 +48,8 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext) : IZoneQueries
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
         }
 
-        IQueryable<Zone> zones = dbContext.Zones.AsNoTracking();
+        IQueryable<Zone> zones = dbContext.Zones.AsNoTracking()
+            .ApplyAccessScope(currentUser, zone => (Guid?)zone.Id, zone => (Guid?)zone.Id);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -96,6 +98,7 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext) : IZoneQueries
     public async Task<ZoneDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         await dbContext.Zones
             .AsNoTracking()
+            .ApplyAccessScope(currentUser, zone => (Guid?)zone.Id, zone => (Guid?)zone.Id)
             .Where(zone => zone.Id == id)
             .Select(zone => new ZoneDto(
                 zone.Id,

@@ -1,11 +1,13 @@
 using MDMS.Application.Common;
 using MDMS.Application.Meters;
 using MDMS.Domain.Enums;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
 [Route("api/meters")]
 public sealed class MetersController(IMeterQueries meterQueries) : ControllerBase
 {

@@ -1,4 +1,5 @@
 using MDMS.Application.Common;
+using MDMS.Application.Access;
 using MDMS.Application.Customers;
 using MDMS.Application.Meters;
 using MDMS.Domain.Entities;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQueries
+public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : ICustomerQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "name", "email", "status", "meterCount", "zoneName" };
@@ -27,7 +28,9 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<User> customers = dbContext.Users.AsNoTracking().Where(user => user.Role == Role.EndUser);
+        IQueryable<User> customers = dbContext.Users.AsNoTracking()
+            .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id)
+            .Where(user => user.Role == Role.EndUser);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -62,6 +65,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
     public async Task<CustomerDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var customer = await dbContext.Users.AsNoTracking()
+            .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id)
             .Where(user => user.Id == id && user.Role == Role.EndUser)
             .Select(user => new
             {
@@ -73,6 +77,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext) : ICustomerQ
         if (customer is null) return null;
 
         var pageItems = await dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId)
             .Where(meter => meter.OwnerUserId == customer.Id)
             .OrderBy(meter => meter.MeterNumber)
             .Select(meter => new
