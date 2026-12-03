@@ -8,9 +8,10 @@ Run commands from the repository root. Start a PostgreSQL server on `localhost:5
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
 ```
 
-Alternatively, set the `ConnectionStrings__DefaultConnection` environment variable. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
+The development seeder uses `Authentication:DemoSeedPassword` for its demo accounts and stores only BCrypt hashes. Alternatively, set `ConnectionStrings__DefaultConnection` and `Authentication__DemoSeedPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
 
 Apply the migrations (this creates the database if it does not exist):
 

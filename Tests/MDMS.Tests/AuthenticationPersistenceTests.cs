@@ -1,0 +1,148 @@
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Seed;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace MDMS.Tests;
+
+public sealed class AuthenticationPersistenceTests
+{
+    [Fact]
+    public async Task SaveChanges_NormalizesEmailAndUtcTimestamps_AndStoresRoleAsText()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var createdAt = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.FromHours(5.5));
+        var user = new User
+        {
+            Name = "Email Test",
+            Email = "  User@Example.Test ",
+            PasswordHash = "test-hash",
+            Phone = "+910000000000",
+            Role = Role.EndUser,
+            CreatedAt = createdAt
+        };
+        dbContext.Users.Add(user);
+        await dbContext.SaveChangesAsync();
+
+        Assert.Equal("user@example.test", user.Email);
+        Assert.Equal(TimeSpan.Zero, user.CreatedAt.Offset);
+        Assert.Equal(createdAt.ToUniversalTime(), user.CreatedAt);
+
+        var resetToken = new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = "test-token-hash",
+            CreatedAt = createdAt,
+            ExpiresAt = createdAt.AddHours(1),
+            UsedAt = createdAt
+        };
+        dbContext.PasswordResetTokens.Add(resetToken);
+        await dbContext.SaveChangesAsync();
+        Assert.Equal(TimeSpan.Zero, resetToken.CreatedAt.Offset);
+        Assert.Equal(TimeSpan.Zero, resetToken.ExpiresAt.Offset);
+        Assert.Equal(TimeSpan.Zero, resetToken.UsedAt!.Value.Offset);
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Role FROM Users";
+        Assert.Equal(nameof(Role.EndUser), await command.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task SaveChanges_RejectsEmailsThatDifferOnlyByCase()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        dbContext.Users.Add(NewUser("duplicate@example.test"));
+        await dbContext.SaveChangesAsync();
+        dbContext.Users.Add(NewUser("DUPLICATE@EXAMPLE.TEST"));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => dbContext.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task AuthenticationSeeder_CreatesHashedRoleAccountsAndDeactivatedUserIdempotently()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var demoPassword = Guid.NewGuid().ToString("N");
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Authentication:DemoSeedPassword"] = demoPassword
+            })
+            .Build();
+        await using var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection))
+            .BuildServiceProvider();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await dbContext.Database.EnsureCreatedAsync();
+            var admin = NewUser("zone.admin@example.test", Role.ZoneAdmin);
+            dbContext.Users.Add(admin);
+            await dbContext.SaveChangesAsync();
+            dbContext.Zones.AddRange(
+                NewZone("Alpha", admin.Id),
+                NewZone("Beta", admin.Id));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await AuthenticationSeeder.SeedAsync(services);
+        await AuthenticationSeeder.SeedAsync(services);
+
+        await using var resultScope = services.CreateAsyncScope();
+        var resultContext = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var demoUsers = await resultContext.Users
+            .Where(user => user.Email.EndsWith("@mdms.example.test"))
+            .ToListAsync();
+
+        Assert.Equal(1, demoUsers.Count(user => user.Role == Role.Enterprise));
+        Assert.Equal(2, demoUsers.Count(user => user.Role == Role.ZoneAdmin));
+        Assert.Equal(4, demoUsers.Count(user => user.Role == Role.EndUser));
+        Assert.All(demoUsers, user =>
+        {
+            Assert.StartsWith("$2", user.PasswordHash);
+            Assert.True(BCrypt.Net.BCrypt.Verify(demoPassword, user.PasswordHash));
+        });
+
+        var demoZoneAdmins = demoUsers.Where(user => user.Role == Role.ZoneAdmin).ToArray();
+        Assert.Equal(2, demoZoneAdmins.Select(user => user.ZoneId).Distinct().Count());
+        var deactivated = Assert.Single(demoUsers, user => !user.IsActive);
+        Assert.NotNull(deactivated.DeactivatedAt);
+        Assert.Equal(TimeSpan.Zero, deactivated.DeactivatedAt!.Value.Offset);
+    }
+
+    private static User NewUser(string email, Role role = Role.EndUser) => new()
+    {
+        Name = "Test User",
+        Email = email,
+        PasswordHash = "test-hash",
+        Phone = "+910000000000",
+        Role = role
+    };
+
+    private static Zone NewZone(string name, Guid adminId) => new()
+    {
+        Name = name,
+        Location = "Test",
+        Pincode = "575001",
+        AdminUserId = adminId,
+        Status = ZoneStatus.Active
+    };
+}

@@ -27,8 +27,8 @@ public sealed class MeterQueriesTests
         var otherZone = NewZone("Other", admin.Id);
         dbContext.Zones.AddRange(targetZone, otherZone);
         await dbContext.SaveChangesAsync();
-        var targetOwner = NewUser("Target Owner", Role.Customer, targetZone.Id);
-        var otherOwner = NewUser("Other Owner", Role.Customer, otherZone.Id);
+        var targetOwner = NewUser("Target Owner", Role.EndUser, targetZone.Id);
+        var otherOwner = NewUser("Other Owner", Role.EndUser, otherZone.Id);
         dbContext.Users.AddRange(targetOwner, otherOwner);
         dbContext.Meters.AddRange(NewMeter("TARGET-1", targetOwner.Id, targetZone.Id),
             NewMeter("TARGET-2", targetOwner.Id, targetZone.Id), NewMeter("OTHER-1", otherOwner.Id, otherZone.Id));
@@ -43,8 +43,8 @@ public sealed class MeterQueriesTests
 
     private static User NewUser(string name, Role role, Guid? zoneId = null) => new()
     {
-        Id = Guid.NewGuid(), Name = name, Email = $"{Guid.NewGuid():N}@test.local", Phone = "+910000000000",
-        Role = role, ZoneId = zoneId, Status = UserStatus.Active
+        Id = Guid.NewGuid(), Name = name, Email = $"{Guid.NewGuid():N}@test.local", PasswordHash = "test-hash",
+        Phone = "+910000000000", Role = role, ZoneId = zoneId, IsActive = true
     };
 
     private static Zone NewZone(string name, Guid adminId) => new()

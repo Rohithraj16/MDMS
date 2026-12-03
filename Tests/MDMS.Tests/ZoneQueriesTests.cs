@@ -35,9 +35,9 @@ public sealed class ZoneQueriesTests
         dbContext.Zones.AddRange(coastalZone, inlandZone, inactiveZone);
         await dbContext.SaveChangesAsync();
 
-        var coastalCustomer = NewUser("Coastal Customer", Role.Customer, coastalZone.Id);
-        var inlandCustomer = NewUser("Inland Customer", Role.Customer, inlandZone.Id);
-        var inactiveCustomer = NewUser("Inactive Customer", Role.Customer, inactiveZone.Id);
+        var coastalCustomer = NewUser("Coastal Customer", Role.EndUser, coastalZone.Id);
+        var inlandCustomer = NewUser("Inland Customer", Role.EndUser, inlandZone.Id);
+        var inactiveCustomer = NewUser("Inactive Customer", Role.EndUser, inactiveZone.Id);
         dbContext.Users.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
         dbContext.Meters.AddRange(
             NewMeter("COAST-001", coastalCustomer.Id, coastalZone.Id),
@@ -87,10 +87,11 @@ public sealed class ZoneQueriesTests
         Id = Guid.NewGuid(),
         Name = name,
         Email = $"{Guid.NewGuid():N}@test.local",
+        PasswordHash = "test-hash",
         Phone = "+910000000000",
         Role = role,
         ZoneId = zoneId,
-        Status = UserStatus.Active
+        IsActive = true
     };
 
     private static Zone NewZone(string name, string location, Guid adminUserId, ZoneStatus status) => new()

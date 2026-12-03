@@ -30,8 +30,8 @@ public sealed class CustomerQueriesTests
         dbContext.Zones.Add(zone);
         await dbContext.SaveChangesAsync();
 
-        var customer = NewUser("Mira Customer", Role.Customer, zone.Id);
-        var otherCustomer = NewUser("Other Customer", Role.Customer, zone.Id);
+        var customer = NewUser("Mira Customer", Role.EndUser, zone.Id);
+        var otherCustomer = NewUser("Other Customer", Role.EndUser, zone.Id);
         dbContext.Users.AddRange(customer, otherCustomer);
         await dbContext.SaveChangesAsync();
         dbContext.Meters.AddRange(
@@ -50,8 +50,8 @@ public sealed class CustomerQueriesTests
 
     private static User NewUser(string name, Role role, Guid? zoneId = null) => new()
     {
-        Id = Guid.NewGuid(), Name = name, Email = $"{Guid.NewGuid():N}@test.local", Phone = "+910000000000",
-        Role = role, ZoneId = zoneId, Status = UserStatus.Active
+        Id = Guid.NewGuid(), Name = name, Email = $"{Guid.NewGuid():N}@test.local", PasswordHash = "test-hash",
+        Phone = "+910000000000", Role = role, ZoneId = zoneId, IsActive = true
     };
 
     private static Meter NewMeter(string number, Guid ownerId, Guid zoneId) => new()

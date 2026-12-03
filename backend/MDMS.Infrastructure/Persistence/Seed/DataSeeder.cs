@@ -70,7 +70,7 @@ public static class DataSeeder
             {
                 var customer = CreateUser(
                     random,
-                    Role.Customer,
+                    Role.EndUser,
                     zone.Id,
                     $"{zone.Name} Customer {customerIndex:00}",
                     $"customer.{zone.Name.ToLowerInvariant()}.{customerIndex:00}@mdms.example.test");
@@ -81,7 +81,7 @@ public static class DataSeeder
             customersByZone.Add(customersForZone);
         }
 
-        dbContext.Users.AddRange(allUsers.Where(user => user.Role == Role.Customer));
+        dbContext.Users.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var customers = customersByZone.SelectMany(zoneCustomers => zoneCustomers).ToList();
@@ -218,8 +218,10 @@ public static class DataSeeder
         ZoneId = zoneId,
         Name = name,
         Email = email,
+        PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString()),
         Phone = $"+91{random.Next(600000000, 999999999)}",
-        Status = UserStatus.Active
+        IsActive = true,
+        CreatedAt = DateTimeOffset.UtcNow
     };
 
     private static BillStatus GetBillStatus(Random random, int monthIndex)
