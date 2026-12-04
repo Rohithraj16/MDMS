@@ -15,6 +15,10 @@
 	background: var(--surface, #fff);
 }
 
+.auth-card--check-email {
+	text-align: center;
+}
+
 .auth-card h1 {
 	margin: 0 0 4px;
 	font-size: 1.5rem;
@@ -77,6 +81,25 @@
 	border-radius: 8px;
 	background: var(--success-background);
 	color: var(--success-text);
+	font-size: 0.9rem;
+}
+
+.forgot-password__icon {
+	display: grid;
+	place-items: center;
+	width: 56px;
+	height: 56px;
+	margin: 24px auto 16px;
+	border-radius: 50%;
+	background: var(--info-background);
+	color: var(--info-text);
+	font-size: 1.75rem;
+	font-weight: 700;
+}
+
+.forgot-password__validity {
+	margin: 0 0 20px;
+	color: var(--text-secondary, #6b7280);
 	font-size: 0.9rem;
 }
 

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
+import { ProtectedRoute, RoleRoute } from "../components/common";
 import AppLayout from "../shared/layout/AppLayout";
 import ServerErrorPage from "../shared/pages/ServerErrorPage";
 
@@ -42,146 +43,151 @@ export const router = createBrowserRouter([
 
 			// All three roles share one layout
 			{
-				element: <AppLayout />,
+				element: <ProtectedRoute />,
 				children: [
 					{
-						path: "/profile",
-						lazy: page(() => import("../shared/pages/ProfilePage")),
-					},
-
-					{
-						path: "/user",
+						element: <AppLayout />,
 						children: [
-							{ index: true, element: <Navigate to="dashboard" replace /> },
 							{
-								path: "dashboard",
-								lazy: page(
-									() => import("../features/end-user/pages/DashboardPage"),
-								),
+								path: "/profile",
+								lazy: page(() => import("../shared/pages/ProfilePage")),
 							},
 							{
-								path: "bills",
-								lazy: page(
-									() => import("../features/end-user/pages/BillsPage"),
-								),
+								path: "/user",
+								element: <RoleRoute role="EndUser" />,
+								children: [
+									{ index: true, element: <Navigate to="dashboard" replace /> },
+									{
+										path: "dashboard",
+										lazy: page(
+											() => import("../features/end-user/pages/DashboardPage"),
+										),
+									},
+									{
+										path: "bills",
+										lazy: page(
+											() => import("../features/end-user/pages/BillsPage"),
+										),
+									},
+									{
+										path: "bills/:billId",
+										lazy: page(
+											() => import("../features/end-user/pages/BillDetailsPage"),
+										),
+									},
+									{
+										path: "meter-data",
+										lazy: page(
+											() => import("../features/end-user/pages/MeterDataPage"),
+										),
+									},
+									{
+										path: "alerts",
+										lazy: page(
+											() => import("../features/end-user/pages/AlertsPage"),
+										),
+									},
+								],
 							},
 							{
-								path: "bills/:billId",
-								lazy: page(
-									() => import("../features/end-user/pages/BillDetailsPage"),
-								),
+								path: "/zone",
+								element: <RoleRoute role="ZoneAdmin" />,
+								children: [
+									{ index: true, element: <Navigate to="dashboard" replace /> },
+									{
+										path: "dashboard",
+										lazy: page(
+											() => import("../features/zone/pages/DashboardPage"),
+										),
+									},
+									{
+										path: "meters",
+										lazy: page(() => import("../features/zone/pages/MetersPage")),
+									},
+									{
+										path: "meters/:meterId",
+										lazy: page(
+											() => import("../features/zone/pages/MeterDetailsPage"),
+										),
+									},
+									{
+										path: "users",
+										lazy: page(() => import("../features/zone/pages/UsersPage")),
+									},
+									{
+										path: "reports",
+										lazy: page(() => import("../features/zone/pages/ReportsPage")),
+									},
+									{
+										path: "alerts",
+										lazy: page(() => import("../features/zone/pages/AlertsPage")),
+									},
+									{
+										path: "settings",
+										lazy: page(() => import("../features/zone/pages/SettingsPage")),
+									},
+								],
 							},
 							{
-								path: "meter-data",
-								lazy: page(
-									() => import("../features/end-user/pages/MeterDataPage"),
-								),
-							},
-							{
-								path: "alerts",
-								lazy: page(
-									() => import("../features/end-user/pages/AlertsPage"),
-								),
-							},
-						],
-					},
-
-					{
-						path: "/zone",
-						children: [
-							{ index: true, element: <Navigate to="dashboard" replace /> },
-							{
-								path: "dashboard",
-								lazy: page(
-									() => import("../features/zone/pages/DashboardPage"),
-								),
-							},
-							{
-								path: "meters",
-								lazy: page(() => import("../features/zone/pages/MetersPage")),
-							},
-							{
-								path: "meters/:meterId",
-								lazy: page(
-									() => import("../features/zone/pages/MeterDetailsPage"),
-								),
-							},
-							{
-								path: "users",
-								lazy: page(() => import("../features/zone/pages/UsersPage")),
-							},
-							{
-								path: "reports",
-								lazy: page(() => import("../features/zone/pages/ReportsPage")),
-							},
-							{
-								path: "alerts",
-								lazy: page(() => import("../features/zone/pages/AlertsPage")),
-							},
-							{
-								path: "settings",
-								lazy: page(() => import("../features/zone/pages/SettingsPage")),
-							},
-						],
-					},
-
-					{
-						path: "/enterprise",
-						children: [
-							{ index: true, element: <Navigate to="dashboard" replace /> },
-							{
-								path: "dashboard",
-								lazy: page(
-									() => import("../features/enterprise/pages/DashboardPage"),
-								),
-							},
-							{
-								path: "zones",
-								lazy: page(
-									() => import("../features/enterprise/pages/ZonesPage"),
-								),
-							},
-							{
-								path: "zones/:zoneId",
-								lazy: page(
-									() => import("../features/enterprise/pages/ZoneDetailsPage"),
-								),
-							},
-							{
-								path: "meters",
-								lazy: page(
-									() => import("../features/enterprise/pages/MetersPage"),
-								),
-							},
-							{
-								path: "users",
-								lazy: page(
-									() => import("../features/enterprise/pages/UsersPage"),
-								),
-							},
-							{
-								path: "reports",
-								lazy: page(
-									() => import("../features/enterprise/pages/ReportsPage"),
-								),
-							},
-							{
-								path: "alerts",
-								lazy: page(
-									() => import("../features/enterprise/pages/AlertsPage"),
-								),
-							},
-							{
-								path: "audit-logs",
-								lazy: page(
-									() => import("../features/enterprise/pages/AuditLogsPage"),
-								),
-							},
-							{
-								path: "settings",
-								lazy: page(
-									() => import("../features/enterprise/pages/SettingsPage"),
-								),
+								path: "/enterprise",
+								element: <RoleRoute role="Enterprise" />,
+								children: [
+									{ index: true, element: <Navigate to="dashboard" replace /> },
+									{
+										path: "dashboard",
+										lazy: page(
+											() => import("../features/enterprise/pages/DashboardPage"),
+										),
+									},
+									{
+										path: "zones",
+										lazy: page(
+											() => import("../features/enterprise/pages/ZonesPage"),
+										),
+									},
+									{
+										path: "zones/:zoneId",
+										lazy: page(
+											() => import("../features/enterprise/pages/ZoneDetailsPage"),
+										),
+									},
+									{
+										path: "meters",
+										lazy: page(
+											() => import("../features/enterprise/pages/MetersPage"),
+										),
+									},
+									{
+										path: "users",
+										lazy: page(
+											() => import("../features/enterprise/pages/UsersPage"),
+										),
+									},
+									{
+										path: "reports",
+										lazy: page(
+											() => import("../features/enterprise/pages/ReportsPage"),
+										),
+									},
+									{
+										path: "alerts",
+										lazy: page(
+											() => import("../features/enterprise/pages/AlertsPage"),
+										),
+									},
+									{
+										path: "audit-logs",
+										lazy: page(
+											() => import("../features/enterprise/pages/AuditLogsPage"),
+										),
+									},
+									{
+										path: "settings",
+										lazy: page(
+											() => import("../features/enterprise/pages/SettingsPage"),
+										),
+									},
+								],
 							},
 						],
 					},

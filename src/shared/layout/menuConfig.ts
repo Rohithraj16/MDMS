@@ -13,6 +13,12 @@ export const ROLE_LABELS: Record<Role, string> = {
 	Enterprise: "Enterprise admin",
 };
 
+export const ROLE_DASHBOARD_PATHS: Record<Role, string> = {
+	EndUser: "/user/dashboard",
+	ZoneAdmin: "/zone/dashboard",
+	Enterprise: "/enterprise/dashboard",
+};
+
 export const MENUS: Record<Role, MenuItem[]> = {
 	EndUser: [
 		{ label: "Dashboard", path: "/user/dashboard" },
