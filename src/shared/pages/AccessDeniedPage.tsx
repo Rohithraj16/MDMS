@@ -1,5 +1,26 @@
-import PlaceholderPage from "../components/PlaceholderPage";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../context";
+import { ROLE_DASHBOARD_PATHS } from "../layout/menuConfig";
+import "./AccessDeniedPage.css";
 
 export default function AccessDeniedPage() {
-	return <PlaceholderPage title="Access Denied" />;
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const dashboardPath = user ? ROLE_DASHBOARD_PATHS[user.role] : "/login";
+
+  return (
+    <main className="access-denied">
+      <div className="access-denied__content">
+        <h1>Access denied</h1>
+        <p>You do not have permission to open this page</p>
+        <button
+          type="button"
+          className="access-denied__button"
+          onClick={() => navigate(dashboardPath, { replace: true })}
+        >
+          Go to my dashboard
+        </button>
+      </div>
+    </main>
+  );
 }

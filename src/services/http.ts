@@ -2,6 +2,20 @@ import axios, { type AxiosError } from "axios";
 import { clearAuthSession, getStoredAuthSession } from "./authSession";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5247";
+let isRedirectingForAuthorization = false;
+
+function redirectForAuthorization(path: string): void {
+	if (
+		typeof window === "undefined" ||
+		window.location.pathname === path ||
+		isRedirectingForAuthorization
+	) {
+		return;
+	}
+
+	isRedirectingForAuthorization = true;
+	window.location.assign(path);
+}
 
 const http = axios.create({
 	baseURL: BASE_URL,
@@ -60,9 +74,10 @@ http.interceptors.response.use(
 				console.error("Could not clear the stored authentication session:", storageError);
 			}
 
-			if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-				window.location.assign("/login");
-			}
+			redirectForAuthorization("/login");
+		}
+		if (error.response?.status === 403) {
+			redirectForAuthorization("/access-denied");
 		}
 
 		if (!axios.isCancel(error)) {

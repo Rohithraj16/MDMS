@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { useAuth } from "../../context";
+import { Outlet } from "react-router-dom";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 import "./AppLayout.css";
 
 export default function AppLayout() {
-	const location = useLocation();
-	const { isAuthenticated } = useAuth();
 	const [menuOpen, setMenuOpen] = useState(false);
 
 	// Close the mobile menu with the Escape key
@@ -19,10 +16,6 @@ export default function AppLayout() {
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [menuOpen]);
-
-	if (!isAuthenticated) {
-		return <Navigate to="/login" replace state={{ from: location }} />;
-	}
 
 	return (
 		<div className="app-layout">
