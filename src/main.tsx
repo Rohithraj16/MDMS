@@ -5,13 +5,16 @@ import { router } from "./app/routes";
 import "./index.css";
 import { ThemeProvider } from "./shared/theme/ThemeProvider";
 import { ToastProvider } from "./components/common/ToastProvider";
+import { AuthProvider } from "./context";
 
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<ThemeProvider>
-			<ToastProvider>
-				<RouterProvider router={router} />
-			</ToastProvider>
+			<AuthProvider>
+				<ToastProvider>
+					<RouterProvider router={router} />
+				</ToastProvider>
+			</AuthProvider>
 		</ThemeProvider>
 	</StrictMode>,
 );
