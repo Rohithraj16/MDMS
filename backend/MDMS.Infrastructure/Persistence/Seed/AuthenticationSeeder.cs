@@ -35,7 +35,7 @@ public static class AuthenticationSeeder
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
 
-        await EnsureUserAsync(
+        var enterpriseAdmin = await EnsureUserAsync(
             dbContext, "enterprise.demo@mdms.example.test", "Enterprise Demo Admin",
             "+910000000001", Role.Enterprise, null, demoPassword, true, now, cancellationToken);
         var firstZoneAdmin = await EnsureUserAsync(
@@ -48,21 +48,159 @@ public static class AuthenticationSeeder
         zones[0].AdminUserId = firstZoneAdmin.Id;
         zones[1].AdminUserId = secondZoneAdmin.Id;
 
-        await EnsureUserAsync(
+        var firstEndUser = await EnsureUserAsync(
             dbContext, "end.user.one@mdms.example.test", "End User One",
             "+910000000004", Role.EndUser, zones[0].Id, demoPassword, true, now, cancellationToken);
-        await EnsureUserAsync(
+        var secondEndUser = await EnsureUserAsync(
             dbContext, "end.user.two@mdms.example.test", "End User Two",
             "+910000000005", Role.EndUser, zones[1].Id, demoPassword, true, now, cancellationToken);
-        await EnsureUserAsync(
+        var thirdEndUser = await EnsureUserAsync(
             dbContext, "end.user.three@mdms.example.test", "End User Three",
             "+910000000006", Role.EndUser, zones[0].Id, demoPassword, true, now, cancellationToken);
-        await EnsureUserAsync(
+        var deactivatedEndUser = await EnsureUserAsync(
             dbContext, "deactivated.user@mdms.example.test", "Deactivated Demo User",
             "+910000000007", Role.EndUser, zones[1].Id, demoPassword, false, now, cancellationToken);
 
+        var demoUsers = new[]
+        {
+            enterpriseAdmin, firstZoneAdmin, secondZoneAdmin,
+            firstEndUser, secondEndUser, thirdEndUser, deactivatedEndUser
+        };
+        foreach (var demoUser in demoUsers)
+        {
+            await EnsureNotificationPreferencesAsync(dbContext, demoUser.Id, cancellationToken);
+            await EnsureNotificationsAsync(dbContext, demoUser.Id, now, cancellationToken);
+        }
+
+        foreach (var endUser in new[] { firstEndUser, secondEndUser, thirdEndUser })
+            await EnsureBillsAsync(dbContext, endUser.Id, now, cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task EnsureNotificationPreferencesAsync(
+        ApplicationDbContext dbContext,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var existingTypes = await dbContext.UserNotificationPreferences
+            .Where(preference => preference.UserId == userId)
+            .Select(preference => preference.Type)
+            .ToListAsync(cancellationToken);
+
+        foreach (var type in Enum.GetValues<NotificationType>().Except(existingTypes))
+        {
+            dbContext.UserNotificationPreferences.Add(new UserNotificationPreference
+            {
+                UserId = userId,
+                Type = type,
+                IsEnabled = true
+            });
+        }
+    }
+
+    private static async Task EnsureNotificationsAsync(
+        ApplicationDbContext dbContext,
+        Guid userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await dbContext.Notifications.AnyAsync(notification => notification.UserId == userId, cancellationToken))
+            return;
+
+        dbContext.Notifications.AddRange(
+            new Notification
+            {
+                UserId = userId,
+                Type = NotificationType.Billing,
+                Message = "Your latest electricity bill is ready.",
+                IsRead = false,
+                CreatedAt = now
+            },
+            new Notification
+            {
+                UserId = userId,
+                Type = NotificationType.System,
+                Message = "Your demo account is ready.",
+                IsRead = true,
+                CreatedAt = now.AddMinutes(-5)
+            });
+    }
+
+    private static async Task EnsureBillsAsync(
+        ApplicationDbContext dbContext,
+        Guid customerId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var currentMonth = new DateOnly(now.Year, now.Month, 1);
+        if (!await dbContext.Bills.AnyAsync(
+                bill => bill.CustomerId == customerId && bill.BillingMonth == currentMonth,
+                cancellationToken))
+        {
+            var currentBill = new Bill
+            {
+                CustomerId = customerId,
+                BillingMonth = currentMonth,
+                Amount = 42.50m,
+                DueDate = currentMonth.AddDays(19),
+                Status = BillStatus.Pending
+            };
+            dbContext.Bills.Add(currentBill);
+            dbContext.BillDays.AddRange(
+                new BillDay
+                {
+                    BillId = currentBill.Id,
+                    Date = currentMonth,
+                    Reading = 100m,
+                    Consumption = 5m,
+                    Cost = 20m
+                },
+                new BillDay
+                {
+                    BillId = currentBill.Id,
+                    Date = currentMonth.AddDays(1),
+                    Reading = 105m,
+                    Consumption = 5m,
+                    Cost = 22.50m
+                });
+        }
+
+        var previousMonth = currentMonth.AddMonths(-1);
+        if (!await dbContext.Bills.AnyAsync(
+                bill => bill.CustomerId == customerId && bill.BillingMonth == previousMonth,
+                cancellationToken))
+        {
+            var dueDate = previousMonth.AddDays(19);
+            var paidBill = new Bill
+            {
+                CustomerId = customerId,
+                BillingMonth = previousMonth,
+                Amount = 30.75m,
+                DueDate = dueDate,
+                Status = BillStatus.Paid,
+                PaidOn = new DateTimeOffset(dueDate.AddDays(-5).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+            };
+            dbContext.Bills.Add(paidBill);
+            dbContext.BillDays.AddRange(
+                new BillDay
+                {
+                    BillId = paidBill.Id,
+                    Date = previousMonth,
+                    Reading = 90m,
+                    Consumption = 4m,
+                    Cost = 12.50m
+                },
+                new BillDay
+                {
+                    BillId = paidBill.Id,
+                    Date = previousMonth.AddDays(1),
+                    Reading = 95m,
+                    Consumption = 6m,
+                    Cost = 18.25m
+                });
+        }
     }
 
     private static async Task<User> EnsureUserAsync(

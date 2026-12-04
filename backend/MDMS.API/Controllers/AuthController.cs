@@ -80,8 +80,8 @@ public sealed class AuthController(
 }
 
 public sealed record LoginRequest(
-    [property: Required, EmailAddress, MaxLength(320)] string Email,
-    [property: Required] string Password);
+    [param: Required, EmailAddress, MaxLength(320)] string Email,
+    [param: Required] string Password);
 
 public sealed record AuthUserResponse(Guid Id, string Name, string Email, string Role, Guid? ZoneId);
 

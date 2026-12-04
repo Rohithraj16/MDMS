@@ -70,10 +70,13 @@ public sealed class BillQueries(ApplicationDbContext dbContext) : IBillQueries
         return new PagedResult<BillListItemDto>(items, totalCount, page, pageSize);
     }
 
-    public async Task<BillDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<BillDetailsDto?> GetByIdAsync(
+        Guid id,
+        Guid customerId,
+        CancellationToken cancellationToken = default)
     {
         var bill = await dbContext.Bills.AsNoTracking()
-            .Where(item => item.Id == id)
+            .Where(item => item.Id == id && item.CustomerId == customerId)
             .Select(item => new
             {
                 item.Id,

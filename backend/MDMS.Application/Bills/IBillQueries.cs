@@ -11,7 +11,10 @@ public interface IBillQueries
         BillStatus? status = null,
         CancellationToken cancellationToken = default);
 
-    Task<BillDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<BillDetailsDto?> GetByIdAsync(
+        Guid id,
+        Guid customerId,
+        CancellationToken cancellationToken = default);
 
     Task<BillSummaryDto> GetSummaryAsync(Guid customerId, CancellationToken cancellationToken = default);
 }
