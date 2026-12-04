@@ -4,11 +4,14 @@ import { RouterProvider } from "react-router-dom";
 import { router } from "./app/routes";
 import "./index.css";
 import { ThemeProvider } from "./shared/theme/ThemeProvider";
+import { ToastProvider } from "./components/common/ToastProvider";
 
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<ThemeProvider>
-			<RouterProvider router={router} />
+			<ToastProvider>
+				<RouterProvider router={router} />
+			</ToastProvider>
 		</ThemeProvider>
 	</StrictMode>,
 );
