@@ -1,7 +1,7 @@
-import type { ConsumptionPoint } from "../types/dashboard";
+import type { ConsumptionPointDto } from "../types/dashboard";
 
 interface ConsumptionChartProps {
-	points: ConsumptionPoint[];
+	points: ConsumptionPointDto[];
 }
 
 export default function ConsumptionChart({ points }: ConsumptionChartProps) {
@@ -9,7 +9,7 @@ export default function ConsumptionChart({ points }: ConsumptionChartProps) {
 		return <p className="chart-empty">No consumption data for this period.</p>;
 	}
 
-	const max = Math.max(...points.map((p) => p.value), 1);
+	const max = Math.max(...points.map((point) => point.valueKwh), 1);
 
 	return (
 		<div
@@ -19,11 +19,11 @@ export default function ConsumptionChart({ points }: ConsumptionChartProps) {
 		>
 			{points.map((point) => (
 				<div key={point.label} className="chart__col">
-					<span className="chart__value">{point.value}</span>
+					<span className="chart__value">{point.valueKwh}</span>
 					<div
 						className="chart__bar"
-						style={{ height: `${(point.value / max) * 100}%` }}
-						title={`${point.label}: ${point.value} kWh`}
+						style={{ height: `${(point.valueKwh / max) * 100}%` }}
+						title={`${point.label}: ${point.valueKwh} kWh`}
 					/>
 					<span className="chart__label">{point.label}</span>
 				</div>

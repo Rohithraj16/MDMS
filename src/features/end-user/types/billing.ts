@@ -1,40 +1,50 @@
-export type BillStatus = "Pending" | "Paid" | "Overdue";
-export type DataSource = "api" | "demo";
+export type BillStatus = 0 | 1 | 2;
+export type BillStatusFilter = "Pending" | "Paid" | "Overdue";
+export type MeterStatus = 0 | 1 | 2 | 3;
+export type MeterReadingRange = "day" | "week" | "month";
 
-export interface Bill {
+export interface BillListItemDto {
 	id: string;
 	billingMonth: string;
+	unitsKwh: number;
 	amount: number;
 	dueDate: string;
 	status: BillStatus;
 	paidOn: string | null;
 }
 
-export interface BillDay {
+export interface BillDayDto {
 	date: string;
-	readingKwh: number;
-	consumptionKwh: number;
+	reading: number;
+	consumption: number;
 	cost: number;
 }
 
-export interface BillDetails {
-	bill: Bill;
-	meterNumber: string;
-	days: BillDay[];
+export interface BillDetailsDto {
+	id: string;
+	billingMonth: string;
+	unitsKwh: number;
+	amount: number;
+	dueDate: string;
+	status: BillStatus;
+	paidOn: string | null;
+	days: BillDayDto[];
 }
 
-export type MeterDataPeriod = "day" | "week" | "month";
-
-export interface MeterUsagePoint {
-	label: string;
-	date: string;
-	readingKwh: number;
-	consumptionKwh: number;
-	notes: string;
+export interface MeterListItemDto {
+	id: string;
+	meterNumber: string;
+	ownerName: string;
+	zoneId: string;
+	zoneName: string;
+	status: MeterStatus;
+	lastReading: number;
+	lastReadingAt: string | null;
 }
 
-export interface MeterData {
-	meterNumber: string;
-	current: MeterUsagePoint[];
-	previous: MeterUsagePoint[];
+export interface MeterReadingDto {
+	timestamp: string;
+	value: number;
+	difference: number | null;
+	notes: string | null;
 }

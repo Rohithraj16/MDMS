@@ -1,15 +1,10 @@
 export type NotificationFilter = "all" | "unread";
+export type NotificationType = 0 | 1 | 2;
 
-export interface EndUserNotification {
+export interface NotificationDto {
 	id: string;
-	type: string;
-	title: string;
+	type: NotificationType;
 	message: string;
-	createdAt: string;
 	isRead: boolean;
-}
-
-export interface NotificationsResult {
-	notifications: EndUserNotification[];
-	source: "api" | "demo";
+	createdAt: string;
 }

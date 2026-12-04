@@ -1,7 +1,7 @@
 .bills-page { display: grid; gap: 16px; }
 .bills-page .page-header { margin-bottom: 0; }
+.bills-table-wrap { overflow-x: auto; }
 .bills-note { margin: 0; color: var(--text-secondary); font-size: .9rem; }
-.bills-demo-note { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-muted); color: var(--text-secondary); font-size: .85rem; }
 .bill-action { color: var(--accent-color); font-weight: 600; text-decoration: none; }
 .bill-action:hover { text-decoration: underline; }
 .bills-state { padding: 24px 0; color: var(--text-secondary); }
