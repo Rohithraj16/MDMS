@@ -52,9 +52,9 @@ export default function ReportsPage() {
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [zonesError, setZonesError] = useState("");
 	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
 	const [metersResult, setMetersResult] = useState<{
-		zoneId: number;
+		zoneId: string;
 		meters: Meter[];
 		error?: string;
 	} | null>(null);
@@ -162,7 +162,7 @@ export default function ReportsPage() {
 						aria-label="Select report zone"
 						value={zoneId ?? ""}
 						onChange={(event) => {
-							setSelectedZoneId(Number(event.target.value));
+							setSelectedZoneId(event.target.value || null);
 							setMeterNumber("");
 						}}
 						disabled={isLoadingZones || zoneOptions.length === 0}

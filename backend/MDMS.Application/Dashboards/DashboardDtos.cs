@@ -28,6 +28,18 @@ public sealed record ZoneDashboardDto(
     decimal? AverageUsagePercent,
     int PendingAlertCount);
 
+public sealed record ZoneDashboardConsumptionPointDto(string Label, decimal UsageKwh);
+
+public sealed record ZoneDashboardResponseDto(
+    Guid ZoneId,
+    string ZoneName,
+    int ActiveMeters,
+    decimal? AverageDailyUsageKwh,
+    int PendingAlerts,
+    string Period,
+    DateOnly? DataThrough,
+    IReadOnlyList<ZoneDashboardConsumptionPointDto> Consumption);
+
 public sealed record ZoneConsumptionDto(Guid ZoneId, string ZoneName, decimal TotalConsumptionKwh);
 
 public sealed record CriticalAlertDto(

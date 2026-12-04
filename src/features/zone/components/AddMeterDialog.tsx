@@ -9,7 +9,7 @@ import "./AddMeterDialog.css";
 
 interface AddMeterDialogProps {
 	isOpen: boolean;
-	zoneId?: number;
+	zoneId?: string;
 	zoneName?: string;
 	onClose: () => void;
 	onCreated: () => void;
@@ -23,7 +23,7 @@ export default function AddMeterDialog({
 	onCreated,
 }: AddMeterDialogProps) {
 	const [customerResult, setCustomerResult] = useState<{
-		queryKey: number;
+		queryKey: string;
 		items?: ZoneCustomer[];
 		error?: string;
 	} | null>(null);
@@ -31,7 +31,7 @@ export default function AddMeterDialog({
 	const [meterNumber, setMeterNumber] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 	const [formError, setFormError] = useState<string | null>(null);
-	const customerQueryKey = zoneId ?? 0;
+	const customerQueryKey = zoneId ?? "";
 	const customers =
 		customerResult?.queryKey === customerQueryKey
 			? (customerResult.items ?? [])
@@ -84,7 +84,7 @@ export default function AddMeterDialog({
 		try {
 			await createMeter({
 				meterNumber: meterNumber.trim(),
-				customerId: Number(selectedCustomerId),
+				customerId: selectedCustomerId,
 			});
 			onClose();
 			onCreated();

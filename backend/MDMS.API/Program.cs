@@ -11,7 +11,10 @@ using Microsoft.IdentityModel.Tokens;
 var builder = WebApplication.CreateBuilder(args);
 var jwtSettings = JwtSettings.Load(builder.Configuration);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApplicationPartManager(manager =>
+        manager.FeatureProviders.Add(
+            new DevelopmentOnlyControllerFeatureProvider(builder.Environment.IsDevelopment())));
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();

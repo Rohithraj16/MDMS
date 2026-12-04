@@ -34,7 +34,7 @@ export default function AlertsPage() {
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [zonesError, setZonesError] = useState("");
 	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
 	const [filter, setFilter] = useState<AlertFilter>("all");
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [alertsResult, setAlertsResult] = useState<{
@@ -184,7 +184,7 @@ export default function AlertsPage() {
 						<select
 							aria-label="Select alert zone"
 							value={zoneId ?? ""}
-							onChange={(event) => setSelectedZoneId(Number(event.target.value))}
+							onChange={(event) => setSelectedZoneId(event.target.value || null)}
 							disabled={isLoadingZones || zones.length === 0}
 						>
 							{zones.map((zone) => (

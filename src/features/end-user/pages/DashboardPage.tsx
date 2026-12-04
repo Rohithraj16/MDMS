@@ -34,7 +34,6 @@ export default function DashboardPage() {
 				<h2>Welcome back{data ? `, ${data.userName}` : ""}</h2>
 				<p>{today}</p>
 			</section>
-			{data?.dataSource === "demo" && <p className="dashboard-demo-note" role="status">Showing demo dashboard data because the API server is unavailable.</p>}
 
 			{error && (
 				<div className="dash-error" role="alert">
@@ -48,19 +47,43 @@ export default function DashboardPage() {
 			<section className="stat-grid" aria-busy={loading}>
 				<StatCard
 					label={`Consumption ${PERIOD_TEXT[period]}`}
-					value={data ? `${data.currentConsumption} kWh` : "..."}
+					value={
+						data
+							? data.currentConsumption === null
+								? "—"
+								: `${data.currentConsumption} kWh`
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Current bill"
-					value={data ? `₹${data.currentBill.toLocaleString("en-IN")}` : "..."}
+					value={
+						data
+							? data.currentBill === null
+								? "—"
+								: `₹${data.currentBill.toLocaleString("en-IN")}`
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Active meters"
-					value={data ? String(data.activeMeters) : "..."}
+					value={
+						data
+							? data.activeMeters === null
+								? "—"
+								: String(data.activeMeters)
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Unread alerts"
-					value={data ? String(data.unreadAlerts) : "..."}
+					value={
+						data
+							? data.unreadAlerts === null
+								? "—"
+								: String(data.unreadAlerts)
+							: "..."
+					}
 				/>
 			</section>
 

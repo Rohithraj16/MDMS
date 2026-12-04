@@ -27,6 +27,17 @@ dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project 
 dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend\MDMS.API
 ```
 
+For production, provide these settings through the deployment platform's environment or secret manager:
+
+- `ConnectionStrings__DefaultConnection`: PostgreSQL connection string.
+- `Authentication__Jwt__Secret`: private signing key with at least 32 UTF-8 bytes.
+- `Authentication__Jwt__Issuer`: expected token issuer.
+- `Authentication__Jwt__Audience`: expected token audience.
+- `Authentication__Jwt__ExpiryMinutes`: positive token lifetime in minutes.
+- `ASPNETCORE_ENVIRONMENT`: set to `Production`.
+
+The API fails during startup if any JWT setting is missing or invalid. User Secrets are intended for local development and are not a production configuration source. Never commit the signing key or place it in tracked settings files. The development bootstrap endpoint is only discovered in the Development environment.
+
 The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login returns distinct error codes for unknown email, incorrect password, and deactivated accounts.
 
 ## Development email
@@ -73,6 +84,7 @@ In Development, the API seeds sample data on startup when the database has no zo
 - `GET /api/customers/{customerId}` (customer and associated meter details)
 - `GET /api/meters` (optional `zoneId` and `status` query parameters)
 - `GET /api/meters/{meterNumber}` (meter and registered customer details)
+- `GET /api/dashboard/end-user?userId={userId}&range=day|week|month|year`
 - `GET /api/zones/{zoneId}/dashboard?period=weekly|monthly`
 - `POST /api/meters` to add an active meter for an existing customer:
 

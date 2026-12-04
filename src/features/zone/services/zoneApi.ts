@@ -4,10 +4,9 @@ import type { Meter, MeterStatus } from "../types/Meter";
 export type DashboardPeriod = "weekly" | "monthly";
 
 export interface ZoneOption {
-	id: number;
-	code: string;
+	id: string;
 	name: string;
-	customerCount: number;
+	totalMeters: number;
 }
 
 export interface ZoneCustomer {
@@ -52,10 +51,10 @@ export interface ConsumptionBucket {
 }
 
 export interface ZoneDashboard {
-	zoneId: number;
+	zoneId: string;
 	zoneName: string;
 	activeMeters: number;
-	averageDailyUsageKwh: number;
+	averageDailyUsageKwh: number | null;
 	pendingAlerts: number;
 	period: DashboardPeriod;
 	dataThrough: string | null;
@@ -64,11 +63,11 @@ export interface ZoneDashboard {
 
 export interface CreateMeterRequest {
 	meterNumber: string;
-	customerId: number;
+	customerId: string;
 }
 
 export interface ZoneReport {
-	zoneId: number;
+	zoneId: string;
 	zoneName: string;
 	fromDate: string;
 	toDate: string;
@@ -101,7 +100,7 @@ export interface ZoneAlert {
 }
 
 export interface ZoneSettings {
-	zoneId: number;
+	zoneId: string;
 	highConsumptionThresholdKwh: number;
 	lowVoltageThresholdVolts: number;
 	highVoltageThresholdVolts: number;
@@ -110,13 +109,33 @@ export interface ZoneSettings {
 	inAppNotificationsEnabled: boolean;
 }
 
+interface PagedResult<T> {
+	items: T[];
+}
+
+interface ZoneApiItem {
+	id: string;
+	name: string;
+	totalMeters: number;
+}
+
 export async function getZones(signal?: AbortSignal): Promise<ZoneOption[]> {
-	const response = await http.get<ZoneOption[]>("/api/zones", { signal });
-	return response.data;
+	const response = await http.get<PagedResult<ZoneApiItem>>("/api/zones", {
+		params: { page: 1, pageSize: 100 },
+		signal,
+	});
+	if (!Array.isArray(response.data.items)) {
+		throw new Error("The API returned an invalid paged zones response.");
+	}
+	return response.data.items.map((zone) => ({
+		id: zone.id,
+		name: zone.name,
+		totalMeters: zone.totalMeters,
+	}));
 }
 
 export async function getZoneMeters(
-	zoneId: number,
+	zoneId: string,
 	signal?: AbortSignal,
 ): Promise<Meter[]> {
 	const response = await http.get<Meter[]>("/api/meters", {
@@ -127,14 +146,14 @@ export async function getZoneMeters(
 }
 
 export async function getZoneCustomers(
-	zoneId: number,
+	zoneId: string,
 	signal?: AbortSignal,
 ): Promise<ZoneCustomer[]> {
 	return getCustomers(zoneId, signal);
 }
 
 export async function getCustomers(
-	zoneId?: number,
+	zoneId?: string,
 	signal?: AbortSignal,
 ): Promise<ZoneCustomer[]> {
 	const response = await http.get<ZoneCustomer[]>("/api/customers", {
@@ -167,7 +186,7 @@ export async function getMeterDetails(
 }
 
 export async function getZoneDashboard(
-	zoneId: number,
+	zoneId: string,
 	period: DashboardPeriod,
 	signal?: AbortSignal,
 ): Promise<ZoneDashboard> {
@@ -186,7 +205,7 @@ export async function createMeter(
 }
 
 export async function getZoneReport(
-	zoneId: number,
+	zoneId: string,
 	fromDate: string,
 	toDate: string,
 	meterNumber?: string,
@@ -203,7 +222,7 @@ export async function getZoneReport(
 }
 
 export async function getZoneAlerts(
-	zoneId: number,
+	zoneId: string,
 	status?: ZoneAlertStatus,
 	signal?: AbortSignal,
 ): Promise<ZoneAlert[]> {
@@ -215,7 +234,7 @@ export async function getZoneAlerts(
 }
 
 export async function updateZoneAlertStatus(
-	zoneId: number,
+	zoneId: string,
 	alertNumber: string,
 	status: ZoneAlertStatus,
 	signal?: AbortSignal,
@@ -229,7 +248,7 @@ export async function updateZoneAlertStatus(
 }
 
 export async function getZoneSettings(
-	zoneId: number,
+	zoneId: string,
 	signal?: AbortSignal,
 ): Promise<ZoneSettings> {
 	const response = await http.get<ZoneSettings>(

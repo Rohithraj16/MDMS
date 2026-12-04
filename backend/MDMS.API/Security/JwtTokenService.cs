@@ -8,10 +8,13 @@ namespace MDMS.API.Security;
 
 public sealed class JwtTokenService(JwtSettings settings) : IJwtTokenService
 {
-    public (string Token, DateTimeOffset ExpiresAt) CreateToken(User user)
+    public (string Token, DateTimeOffset ExpiresAt) CreateToken(User user, TimeSpan? lifetime = null)
     {
         var now = DateTimeOffset.UtcNow;
-        var expiresAt = now.AddMinutes(settings.ExpiryMinutes);
+        var tokenLifetime = lifetime ?? TimeSpan.FromMinutes(settings.ExpiryMinutes);
+        if (tokenLifetime <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(lifetime), "Token lifetime must be greater than zero.");
+        var expiresAt = now.Add(tokenLifetime);
         var claims = new[]
         {
             new Claim("userId", user.Id.ToString()),
