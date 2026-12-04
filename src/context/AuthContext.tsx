@@ -46,6 +46,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
     storeAuthSession(nextSession);
     setSession(nextSession);
+    return response.user;
   }, []);
 
   const logout = useCallback(() => {

@@ -1,14 +1,18 @@
 import { NavLink } from "react-router-dom";
+import { useAuth } from "../../context";
 import { MENUS, ROLE_LABELS } from "./menuConfig";
-import type { Role } from "./menuConfig";
 
 interface SidebarProps {
-	role: Role;
 	open: boolean;
 	onNavigate: () => void;
 }
 
-export default function Sidebar({ role, open, onNavigate }: SidebarProps) {
+export default function Sidebar({ open, onNavigate }: SidebarProps) {
+	const { user } = useAuth();
+	if (!user) return null;
+
+	const role = user.role;
+
 	return (
 		<aside
 			className={`sidebar ${open ? "sidebar--open" : ""}`}
