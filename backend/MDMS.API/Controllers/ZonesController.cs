@@ -1,4 +1,5 @@
 ﻿using MDMS.Application.Common;
+using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
 using MDMS.Application.Zones;
 using MDMS.Domain.Enums;
@@ -12,7 +13,8 @@ namespace MDMS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class ZonesController(
     IZoneQueries zoneQueries,
-    IDashboardQueries dashboardQueries) : ControllerBase
+    IDashboardQueries dashboardQueries,
+    ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ZoneDto>), StatusCodes.Status200OK)]
@@ -49,17 +51,16 @@ public sealed class ZonesController(
     }
 
     [HttpGet("{id:guid}/dashboard")]
-    [ProducesResponseType(typeof(ZoneDashboardDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ZoneDashboardResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ZoneDashboardDto>> GetDashboard(
+    public async Task<ActionResult<ZoneDashboardResponseDto>> GetDashboard(
         Guid id,
         [FromQuery] string? period,
         CancellationToken cancellationToken)
     {
-        var parsedPeriod = ZoneDashboardPeriod.Weekly;
-        if (!string.IsNullOrWhiteSpace(period) &&
-            (!Enum.TryParse(period, true, out parsedPeriod) || !Enum.IsDefined(parsedPeriod)))
+        var parsedPeriod = string.IsNullOrWhiteSpace(period) ? "weekly" : period.ToLowerInvariant();
+        if (parsedPeriod is not ("weekly" or "monthly"))
         {
             return BadRequest(CreateProblem(
                 StatusCodes.Status400BadRequest,
@@ -67,8 +68,8 @@ public sealed class ZonesController(
                 "period must be either 'weekly' or 'monthly'."));
         }
 
-        var dashboard = await dashboardQueries.GetZoneAsync(id, parsedPeriod, cancellationToken);
-        if (dashboard is null)
+        var zone = await zoneQueries.GetByIdAsync(id, cancellationToken);
+        if (zone is null || (currentUser.Role == Role.ZoneAdmin && currentUser.ZoneId != id))
         {
             var problem = CreateProblem(
                 StatusCodes.Status404NotFound,
@@ -77,7 +78,31 @@ public sealed class ZonesController(
             return NotFound(problem);
         }
 
-        return Ok(dashboard);
+        var dashboard = await dashboardQueries.GetZoneAsync(id, cancellationToken);
+        var range = parsedPeriod == "weekly" ? ConsumptionRange.Week : ConsumptionRange.Month;
+        var consumption = await dashboardQueries.GetConsumptionAsync(
+            ConsumptionScope.Zone,
+            id,
+            range,
+            cancellationToken);
+        if (dashboard is null || consumption is null)
+        {
+            return NotFound(CreateProblem(
+                StatusCodes.Status404NotFound,
+                "Zone dashboard not found",
+                $"No dashboard data exists for zone '{id}'."));
+        }
+
+        return Ok(new ZoneDashboardResponseDto(
+            zone.Id,
+            zone.Name,
+            dashboard.ActiveMeterCount,
+            dashboard.AverageDailyConsumptionPerActiveMeterKwh,
+            dashboard.PendingAlertCount,
+            parsedPeriod,
+            null,
+            consumption.Select(point =>
+                new ZoneDashboardConsumptionPointDto(point.Label, point.ValueKwh)).ToArray()));
     }
 
     private ProblemDetails CreateProblem(int status, string title, string detail)

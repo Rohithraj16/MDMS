@@ -4,29 +4,41 @@ using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Npgsql;
 using Xunit;
+using Xunit.Sdk;
 
 namespace MDMS.Tests;
 
 public sealed class DashboardQueriesTests
 {
     [Fact]
-    public async Task DashboardQueries_UseSeededReadingsAndRespectUserAndZoneScope()
+    public async Task ConsumptionQuery_ReturnsTwentyFourHourlyAndSevenDailyPoints()
     {
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        await using var dbContext = new ApplicationDbContext(options);
-        await dbContext.Database.EnsureCreatedAsync();
+        var connectionString = new ConfigurationBuilder()
+            .AddUserSecrets(typeof(global::Program).Assembly, optional: true)
+            .AddEnvironmentVariables()
+            .Build()
+            .GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw SkipException.ForSkip("The PostgreSQL test connection is not configured.");
 
-        var zoneAdmin = NewUser("Zone Admin", Role.ZoneAdmin);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(connection).Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.UseTransactionAsync(transaction);
+
+        var zoneAdmin = NewUser("Zone Admin", null);
         dbContext.Users.Add(zoneAdmin);
         await dbContext.SaveChangesAsync();
 
         var zone = new Zone
         {
-            Name = "Coastal",
-            Location = "South Coast",
+            Name = "Test Zone",
+            Location = "Test",
             Pincode = "575001",
             AdminUserId = zoneAdmin.Id,
             Status = ZoneStatus.Active
@@ -34,122 +46,100 @@ public sealed class DashboardQueriesTests
         dbContext.Zones.Add(zone);
         await dbContext.SaveChangesAsync();
 
-        zoneAdmin.ZoneId = zone.Id;
-        var customer = NewUser("Customer", Role.EndUser, zone.Id);
-        dbContext.Users.Add(customer);
-        await dbContext.SaveChangesAsync();
-
+        var customer = NewUser("Test Customer", zone.Id);
         var meter = new Meter
         {
-            MeterNumber = "COAST-001",
+            MeterNumber = "TEST-001",
             OwnerUserId = customer.Id,
             ZoneId = zone.Id,
             Status = MeterStatus.Active,
-            LastReading = 170,
-            InstalledDate = DateTimeOffset.UnixEpoch,
+            InstalledDate = DateTimeOffset.UtcNow,
             TariffCategory = TariffCategory.Residential
         };
+        dbContext.Users.Add(customer);
         dbContext.Meters.Add(meter);
-        dbContext.Bills.Add(new Bill
-        {
-            CustomerId = customer.Id,
-            BillingMonth = new DateOnly(2026, 12, 1),
-            Amount = 123.45m,
-            DueDate = new DateOnly(2026, 12, 20),
-            Status = BillStatus.Pending
-        });
-        dbContext.Notifications.AddRange(
-            new Notification
-            {
-                UserId = customer.Id,
-                Type = NotificationType.MeterAlert,
-                Message = "Unread alert",
-                CreatedAt = DateTimeOffset.UtcNow
-            },
-            new Notification
-            {
-                UserId = customer.Id,
-                Type = NotificationType.MeterAlert,
-                Message = "Read alert",
-                IsRead = true,
-                CreatedAt = DateTimeOffset.UtcNow
-            });
         await dbContext.SaveChangesAsync();
 
-        var today = new DateOnly(2026, 12, 4);
-        var baselineDate = today.AddDays(-7);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var value = 100m;
         var readings = new List<MeterReading>
         {
-            NewReading(meter.Id, baselineDate, 100m)
+            NewReading(meter.Id, value, At(today.AddDays(-7), 23, 59))
         };
-        for (var day = 0; day < 7; day++)
-            readings.Add(NewReading(meter.Id, baselineDate.AddDays(day + 1), 110m + (day * 10m)));
-        dbContext.MeterReadings.AddRange(readings);
-        dbContext.Alerts.Add(new Alert
+        for (var dayOffset = -6; dayOffset < 0; dayOffset++)
         {
-            ZoneId = zone.Id,
-            MeterId = meter.Id,
-            Severity = AlertSeverity.Warning,
-            Type = AlertType.HighConsumption,
-            Status = AlertStatus.Open,
-            CreatedAt = DateTimeOffset.UtcNow
-        });
+            value += 1m;
+            readings.Add(NewReading(meter.Id, value, At(today.AddDays(dayOffset), 23, 59)));
+        }
+
+        for (var hour = 0; hour < 24; hour++)
+        {
+            value += 1m;
+            readings.Add(NewReading(meter.Id, value, At(today, hour)));
+        }
+
+        dbContext.MeterReadings.AddRange(readings);
         await dbContext.SaveChangesAsync();
 
-        var now = new DateTimeOffset(2026, 12, 4, 10, 0, 0, TimeSpan.Zero);
-        var endUserQueries = new DashboardQueries(
-            dbContext,
-            new TestCurrentUser(Role.EndUser, customer.Id, zone.Id),
-            new FixedTimeProvider(now));
-        var endUser = await endUserQueries.GetEndUserAsync(customer.Id, DashboardRange.Week);
+        var asOf = At(today, 23, 59, 59);
+        var queries = new DashboardQueries(dbContext, new FixedTimeProvider(asOf));
+        var hourlyPoints = await queries.GetConsumptionAsync(
+            ConsumptionScope.User, customer.Id, ConsumptionRange.Day);
+        var dailyPoints = await queries.GetConsumptionAsync(
+            ConsumptionScope.User, customer.Id, ConsumptionRange.Week);
 
-        Assert.NotNull(endUser);
-        Assert.Equal("Customer", endUser.UserName);
-        Assert.Equal(70m, endUser.CurrentConsumption);
-        Assert.Equal(123.45m, endUser.CurrentBill);
-        Assert.Equal(1, endUser.ActiveMeters);
-        Assert.Equal(1, endUser.UnreadAlerts);
-        Assert.Equal(7, endUser.Consumption.Count);
+        Assert.NotNull(hourlyPoints);
+        Assert.Equal(24, hourlyPoints.Count);
+        Assert.Equal("00:00", hourlyPoints[0].Label);
+        Assert.Equal("23:00", hourlyPoints[23].Label);
+        Assert.NotNull(dailyPoints);
+        Assert.Equal(7, dailyPoints.Count);
 
-        var zoneQueries = new DashboardQueries(
-            dbContext,
-            new TestCurrentUser(Role.ZoneAdmin, zoneAdmin.Id, zone.Id),
-            new FixedTimeProvider(now));
-        var zoneDashboard = await zoneQueries.GetZoneAsync(zone.Id, ZoneDashboardPeriod.Weekly);
+        var endUserDashboard = await queries.GetEndUserAsync(customer.Id);
+        Assert.NotNull(endUserDashboard);
+        Assert.Equal(24m, endUserDashboard.CurrentConsumptionKwh);
 
+        var zoneDashboard = await queries.GetZoneAsync(zone.Id);
         Assert.NotNull(zoneDashboard);
-        Assert.Equal(zone.Id, zoneDashboard.ZoneId);
-        Assert.Equal(1, zoneDashboard.ActiveMeters);
-        Assert.Equal(10m, zoneDashboard.AverageDailyUsageKwh);
-        Assert.Equal(1, zoneDashboard.PendingAlerts);
-        Assert.Equal(7, zoneDashboard.Consumption.Count);
-        Assert.Equal(70m, zoneDashboard.Consumption.Sum(point => point.UsageKwh));
-        Assert.Equal(new DateOnly(2026, 12, 4), zoneDashboard.DataThrough);
+        Assert.Equal(1, zoneDashboard.ActiveMeterCount);
 
-        Assert.Null(await zoneQueries.GetZoneAsync(Guid.NewGuid(), ZoneDashboardPeriod.Weekly));
+        var enterpriseDashboard = await queries.GetEnterpriseAsync();
+        Assert.Contains(enterpriseDashboard.ConsumptionPerZone, item => item.ZoneId == zone.Id);
+
+        var reportQueries = new ReportQueries(dbContext, new FixedTimeProvider(asOf));
+        var zoneTrend = await reportQueries.GetZoneTrendAsync(zone.Id, today.AddDays(-6), today);
+        Assert.NotNull(zoneTrend);
+        Assert.Equal(7, zoneTrend.DailyUsage.Count);
+        Assert.Contains(zoneTrend.MeterSummaries, item => item.MeterId == meter.Id);
+        var zoneComparison = await reportQueries.GetZoneComparisonAsync(
+            MDMS.Application.Reports.ZoneComparisonPeriod.Week);
+        Assert.Contains(zoneComparison, item => item.ZoneId == zone.Id);
     }
 
-    private static User NewUser(string name, Role role, Guid? zoneId = null) => new()
+    private static User NewUser(string name, Guid? zoneId) => new()
     {
         Name = name,
         Email = $"{Guid.NewGuid():N}@test.local",
         PasswordHash = "test-hash",
-        Phone = "+910000000000",
-        Role = role,
+        Phone = $"+91{Random.Shared.Next(100000000, 999999999)}",
+        Role = Role.EndUser,
         ZoneId = zoneId,
         IsActive = true
     };
 
-    private static MeterReading NewReading(Guid meterId, DateOnly date, decimal value) => new()
+    private static MeterReading NewReading(Guid meterId, decimal value, DateTimeOffset timestamp) => new()
     {
         MeterId = meterId,
         Value = value,
-        Timestamp = new DateTimeOffset(date.ToDateTime(new TimeOnly(23, 59), DateTimeKind.Utc)),
+        Timestamp = timestamp,
         Source = MeterReadingSource.Automatic
     };
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    private static DateTimeOffset At(DateOnly date, int hour, int minute = 0, int second = 0) =>
+        new(date.ToDateTime(new TimeOnly(hour, minute, second), DateTimeKind.Utc));
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

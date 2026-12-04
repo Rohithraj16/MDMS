@@ -49,6 +49,11 @@ export async function getMe(): Promise<AuthUser> {
   return data;
 }
 
+export async function getProfile(): Promise<ProfileDetails> {
+  const { data } = await http.get<ProfileDetails>("/api/profile");
+  return data;
+}
+
 export async function changePassword(
   request: ChangePasswordRequest,
 ): Promise<PasswordActionResponse> {

@@ -49,16 +49,19 @@ export function getErrorMessage(error: unknown): string {
 		if (typeof responseData === "string" && responseData.trim()) {
 			return responseData;
 		}
-		if (
-			typeof responseData === "object" &&
-			responseData !== null
-		) {
+		if (typeof responseData === "object" && responseData !== null) {
 			const problem = responseData as Record<string, unknown>;
 			const title = typeof problem.title === "string" ? problem.title : null;
 			const traceId = typeof problem.traceId === "string" ? problem.traceId : null;
 			if (title && traceId) return `${title} (Trace ID: ${traceId})`;
 			if (title) return title;
 			if (traceId) return `Request failed (Trace ID: ${traceId})`;
+			if (typeof problem.message === "string" && problem.message.trim()) {
+				return problem.message;
+			}
+			if (typeof problem.detail === "string" && problem.detail.trim()) {
+				return problem.detail;
+			}
 		}
 		if (error.code === "ECONNABORTED")
 			return "The request timed out. Please try again.";

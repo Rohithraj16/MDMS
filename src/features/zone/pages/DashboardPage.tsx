@@ -108,7 +108,10 @@ export default function DashboardPage() {
 			["Period", dashboard.period],
 			["Data through", dashboard.dataThrough ?? "No reading data"],
 			["Active meters", dashboard.activeMeters],
-			["Average daily usage (kWh per meter)", dashboard.averageDailyUsageKwh],
+			[
+				"Average daily usage (kWh per meter)",
+				dashboard.averageDailyUsageKwh ?? "Unavailable",
+			],
 			["Pending alerts", dashboard.pendingAlerts],
 			[],
 			["Period", "Consumption (kWh)"],
@@ -203,9 +206,12 @@ export default function DashboardPage() {
 							? "…"
 							: statsUnavailable
 								? "—"
-								: `${numberFormatter.format(dashboard?.averageDailyUsageKwh ?? 0)} kWh`
+								: dashboard?.averageDailyUsageKwh === null ||
+									  dashboard?.averageDailyUsageKwh === undefined
+									? "—"
+									: `${numberFormatter.format(dashboard.averageDailyUsageKwh)} kWh`
 					}
-					description="Per meter for the selected period"
+					description="This month's average per active meter"
 					icon="📊"
 					accent="green"
 				/>

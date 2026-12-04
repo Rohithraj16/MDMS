@@ -54,7 +54,7 @@ export interface ZoneDashboard {
 	zoneId: string;
 	zoneName: string;
 	activeMeters: number;
-	averageDailyUsageKwh: number;
+	averageDailyUsageKwh: number | null;
 	pendingAlerts: number;
 	period: DashboardPeriod;
 	dataThrough: string | null;

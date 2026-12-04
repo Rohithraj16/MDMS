@@ -8,6 +8,7 @@ using MDMS.Application.Notifications;
 using MDMS.Application.AuditLogs;
 using MDMS.Application.Settings;
 using MDMS.Application.Dashboards;
+using MDMS.Application.Reports;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
 using MDMS.Infrastructure.Accounts;
@@ -45,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogQueries, AuditLogQueries>();
         services.AddScoped<ISettingsQueries, SettingsQueries>();
         services.AddScoped<IDashboardQueries, DashboardQueries>();
+        services.AddScoped<IReportQueries, ReportQueries>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IEmailService, MailKitEmailService>();
 
