@@ -12,6 +12,7 @@ public sealed class PasswordResetTokenConfiguration : IEntityTypeConfiguration<P
         builder.Property(token => token.TokenHash).HasMaxLength(128).IsRequired();
         builder.Property(token => token.ExpiresAt).IsRequired();
         builder.Property(token => token.CreatedAt).IsRequired();
+        builder.Property(token => token.UsedAt).IsConcurrencyToken();
         builder.HasIndex(token => token.TokenHash).IsUnique();
         builder.HasIndex(token => token.UserId);
         builder.HasOne(token => token.User)

@@ -1,16 +1,16 @@
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context";
 import { ROLE_LABELS } from "./menuConfig";
-import type { Role } from "./menuConfig";
 import ThemeToggle from "../theme/ThemeToggle";
 
 interface HeaderProps {
-	role: Role;
 	menuOpen: boolean;
 	onToggleMenu: () => void;
 }
 
-export default function Header({ role, menuOpen, onToggleMenu }: HeaderProps) {
+export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 	const navigate = useNavigate();
+	const { user, logout } = useAuth();
 
 	return (
 		<header className="app-header">
@@ -25,14 +25,16 @@ export default function Header({ role, menuOpen, onToggleMenu }: HeaderProps) {
 			</button>
 			<span className="app-header__title">Meter Data Management System</span>
 			<div className="app-header__right">
-				<span className="app-header__badge">{ROLE_LABELS[role]}</span>
+				{user && <span className="app-header__badge">{ROLE_LABELS[user.role]}</span>}
 				<ThemeToggle />
 				<Link to="/profile">Profile</Link>
-				{/* Temporary: real logout comes with authentication */}
 				<button
 					type="button"
 					className="app-header__logout"
-					onClick={() => navigate("/login")}
+					onClick={() => {
+						logout();
+						navigate("/login", { replace: true });
+					}}
 				>
 					Log out
 				</button>

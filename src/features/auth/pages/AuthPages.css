@@ -109,14 +109,3 @@
 	text-align: center;
 	font-size: 0.9rem;
 }
-
-.auth-temp {
-	margin-top: 20px;
-	padding-top: 12px;
-	border-top: 1px dashed var(--border, #d1d5db);
-	font-size: 0.85rem;
-	text-align: center;
-}
-.auth-temp a {
-	margin: 0 6px;
-}

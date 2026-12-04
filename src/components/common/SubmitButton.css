@@ -1,0 +1,19 @@
+.common-submit-button {
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--accent-color);
+  border-radius: 6px;
+  background: var(--accent-color);
+  color: var(--accent-foreground);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.common-submit-button:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.common-submit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
