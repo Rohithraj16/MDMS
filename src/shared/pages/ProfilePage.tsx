@@ -1,10 +1,37 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import PageHeader from "../components/PageHeader";
+import { FormField, SubmitButton } from "../../components/common";
+import { useToast } from "../../components/common/ToastContext";
+import { useAuth } from "../../context";
+import {
+	changePassword,
+	getProfile,
+	updateProfile as saveProfile,
+} from "../../services/authService";
+import { getErrorMessage } from "../../services/http";
 import { validateConfirm, validateEmail, validatePassword } from "../../features/auth/utils/validators";
+import PageHeader from "../components/PageHeader";
 import "./ProfilePage.css";
 
 type ProfileTab = "profile" | "security" | "notifications";
+
+interface ProfileFormErrors {
+	name: string;
+	email: string;
+	phone: string;
+	currentPassword: string;
+	newPassword: string;
+	confirmPassword: string;
+}
+
+const emptyErrors: ProfileFormErrors = {
+	name: "",
+	email: "",
+	phone: "",
+	currentPassword: "",
+	newPassword: "",
+	confirmPassword: "",
+};
 
 const tabs: { id: ProfileTab; label: string }[] = [
 	{ id: "profile", label: "Profile" },
@@ -13,60 +40,136 @@ const tabs: { id: ProfileTab; label: string }[] = [
 ];
 
 export default function ProfilePage() {
+	const { user, updateUser } = useAuth();
+	const { error: toastError, success: toastSuccess } = useToast();
 	const [tab, setTab] = useState<ProfileTab>("profile");
-	const [name, setName] = useState("Rohith");
-	const [email, setEmail] = useState("rohith@example.com");
-	const [phone, setPhone] = useState("+91 98765 43210");
+	const [name, setName] = useState(user?.name ?? "");
+	const [email, setEmail] = useState(user?.email ?? "");
+	const [phone, setPhone] = useState("");
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
 	const [emailAlerts, setEmailAlerts] = useState(true);
 	const [billReminders, setBillReminders] = useState(true);
 	const [smsAlerts, setSmsAlerts] = useState(false);
-	const [errors, setErrors] = useState({ name: "", email: "", phone: "", currentPassword: "", newPassword: "", confirmPassword: "" });
+	const [errors, setErrors] = useState<ProfileFormErrors>(emptyErrors);
 	const [feedback, setFeedback] = useState("");
+	const [submitError, setSubmitError] = useState("");
+	const [profileLoadError, setProfileLoadError] = useState("");
+	const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+	const [isSaving, setIsSaving] = useState(false);
+	const [reloadAttempt, setReloadAttempt] = useState(0);
 
-	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+	useEffect(() => {
+		let isActive = true;
+		void getProfile()
+			.then((profile) => {
+				if (!isActive) return;
+				setName(profile.name);
+				setEmail(profile.email);
+				setPhone(profile.phone);
+				updateUser({ name: profile.name, email: profile.email });
+			})
+			.catch((error: unknown) => {
+				if (!isActive) return;
+				const message = getErrorMessage(error);
+				setProfileLoadError(message);
+				toastError(message);
+			})
+			.finally(() => {
+				if (isActive) setIsLoadingProfile(false);
+			});
+
+		return () => {
+			isActive = false;
+		};
+	}, [reloadAttempt, toastError, updateUser]);
+
+	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		setFeedback("");
+		setSubmitError("");
 
 		if (tab === "profile") {
-			const next = {
+			const nextErrors = {
+				...emptyErrors,
 				name: name.trim() ? "" : "Name is required.",
 				email: validateEmail(email),
-				phone: /^\+?[0-9\s()-]{7,20}$/.test(phone.trim()) ? "" : "Enter a valid phone number.",
-				currentPassword: "",
-				newPassword: "",
-				confirmPassword: "",
+				phone: /^\+?[0-9\s()-]{7,20}$/.test(phone.trim())
+					? ""
+					: "Enter a valid phone number.",
 			};
-			setErrors(next);
-			if (next.name || next.email || next.phone) return;
-			setFeedback("Profile details are valid. Changes are not saved in Phase 1.");
+			setErrors(nextErrors);
+			if (nextErrors.name || nextErrors.email || nextErrors.phone || profileLoadError) {
+				return;
+			}
+
+			setIsSaving(true);
+			try {
+				const profile = await saveProfile({
+					name: name.trim(),
+					email: email.trim(),
+					phone: phone.trim(),
+				});
+				setName(profile.name);
+				setEmail(profile.email);
+				setPhone(profile.phone);
+				updateUser({ name: profile.name, email: profile.email });
+				toastSuccess("Profile updated successfully.");
+			} catch (error) {
+				const message = getErrorMessage(error);
+				setSubmitError(message);
+				toastError(message);
+			} finally {
+				setIsSaving(false);
+			}
 			return;
 		}
 
 		if (tab === "security") {
-			const next = {
-				name: "",
-				email: "",
-				phone: "",
+			const nextErrors = {
+				...emptyErrors,
 				currentPassword: currentPassword ? "" : "Enter your current password.",
 				newPassword: validatePassword(newPassword),
 				confirmPassword: validateConfirm(newPassword, confirmPassword),
 			};
-			setErrors(next);
-			if (next.currentPassword || next.newPassword || next.confirmPassword) return;
-			setFeedback("Password details are valid. Changes are not saved in Phase 1.");
+			setErrors(nextErrors);
+			if (
+				nextErrors.currentPassword ||
+				nextErrors.newPassword ||
+				nextErrors.confirmPassword
+			) {
+				return;
+			}
+
+			setIsSaving(true);
+			try {
+				await changePassword({ currentPassword, newPassword });
+				setCurrentPassword("");
+				setNewPassword("");
+				setConfirmPassword("");
+				setErrors(emptyErrors);
+				toastSuccess("Password changed successfully.");
+			} catch (error) {
+				const message = getErrorMessage(error);
+				setSubmitError(message);
+				toastError(message);
+			} finally {
+				setIsSaving(false);
+			}
 			return;
 		}
 
-		setErrors({ name: "", email: "", phone: "", currentPassword: "", newPassword: "", confirmPassword: "" });
+		setErrors(emptyErrors);
 		setFeedback("Notification preferences are ready. Changes are not saved in Phase 1.");
 	};
 
 	return (
 		<section className="profile-page">
-			<PageHeader title="Profile and settings" subtitle="Manage your personal details, security and notification preferences." />
+			<PageHeader
+				title="Profile and settings"
+				subtitle="Manage your personal details, security and notification preferences."
+			/>
 			<div className="profile-tabs" role="tablist" aria-label="Profile settings sections">
 				{tabs.map((item) => (
 					<button
@@ -78,7 +181,12 @@ export default function ProfilePage() {
 						aria-controls="profile-tab-panel"
 						tabIndex={tab === item.id ? 0 : -1}
 						className={tab === item.id ? "profile-tabs__tab is-active" : "profile-tabs__tab"}
-						onClick={() => { setTab(item.id); setFeedback(""); }}
+						onClick={() => {
+							setTab(item.id);
+							setFeedback("");
+							setSubmitError("");
+							setErrors(emptyErrors);
+						}}
 					>
 						{item.label}
 					</button>
@@ -87,53 +195,124 @@ export default function ProfilePage() {
 
 			<form className="profile-card" onSubmit={handleSubmit} noValidate>
 				<div id="profile-tab-panel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
-					{tab === "profile" && <>
-						<h2>Personal details</h2>
-						<p className="profile-description">Keep your contact details up to date.</p>
-						<div className="profile-field">
-							<label htmlFor="profile-name">Full name</label>
-							<input id="profile-name" autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); setFeedback(""); }} aria-invalid={!!errors.name} aria-describedby={errors.name ? "profile-name-error" : undefined} />
-							{errors.name && <p id="profile-name-error" className="profile-error" role="alert">{errors.name}</p>}
-						</div>
-						<div className="profile-field">
-							<label htmlFor="profile-email">Email address</label>
-							<input id="profile-email" type="email" autoComplete="email" value={email} onChange={(event) => { setEmail(event.target.value); setFeedback(""); }} aria-invalid={!!errors.email} aria-describedby={errors.email ? "profile-email-error" : undefined} />
-							{errors.email && <p id="profile-email-error" className="profile-error" role="alert">{errors.email}</p>}
-						</div>
-						<div className="profile-field">
-							<label htmlFor="profile-phone">Phone number</label>
-							<input id="profile-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => { setPhone(event.target.value); setFeedback(""); }} aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "profile-phone-error" : undefined} />
-							{errors.phone && <p id="profile-phone-error" className="profile-error" role="alert">{errors.phone}</p>}
-						</div>
-					</>}
+					{tab === "profile" && (
+						<>
+							<h2>Personal details</h2>
+							<p className="profile-description">Keep your contact details up to date.</p>
+							{isLoadingProfile && (
+								<p className="profile-description" role="status">Loading profile details...</p>
+							)}
+							{profileLoadError && (
+								<div className="profile-error" role="alert">
+									<p>{profileLoadError}</p>
+									<button
+										type="button"
+										className="profile-save"
+										onClick={() => {
+											setProfileLoadError("");
+											setIsLoadingProfile(true);
+											setReloadAttempt((attempt) => attempt + 1);
+										}}
+										disabled={isLoadingProfile}
+									>
+										Retry loading profile
+									</button>
+								</div>
+							)}
+							<FormField
+								id="profile-name"
+								name="name"
+								label="Full name"
+								autoComplete="name"
+								value={name}
+								onChange={(event) => setName(event.target.value)}
+								error={errors.name}
+							/>
+							<FormField
+								id="profile-email"
+								name="email"
+								type="email"
+								label="Email address"
+								autoComplete="email"
+								value={email}
+								onChange={(event) => setEmail(event.target.value)}
+								error={errors.email}
+							/>
+							<FormField
+								id="profile-phone"
+								name="phone"
+								type="tel"
+								label="Phone number"
+								autoComplete="tel"
+								value={phone}
+								onChange={(event) => setPhone(event.target.value)}
+								error={errors.phone}
+							/>
+						</>
+					)}
 
-					{tab === "security" && <>
-						<h2>Change password</h2>
-						<p className="profile-description">Use at least 8 characters for your new password.</p>
-						{([
-							["current-password", "Current password", currentPassword, setCurrentPassword, errors.currentPassword],
-							["new-password", "New password", newPassword, setNewPassword, errors.newPassword],
-							["confirm-password", "Confirm new password", confirmPassword, setConfirmPassword, errors.confirmPassword],
-						] as const).map(([id, label, value, setter, error]) => (
-							<div className="profile-field" key={id}>
-								<label htmlFor={id}>{label}</label>
-								<input id={id} type="password" autoComplete={id === "current-password" ? "current-password" : "new-password"} value={value} onChange={(event) => { setter(event.target.value); setFeedback(""); }} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} />
-								{error && <p id={`${id}-error`} className="profile-error" role="alert">{error}</p>}
-							</div>
-						))}
-					</>}
+					{tab === "security" && (
+						<>
+							<h2>Change password</h2>
+							<p className="profile-description">Use at least 8 characters for your new password.</p>
+							<FormField
+								id="current-password"
+								name="currentPassword"
+								type="password"
+								label="Current password"
+								autoComplete="current-password"
+								value={currentPassword}
+								onChange={(event) => setCurrentPassword(event.target.value)}
+								error={errors.currentPassword}
+							/>
+							<FormField
+								id="new-password"
+								name="newPassword"
+								type="password"
+								label="New password"
+								autoComplete="new-password"
+								value={newPassword}
+								onChange={(event) => setNewPassword(event.target.value)}
+								error={errors.newPassword}
+							/>
+							<FormField
+								id="confirm-password"
+								name="confirmPassword"
+								type="password"
+								label="Confirm new password"
+								autoComplete="new-password"
+								value={confirmPassword}
+								onChange={(event) => setConfirmPassword(event.target.value)}
+								error={errors.confirmPassword}
+							/>
+						</>
+					)}
 
-					{tab === "notifications" && <>
-						<h2>Notification preferences</h2>
-						<p className="profile-description">Choose how you want to hear about account activity.</p>
-						<label className="profile-toggle"><span><strong>Email alerts</strong><small>Important meter and account updates</small></span><input type="checkbox" checked={emailAlerts} onChange={(event) => { setEmailAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-						<label className="profile-toggle"><span><strong>Bill reminders</strong><small>Due dates and payment confirmations</small></span><input type="checkbox" checked={billReminders} onChange={(event) => { setBillReminders(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-						<label className="profile-toggle"><span><strong>SMS notifications</strong><small>Time-sensitive alerts by text message</small></span><input type="checkbox" checked={smsAlerts} onChange={(event) => { setSmsAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-					</>}
+					{tab === "notifications" && (
+						<>
+							<h2>Notification preferences</h2>
+							<p className="profile-description">Choose how you want to hear about account activity.</p>
+							<label className="profile-toggle"><span><strong>Email alerts</strong><small>Important meter and account updates</small></span><input type="checkbox" checked={emailAlerts} onChange={(event) => { setEmailAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
+							<label className="profile-toggle"><span><strong>Bill reminders</strong><small>Due dates and payment confirmations</small></span><input type="checkbox" checked={billReminders} onChange={(event) => { setBillReminders(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
+							<label className="profile-toggle"><span><strong>SMS notifications</strong><small>Time-sensitive alerts by text message</small></span><input type="checkbox" checked={smsAlerts} onChange={(event) => { setSmsAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
+						</>
+					)}
 				</div>
 
+				{submitError && <p className="profile-error" role="alert">{submitError}</p>}
 				{feedback && <p className="profile-success" role="status">{feedback}</p>}
-				<button type="submit" className="profile-save">{tab === "notifications" ? "Save preferences" : "Save changes"}</button>
+				<SubmitButton
+					isSaving={isSaving}
+					className="profile-save"
+					disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
+					savingText="Saving..."
+				>
+					{tab === "notifications"
+						? "Save preferences"
+						: tab === "security"
+							? "Update password"
+							: "Save changes"}
+				</SubmitButton>
 			</form>
 		</section>
 	);

@@ -43,6 +43,24 @@ export function getErrorMessage(error: unknown): string {
 		if (
 			typeof responseData === "object" &&
 			responseData !== null &&
+			"message" in responseData &&
+			typeof responseData.message === "string" &&
+			responseData.message.trim()
+		) {
+			return responseData.message;
+		}
+		if (
+			typeof responseData === "object" &&
+			responseData !== null &&
+			"detail" in responseData &&
+			typeof responseData.detail === "string" &&
+			responseData.detail.trim()
+		) {
+			return responseData.detail;
+		}
+		if (
+			typeof responseData === "object" &&
+			responseData !== null &&
 			"title" in responseData &&
 			typeof responseData.title === "string"
 		) {

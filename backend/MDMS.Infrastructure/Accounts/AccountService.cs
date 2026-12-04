@@ -212,6 +212,28 @@ public sealed class AccountService(
             new ProfileDetails(user.Id, user.Name, user.Email, user.Phone));
     }
 
+    public async Task<AccountOperationResult> GetProfileAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await dbContext.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (user is null)
+        {
+            return new AccountOperationResult(AccountOperationCode.UserNotFound);
+        }
+
+        if (!user.IsActive)
+        {
+            return new AccountOperationResult(AccountOperationCode.InactiveUser);
+        }
+
+        return new AccountOperationResult(
+            AccountOperationCode.Success,
+            new ProfileDetails(user.Id, user.Name, user.Email, user.Phone));
+    }
+
     public async Task<AccountOperationResult> ChangePasswordAsync(
         Guid userId,
         string currentPassword,

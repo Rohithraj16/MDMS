@@ -13,6 +13,10 @@ public interface IAccountService
         string newPassword,
         CancellationToken cancellationToken = default);
 
+    Task<AccountOperationResult> GetProfileAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<AccountOperationResult> UpdateProfileAsync(
         Guid userId,
         string name,
