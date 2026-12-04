@@ -1,20 +1,14 @@
 import { useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { useAuth } from "../../context";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
-import { getSavedRole, roleFromPath, saveRole } from "./menuConfig";
 import "./AppLayout.css";
 
 export default function AppLayout() {
-	const { pathname } = useLocation();
+	const location = useLocation();
+	const { isAuthenticated } = useAuth();
 	const [menuOpen, setMenuOpen] = useState(false);
-
-	const pathRole = roleFromPath(pathname);
-	const role = pathRole ?? getSavedRole();
-
-	useEffect(() => {
-		if (pathRole) saveRole(pathRole);
-	}, [pathRole]);
 
 	// Close the mobile menu with the Escape key
 	useEffect(() => {
@@ -26,10 +20,13 @@ export default function AppLayout() {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [menuOpen]);
 
+	if (!isAuthenticated) {
+		return <Navigate to="/login" replace state={{ from: location }} />;
+	}
+
 	return (
 		<div className="app-layout">
 			<Sidebar
-				role={role}
 				open={menuOpen}
 				onNavigate={() => setMenuOpen(false)}
 			/>
@@ -41,7 +38,6 @@ export default function AppLayout() {
 			)}
 			<div className="app-layout__main">
 				<Header
-					role={role}
 					menuOpen={menuOpen}
 					onToggleMenu={() => setMenuOpen((v) => !v)}
 				/>
