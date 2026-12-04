@@ -3,7 +3,9 @@ using MDMS.Application.Meters;
 using MDMS.Application.Customers;
 using MDMS.Application.Users;
 using MDMS.Application.Bills;
+using MDMS.Application.Accounts;
 using MDMS.Application.Email;
+using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Email;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
@@ -33,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerQueries, CustomerQueries>();
         services.AddScoped<IUserQueries, UserQueries>();
         services.AddScoped<IBillQueries, BillQueries>();
+        services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IEmailService, MailKitEmailService>();
 
         return services;

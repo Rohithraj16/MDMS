@@ -13,6 +13,7 @@ var jwtSettings = JwtSettings.Load(builder.Configuration);
 
 builder.Services.AddControllers();
 builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();

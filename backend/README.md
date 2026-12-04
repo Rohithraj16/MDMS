@@ -39,9 +39,12 @@ dotnet user-secrets set "Email:Smtp:Port" "587" --project backend\MDMS.API
 dotnet user-secrets set "Email:Smtp:Username" "YOUR_ETHEREAL_USERNAME" --project backend\MDMS.API
 dotnet user-secrets set "Email:Smtp:Password" "YOUR_ETHEREAL_PASSWORD" --project backend\MDMS.API
 dotnet user-secrets set "Email:Smtp:Sender" "MDMS Development <YOUR_SENDER_EMAIL>" --project backend\MDMS.API
+dotnet user-secrets set "FrontendBaseUrl" "http://localhost:5173" --project backend\MDMS.API
 ```
 
 Ethereal captures test messages for preview instead of delivering them to real recipients. Inject `IEmailService` to send messages; use `PasswordGenerator.GenerateTemporaryPassword()` when a generated temporary password is needed. SMTP failures are logged and rethrown, and credentials are not included in logs.
+
+Password recovery is available through `POST /api/auth/forgot-password`, `GET /api/auth/reset-password/validate?token=...`, and `POST /api/auth/reset-password`. Profile details and password changes require a bearer token at `PUT /api/profile` and `POST /api/profile/change-password`.
 
 Apply the migrations (this creates the database if it does not exist):
 
