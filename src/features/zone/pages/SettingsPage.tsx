@@ -165,9 +165,9 @@ export default function SettingsPage() {
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [zonesError, setZonesError] = useState("");
 	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
 	const [settingsResult, setSettingsResult] = useState<{
-		zoneId: number;
+		zoneId: string;
 		data?: ZoneSettings;
 		error?: string;
 	} | null>(null);
@@ -236,7 +236,7 @@ export default function SettingsPage() {
 						<select
 							aria-label="Select settings zone"
 							value={zoneId ?? ""}
-							onChange={(event) => setSelectedZoneId(Number(event.target.value))}
+							onChange={(event) => setSelectedZoneId(event.target.value || null)}
 							disabled={isLoadingZones || zones.length === 0}
 						>
 							{zones.map((zone) => (

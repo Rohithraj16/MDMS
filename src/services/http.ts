@@ -1,5 +1,6 @@
 import axios, { type AxiosError } from "axios";
 import { clearAuthSession, getStoredAuthSession } from "./authSession";
+import { clearStoredDevSession, getStoredDevSession } from "../shared/session/DevSession";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5247";
 let isRedirectingForAuthorization = false;
@@ -26,6 +27,14 @@ const http = axios.create({
 });
 
 http.interceptors.request.use((config) => {
+	if (config.headers.has("Authorization")) return config;
+
+	const devSession = getStoredDevSession();
+	if (devSession?.token) {
+		config.headers.set("Authorization", `Bearer ${devSession.token}`);
+		return config;
+	}
+
 	const session = getStoredAuthSession();
 	if (session?.token) {
 		config.headers.set("Authorization", `Bearer ${session.token}`);
@@ -42,11 +51,14 @@ export function getErrorMessage(error: unknown): string {
 		}
 		if (
 			typeof responseData === "object" &&
-			responseData !== null &&
-			"title" in responseData &&
-			typeof responseData.title === "string"
+			responseData !== null
 		) {
-			return responseData.title;
+			const problem = responseData as Record<string, unknown>;
+			const title = typeof problem.title === "string" ? problem.title : null;
+			const traceId = typeof problem.traceId === "string" ? problem.traceId : null;
+			if (title && traceId) return `${title} (Trace ID: ${traceId})`;
+			if (title) return title;
+			if (traceId) return `Request failed (Trace ID: ${traceId})`;
 		}
 		if (error.code === "ECONNABORTED")
 			return "The request timed out. Please try again.";
@@ -72,6 +84,11 @@ http.interceptors.response.use(
 				clearAuthSession();
 			} catch (storageError) {
 				console.error("Could not clear the stored authentication session:", storageError);
+			}
+			try {
+				clearStoredDevSession();
+			} catch (storageError) {
+				console.error("Could not clear the stored development session:", storageError);
 			}
 
 			redirectForAuthorization("/login");

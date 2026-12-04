@@ -22,7 +22,7 @@ function quoteCsv(value: string | number): string {
 
 export default function DashboardPage() {
 	const [zones, setZones] = useState<ZoneOption[]>([]);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
 	const [period, setPeriod] = useState<DashboardPeriod>("weekly");
 	const [dashboardResult, setDashboardResult] = useState<{
 		key: string;
@@ -149,7 +149,7 @@ export default function DashboardPage() {
 								aria-label="Select zone"
 								value={selectedZoneId ?? ""}
 								onChange={(event) =>
-									setSelectedZoneId(Number(event.target.value))
+									setSelectedZoneId(event.target.value || null)
 								}
 								disabled={isLoadingZones || zones.length === 0}
 							>

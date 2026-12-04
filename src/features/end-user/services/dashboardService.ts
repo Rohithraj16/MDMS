@@ -39,14 +39,14 @@ function mockDashboard(period: Period): DashboardData {
 	};
 }
 
-export async function getDashboard(period: Period): Promise<DashboardData> {
+export async function getDashboard(userId: string, period: Period): Promise<DashboardData> {
 	if (USE_MOCK) {
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		return { ...mockDashboard(period), dataSource: "demo" };
 	}
 	try {
-		const { data } = await http.get<DashboardData>("/api/enduser/dashboard", {
-			params: { period },
+		const { data } = await http.get<DashboardData>("/api/dashboard/end-user", {
+			params: { userId, range: period },
 		});
 		return { ...data, dataSource: "api" };
 	} catch (error) {
