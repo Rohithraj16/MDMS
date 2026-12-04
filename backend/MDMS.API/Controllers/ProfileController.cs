@@ -14,6 +14,26 @@ public sealed class ProfileController(
     IAccountService accountService,
     ICurrentUser currentUser) : ControllerBase
 {
+    [HttpGet]
+    [ProducesResponseType(typeof(ProfileDetails), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AuthErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ProfileDetails>> GetProfile(CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not Guid userId)
+        {
+            return Unauthorized(new AuthErrorResponse("AUTH_INVALID_TOKEN", "The access token is invalid."));
+        }
+
+        var result = await accountService.GetProfileAsync(userId, cancellationToken);
+        return result.Code switch
+        {
+            AccountOperationCode.Success => Ok(result.Profile),
+            AccountOperationCode.InactiveUser => Unauthorized(new AuthErrorResponse(
+                "AUTH_ACCOUNT_DEACTIVATED", "This account has been deactivated.")),
+            _ => NotFound(new AuthErrorResponse("AUTH_USER_NOT_FOUND", "The account could not be found."))
+        };
+    }
+
     [HttpPut]
     [ProducesResponseType(typeof(ProfileDetails), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(AuthErrorResponse), StatusCodes.Status400BadRequest)]

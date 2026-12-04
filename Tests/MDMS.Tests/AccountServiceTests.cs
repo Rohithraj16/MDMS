@@ -105,6 +105,20 @@ public sealed class AccountServiceTests
         Assert.True(BCrypt.Net.BCrypt.Verify("new-password-123", savedUser.PasswordHash));
     }
 
+    [Fact]
+    public async Task GetProfile_ReturnsStoredDetailsForActiveUser()
+    {
+        await using var fixture = await AccountFixture.CreateAsync();
+        var user = NewUser("profile@example.test");
+        fixture.DbContext.Users.Add(user);
+        await fixture.DbContext.SaveChangesAsync();
+
+        var result = await fixture.Service.GetProfileAsync(user.Id);
+
+        Assert.Equal(AccountOperationCode.Success, result.Code);
+        Assert.Equal(new ProfileDetails(user.Id, user.Name, user.Email, user.Phone), result.Profile);
+    }
+
     private static User NewUser(string email) => new()
     {
         Name = "Test User",

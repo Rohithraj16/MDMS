@@ -12,7 +12,7 @@ import {
   getStoredAuthSession,
   storeAuthSession,
 } from "../services/authSession";
-import type { AuthSession } from "../types/auth";
+import type { AuthSession, AuthUser } from "../types/auth";
 import { AuthContext } from "./AuthContextValue";
 
 interface AuthProviderProps {
@@ -59,12 +59,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, []);
 
+  const updateUser = useCallback((updates: Pick<AuthUser, "name" | "email">) => {
+    const currentSession = getStoredAuthSession();
+    if (!currentSession) {
+      return;
+    }
+
+    const nextSession: AuthSession = {
+      ...currentSession,
+      user: { ...currentSession.user, ...updates },
+    };
+    storeAuthSession(nextSession);
+    setSession(nextSession);
+  }, []);
+
   const value = {
     user: session?.user ?? null,
     token: session?.token ?? null,
     isAuthenticated: Boolean(session),
     login,
     logout,
+    updateUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
