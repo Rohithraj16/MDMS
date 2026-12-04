@@ -1,0 +1,78 @@
+import type { AuthSession, AuthUser, UserRole } from "../types/auth";
+
+export const AUTH_SESSION_KEY = "mdms_auth_session";
+export const AUTH_SESSION_CHANGED_EVENT = "mdms:auth-session-changed";
+
+const userRoles: UserRole[] = ["EndUser", "ZoneAdmin", "Enterprise"];
+
+function isAuthUser(value: unknown): value is AuthUser {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const user = value as Record<string, unknown>;
+  return (
+    typeof user.id === "string" &&
+    typeof user.name === "string" &&
+    typeof user.email === "string" &&
+    typeof user.role === "string" &&
+    userRoles.includes(user.role as UserRole) &&
+    (typeof user.zoneId === "string" || user.zoneId === null)
+  );
+}
+
+function isAuthSession(value: unknown): value is AuthSession {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const session = value as Record<string, unknown>;
+  return typeof session.token === "string" && session.token.length > 0 && isAuthUser(session.user);
+}
+
+function notifySessionChanged(): void {
+  window.dispatchEvent(new Event(AUTH_SESSION_CHANGED_EVENT));
+}
+
+export function getStoredAuthSession(): AuthSession | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const storedSession = window.localStorage.getItem(AUTH_SESSION_KEY);
+  if (!storedSession) {
+    return null;
+  }
+
+  let parsedSession: unknown;
+  try {
+    parsedSession = JSON.parse(storedSession);
+  } catch {
+    clearAuthSession();
+    return null;
+  }
+
+  if (!isAuthSession(parsedSession)) {
+    clearAuthSession();
+    return null;
+  }
+
+  return parsedSession;
+}
+
+export function storeAuthSession(session: AuthSession): void {
+  window.localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+  notifySessionChanged();
+}
+
+export function clearAuthSession(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    window.localStorage.removeItem(AUTH_SESSION_KEY);
+  } finally {
+    notifySessionChanged();
+  }
+}

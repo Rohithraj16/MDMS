@@ -1,6 +1,7 @@
-import axios, { AxiosError } from "axios";
+import axios, { type AxiosError } from "axios";
+import { clearAuthSession, getStoredAuthSession } from "./authSession";
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:5247";
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5247";
 
 const http = axios.create({
 	baseURL: BASE_URL,
@@ -8,6 +9,14 @@ const http = axios.create({
 	headers: {
 		"Content-Type": "application/json",
 	},
+});
+
+http.interceptors.request.use((config) => {
+	const session = getStoredAuthSession();
+	if (session?.token) {
+		config.headers.set("Authorization", `Bearer ${session.token}`);
+	}
+	return config;
 });
 
 // Turns any error into a readable message that pages can show in a toast or error state
@@ -44,6 +53,18 @@ export function getErrorMessage(error: unknown): string {
 http.interceptors.response.use(
 	(response) => response,
 	(error: AxiosError) => {
+		if (error.response?.status === 401) {
+			try {
+				clearAuthSession();
+			} catch (storageError) {
+				console.error("Could not clear the stored authentication session:", storageError);
+			}
+
+			if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+				window.location.assign("/login");
+			}
+		}
+
 		if (!axios.isCancel(error)) {
 			console.error("API error:", error.message);
 		}
