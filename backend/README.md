@@ -29,6 +29,20 @@ dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backen
 
 The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login returns distinct error codes for unknown email, incorrect password, and deactivated accounts.
 
+## Development email
+
+Create a free test mailbox at [Ethereal Email](https://ethereal.email/create), then save its SMTP credentials locally:
+
+```powershell
+dotnet user-secrets set "Email:Smtp:Host" "smtp.ethereal.email" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Port" "587" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Username" "YOUR_ETHEREAL_USERNAME" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Password" "YOUR_ETHEREAL_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Sender" "MDMS Development <YOUR_SENDER_EMAIL>" --project backend\MDMS.API
+```
+
+Ethereal captures test messages for preview instead of delivering them to real recipients. Inject `IEmailService` to send messages; use `PasswordGenerator.GenerateTemporaryPassword()` when a generated temporary password is needed. SMTP failures are logged and rethrown, and credentials are not included in logs.
+
 Apply the migrations (this creates the database if it does not exist):
 
 ```powershell
