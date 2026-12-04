@@ -126,6 +126,23 @@ public sealed class AuthenticationPersistenceTests
         var deactivated = Assert.Single(demoUsers, user => !user.IsActive);
         Assert.NotNull(deactivated.DeactivatedAt);
         Assert.Equal(TimeSpan.Zero, deactivated.DeactivatedAt!.Value.Offset);
+
+        var activeCustomerIds = demoUsers
+            .Where(user => user.Role == Role.EndUser && user.IsActive)
+            .Select(user => user.Id)
+            .ToArray();
+        var demoMeters = await resultContext.Meters
+            .Include(meter => meter.Readings)
+            .Where(meter => activeCustomerIds.Contains(meter.OwnerUserId))
+            .ToListAsync();
+        Assert.Equal(3, demoMeters.Count);
+        Assert.All(demoMeters, meter =>
+        {
+            Assert.Equal(MeterStatus.Active, meter.Status);
+            Assert.Equal(36, meter.Readings.Count);
+            Assert.All(meter.Readings, reading =>
+                Assert.Equal(MeterReadingSource.Automatic, reading.Source));
+        });
     }
 
     private static User NewUser(string email, Role role = Role.EndUser) => new()
