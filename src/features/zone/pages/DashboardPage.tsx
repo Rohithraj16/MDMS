@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
+import { useActiveZoneId } from "../hooks/useActiveZoneId";
 import AddMeterDialog from "../components/AddMeterDialog";
-import {
-	getZoneDashboard,
-	getZones,
-	type DashboardPeriod,
-	type ZoneDashboard,
-	type ZoneOption,
-} from "../services/zoneApi";
+import { getZoneDashboard } from "../services/zoneApi";
+import type { DashboardPeriod, ZoneDashboardDto } from "../types/Zone";
 import "./DashboardPage.css";
 
 const numberFormatter = new Intl.NumberFormat("en-IN", {
@@ -21,66 +17,37 @@ function quoteCsv(value: string | number): string {
 }
 
 export default function DashboardPage() {
-	const [zones, setZones] = useState<ZoneOption[]>([]);
-	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+	const zoneId = useActiveZoneId();
 	const [period, setPeriod] = useState<DashboardPeriod>("weekly");
 	const [dashboardResult, setDashboardResult] = useState<{
 		key: string;
-		data?: ZoneDashboard;
+		data?: ZoneDashboardDto;
 		error?: string;
 	}>({ key: "" });
-	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [zonesError, setZonesError] = useState<string | null>(null);
-	const [refreshKey, setRefreshKey] = useState(0);
 	const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
-
-	const selectedZone = useMemo(
-		() => zones.find((zone) => zone.id === selectedZoneId) ?? null,
-		[selectedZoneId, zones],
-	);
 	const dashboardRequestKey =
-		selectedZoneId === null ? "" : `${selectedZoneId}-${period}-${refreshKey}`;
+		zoneId === null ? "" : `${zoneId}-${period}`;
 	const dashboard =
 		dashboardResult.key === dashboardRequestKey
 			? (dashboardResult.data ?? null)
 			: null;
 	const isLoadingDashboard =
-		selectedZoneId !== null && dashboardResult.key !== dashboardRequestKey;
+		zoneId !== null && dashboardResult.key !== dashboardRequestKey;
 	const loadError =
-		zonesError ??
-		(dashboardResult.key === dashboardRequestKey
-			? (dashboardResult.error ?? null)
-			: null);
+		zoneId === null
+			? "A signed-in zone-admin account is required to load the dashboard."
+			: dashboardResult.key === dashboardRequestKey
+				? (dashboardResult.error ?? null)
+				: null;
 
 	useEffect(() => {
-		const controller = new AbortController();
-		getZones(controller.signal)
-			.then((items) => {
-				setZones(items);
-				setSelectedZoneId((current) => current ?? items[0]?.id ?? null);
-			})
-			.catch((error: unknown) => {
-				if (!controller.signal.aborted) {
-					setZonesError(getErrorMessage(error));
-				}
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) {
-					setIsLoadingZones(false);
-				}
-			});
-
-		return () => controller.abort();
-	}, []);
-
-	useEffect(() => {
-		if (selectedZoneId === null) {
+		if (zoneId === null) {
 			return;
 		}
 
-		const requestKey = `${selectedZoneId}-${period}-${refreshKey}`;
+		const requestKey = `${zoneId}-${period}`;
 		const controller = new AbortController();
-		getZoneDashboard(selectedZoneId, period, controller.signal)
+		getZoneDashboard(zoneId, period, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
 					setDashboardResult({ key: requestKey, data });
@@ -96,7 +63,7 @@ export default function DashboardPage() {
 			});
 
 		return () => controller.abort();
-	}, [period, refreshKey, selectedZoneId]);
+	}, [period, zoneId]);
 
 	function generateReport() {
 		if (!dashboard) {
@@ -136,7 +103,7 @@ export default function DashboardPage() {
 		0,
 		...(dashboard?.consumption.map((bucket) => bucket.usageKwh) ?? []),
 	);
-	const statsLoading = isLoadingZones || isLoadingDashboard;
+	const statsLoading = isLoadingDashboard;
 	const statsUnavailable = Boolean(loadError);
 
 	return (
@@ -146,28 +113,11 @@ export default function DashboardPage() {
 				subtitle="Monitor meter activity, usage, and pending alerts for a zone."
 				actions={
 					<div className="zone-dashboard__actions">
-						<label className="zone-dashboard__zone-picker">
-							<span className="zone-dashboard__sr-only">Select zone</span>
-							<select
-								aria-label="Select zone"
-								value={selectedZoneId ?? ""}
-								onChange={(event) =>
-									setSelectedZoneId(event.target.value || null)
-								}
-								disabled={isLoadingZones || zones.length === 0}
-							>
-								{zones.map((zone) => (
-									<option key={zone.id} value={zone.id}>
-										{zone.name}
-									</option>
-								))}
-							</select>
-						</label>
 						<button
 							className="zone-dashboard__button zone-dashboard__button--secondary"
 							type="button"
 							onClick={() => setIsAddMeterOpen(true)}
-							disabled={selectedZoneId === null}
+							disabled={zoneId === null}
 						>
 							Add Meter
 						</button>
@@ -235,7 +185,7 @@ export default function DashboardPage() {
 					<div>
 						<h2>Consumption</h2>
 						<p>
-							{selectedZone?.name ?? "Selected zone"} usage
+							{dashboard?.zoneName ?? "Your assigned zone"} usage
 							{dashboard?.dataThrough
 								? ` through ${new Date(`${dashboard.dataThrough}T00:00:00`).toLocaleDateString()}`
 								: ""}
@@ -296,13 +246,12 @@ export default function DashboardPage() {
 				)}
 			</section>
 
-			{isAddMeterOpen && selectedZone && (
+			{isAddMeterOpen && zoneId && (
 				<AddMeterDialog
-					isOpen={isAddMeterOpen}
-					zoneId={selectedZone.id}
-					zoneName={selectedZone.name}
+					isOpen
+					zoneId={zoneId}
+					zoneName={dashboard?.zoneName}
 					onClose={() => setIsAddMeterOpen(false)}
-					onCreated={() => setRefreshKey((current) => current + 1)}
 				/>
 			)}
 		</div>

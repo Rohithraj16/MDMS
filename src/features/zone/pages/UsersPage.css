@@ -33,6 +33,10 @@
 	color: var(--danger-text);
 }
 
+.zone-users__error button {
+	margin-left: 12px;
+}
+
 .zone-users__backdrop {
 	position: fixed;
 	z-index: 1000;
