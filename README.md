@@ -4,22 +4,37 @@ Meter Data Management System with a React and TypeScript frontend, an ASP.NET Co
 
 ## Run locally
 
-Requirements: .NET 10 SDK, Node.js/npm, and PostgreSQL listening on `localhost:5432`.
+Requirements:
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [Node.js LTS and npm](https://nodejs.org/)
+- [PostgreSQL](https://www.postgresql.org/download/), running locally and accepting connections on `localhost:5432`
 
 ### Configure the backend
 
-Run these commands from the repository root in PowerShell. Use your own local database credentials and a strong demo password:
+Run commands from the repository root. First create the local database (using `psql` or the PostgreSQL `createdb` utility):
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:Jwt:Secret" "YOUR_RANDOM_SECRET_OF_AT_LEAST_32_BYTES" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend\MDMS.API
+psql -U postgres -c "CREATE DATABASE mdms_db;"
 ```
 
-The API project already has a User Secrets ID. For environment-variable configuration, use the equivalent double-underscore names, such as `ConnectionStrings__DefaultConnection` and `Authentication__Jwt__Secret`.
+Then configure .NET User Secrets with your local PostgreSQL credentials, a demo password, and a private JWT signing key. Never commit real credentials:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend/MDMS.API/MDMS.API.csproj
+$secretBytes = New-Object byte[] 48
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($secretBytes)
+$jwtSecret = [Convert]::ToBase64String($secretBytes)
+$rng.Dispose()
+dotnet user-secrets set "Authentication:Jwt:Secret" $jwtSecret --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend/MDMS.API/MDMS.API.csproj
+```
+
+The API project already has a User Secrets ID. For backend environment-variable configuration, use double underscores for nested keys, for example `ConnectionStrings__DefaultConnection`, `Authentication__DemoSeedPassword`, and `Authentication__Jwt__Secret`. Generate a random JWT secret with at least 32 UTF-8 bytes; the API refuses to start without valid JWT settings.
 
 Install the EF CLI tool if `dotnet ef` is not available:
 
@@ -30,24 +45,74 @@ dotnet tool install --global dotnet-ef --version 10.0.15
 Apply the existing PostgreSQL migrations:
 
 ```powershell
-dotnet ef database update --project backend\MDMS.Infrastructure --startup-project backend\MDMS.API
+dotnet ef database update --project backend/MDMS.Infrastructure/MDMS.Infrastructure.csproj --startup-project backend/MDMS.API/MDMS.API.csproj
 ```
 
-In Development, starting the API seeds sample zones and records when needed, then creates the authentication demo accounts. The database must be migrated first.
+In Development, starting the API runs any pending migrations and seeds the sample zones, meters, readings, bills, alerts, notifications, and authentication demo accounts when the database is empty. The hosted seeder is restricted to the `mdms_db` database.
 
 ```powershell
-dotnet run --project backend\MDMS.API --urls http://localhost:5247
+dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5247
 ```
+
+The API is available at `http://localhost:5247`; Swagger UI is at `http://localhost:5247/swagger`.
 
 ### Configure and run the frontend
 
 ```powershell
 Copy-Item .env.example .env.local
-npm.cmd install
-npm.cmd run dev
+npm install
+npm run dev
 ```
 
-The frontend runs at `http://localhost:5173` and uses `VITE_API_URL` from `.env.local` (default: `http://localhost:5247`). Production type-check and build: `npm.cmd run build`.
+The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API_URL` (default: `http://localhost:5247`); keep backend secrets in .NET User Secrets, not in frontend environment files. Run `npm run build` for a production type-check and build, and `npm run lint` for ESLint.
+
+### Environment variables
+
+The checked-in `.env.example` contains the frontend setting:
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5247` |
+| `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
+| `Authentication__DemoSeedPassword` | API | Password assigned to seeded demo accounts |
+| `Authentication__Jwt__Secret` | API | JWT signing secret; at least 32 UTF-8 bytes |
+| `Authentication__Jwt__Issuer` | API | JWT issuer |
+| `Authentication__Jwt__Audience` | API | JWT audience |
+| `Authentication__Jwt__ExpiryMinutes` | API | Positive JWT lifetime in minutes |
+
+Use the colon-separated equivalents with `dotnet user-secrets`. Optional SMTP configuration uses `Email__Smtp__Host`, `Email__Smtp__Port`, `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__Smtp__Sender`.
+
+## Repository structure
+
+```text
+backend/
+  MDMS.Domain/          Entities, enums, and domain rules
+  MDMS.Application/     Use-case contracts, DTOs, and application rules
+  MDMS.Infrastructure/  EF Core persistence, PostgreSQL migrations, queries, and seeders
+  MDMS.API/             ASP.NET Core host, controllers, middleware, and authentication
+Tests/
+  MDMS.Tests/           xUnit tests
+src/
+  app/                  Routing and application setup
+  components/           Shared UI components
+  context/              Frontend context providers
+  features/             Auth, end-user, zone, and enterprise screens
+  services/             HTTP clients and session services
+  shared/               Shared components, hooks, session, and theme
+```
+
+## Backend architecture rules
+
+Project references must point inward through the layers:
+
+- **Domain** contains framework-independent entities, enums, and domain rules. It references no other MDMS project.
+- **Application** contains use-case/query contracts, DTOs, and application rules. It may depend on Domain, but not on Infrastructure or API.
+- **Infrastructure** implements Application contracts and owns EF Core, PostgreSQL, migrations, repositories, and seeders. It may depend on Application and Domain.
+- **API** is the composition root and HTTP boundary: controllers, authentication, middleware, and dependency-injection setup. It may depend on Application and Infrastructure; persistence logic belongs in Infrastructure.
+
+## Phase 1 scope
+
+Operational zone and enterprise screens are read-only. Add, edit, and activate controls validate input and show feedback only; they do not persist operational changes. Authentication, profile, and password-recovery flows are separate supported account workflows.
 
 ## Demo accounts
 
@@ -95,43 +160,3 @@ To test the full reset flow:
 - Passwords are stored only as BCrypt hashes; password input is never logged.
 - Reset tokens are cryptographically random, stored only as hashes, expire after 30 minutes, and cannot be reused.
 - Keep JWT secrets, SMTP credentials, database passwords, and other secrets in .NET User Secrets or environment files. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.
-
-## Saiganesh — data, rules, tables, CSV
-
-_Reserved for Saiganesh. Content not added yet._
-
-### Data
-
-_To be completed._
-
-### Rules
-
-_To be completed._
-
-### Tables
-
-_To be completed._
-
-### CSV
-
-_To be completed._
-
-## Manasa — charts, map, notifications, reports
-
-_Reserved for Manasa. Content not added yet._
-
-### Charts
-
-_To be completed._
-
-### Map
-
-_To be completed._
-
-### Notifications
-
-_To be completed._
-
-### Reports
-
-_To be completed._
