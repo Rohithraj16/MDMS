@@ -14,11 +14,11 @@ internal sealed class DevelopmentDataSeederHostedService(IServiceProvider servic
             var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             if (!string.Equals(
                     dbContext.Database.GetDbConnection().Database,
-                    "MDMS_Development",
+                    "mdms_db",
                     StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
-                    "Development migrations and seed data are restricted to the MDMS_Development database.");
+                    "Development migrations and seed data are restricted to the mdms_db database.");
             }
 
             await dbContext.Database.MigrateAsync(cancellationToken);
