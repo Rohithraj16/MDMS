@@ -11,6 +11,40 @@ namespace MDMS.Tests;
 public sealed class ReportsControllerTests
 {
     [Fact]
+    public async Task GetZoneComparison_ValidPeriod_ReturnsComparisonAndPassesPeriod()
+    {
+        var expected = new List<ZoneComparisonDto>
+        {
+            new(Guid.NewGuid(), "North", 125m)
+        };
+        var queries = new StubReportQueries(null, expected);
+        var controller = CreateController(
+            queries,
+            new TestCurrentUser(Role.Enterprise));
+
+        var result = await controller.GetZoneComparison(
+            ZoneComparisonPeriod.Month,
+            CancellationToken.None);
+
+        Assert.Same(expected, Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(ZoneComparisonPeriod.Month, queries.ComparisonPeriod);
+    }
+
+    [Fact]
+    public async Task GetZoneComparison_MissingPeriod_ReturnsBadRequestWithoutQuerying()
+    {
+        var queries = new StubReportQueries(null);
+        var controller = CreateController(
+            queries,
+            new TestCurrentUser(Role.Enterprise));
+
+        var result = await controller.GetZoneComparison(null, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Null(queries.ComparisonPeriod);
+    }
+
+    [Fact]
     public async Task GetZoneTrend_ZoneAdminOwnZone_ReturnsTrendAndPassesQuery()
     {
         var zoneId = Guid.NewGuid();
@@ -88,12 +122,15 @@ public sealed class ReportsControllerTests
         return controller;
     }
 
-    private sealed class StubReportQueries(ZoneTrendDto? trend) : IReportQueries
+    private sealed class StubReportQueries(
+        ZoneTrendDto? trend,
+        IReadOnlyList<ZoneComparisonDto>? comparison = null) : IReportQueries
     {
         public Guid? ZoneId { get; private set; }
         public DateOnly? From { get; private set; }
         public DateOnly? To { get; private set; }
         public int CallCount { get; private set; }
+        public ZoneComparisonPeriod? ComparisonPeriod { get; private set; }
 
         public Task<ZoneTrendDto?> GetZoneTrendAsync(
             Guid zoneId,
@@ -111,7 +148,10 @@ public sealed class ReportsControllerTests
 
         public Task<IReadOnlyList<ZoneComparisonDto>> GetZoneComparisonAsync(
             ZoneComparisonPeriod period,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<ZoneComparisonDto>>([]);
+            CancellationToken cancellationToken = default)
+        {
+            ComparisonPeriod = period;
+            return Task.FromResult(comparison ?? []);
+        }
     }
 }

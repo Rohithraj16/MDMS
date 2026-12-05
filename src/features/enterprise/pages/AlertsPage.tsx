@@ -1,267 +1,158 @@
-
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
-import DataTable, {
-  type DataTableColumn,
-} from "../../../shared/components/DataTable";
-import StatusBadge from "../../../shared/components/StatusBadge";
+import StatusBadge, {
+  type StatusBadgeTone,
+} from "../../../shared/components/StatusBadge";
+import EnterpriseDataTable, {
+  type EnterpriseDataTableColumn,
+} from "../components/EnterpriseDataTable";
+import { useApiRequest } from "../hooks/useApiRequest";
+import { getAlerts, getAlertSummary } from "../services/alertsApi";
+import type {
+  AlertDto,
+  AlertSeverity,
+  AlertSeverityFilter,
+  AlertStatus,
+  AlertStatusFilter,
+} from "../types/Enterprise";
 import "./AlertsPage.css";
 
-type Severity = "Critical" | "High" | "Medium" | "Low";
-type AlertStatus = "Active" | "Resolved";
+const PAGE_SIZE = 10;
 
-type Alert = {
-  id: string;
-  meterId: string;
-  zone: string;
-  description: string;
-  severity: Severity;
-  status: AlertStatus;
-  timestamp: string;
+const severityLabel: Record<AlertSeverity, string> = {
+  0: "Info",
+  1: "Warning",
+  2: "Critical",
 };
 
-const sampleAlerts: Alert[] = [
+const statusLabel: Record<AlertStatus, string> = {
+  0: "Open",
+  1: "Acknowledged",
+  2: "Resolved",
+};
+
+const severityTone: Record<AlertSeverity, StatusBadgeTone> = {
+  0: "neutral",
+  1: "warning",
+  2: "danger",
+};
+
+const columns: EnterpriseDataTableColumn<AlertDto>[] = [
+  { key: "id", header: "Alert ID" },
+  { key: "meterNumber", header: "Meter ID" },
+  { key: "zoneName", header: "Zone", sortBy: "zoneName" },
+  { key: "title", header: "Alert" },
   {
-    id: "ALT-1001",
-    meterId: "MTR-2041",
-    zone: "Kadapa",
-    description: "Abnormally high power consumption detected",
-    severity: "Critical",
-    status: "Active",
-    timestamp: "27 Nov 2026, 10:42 AM",
+    key: "severity",
+    header: "Severity",
+    sortBy: "severity",
+    render: (alert) => (
+      <StatusBadge
+        label={severityLabel[alert.severity]}
+        tone={severityTone[alert.severity]}
+      />
+    ),
   },
   {
-    id: "ALT-1002",
-    meterId: "MTR-1082",
-    zone: "Tirupati",
-    description: "Meter communication failure",
-    severity: "High",
-    status: "Active",
-    timestamp: "27 Nov 2026, 09:18 AM",
+    key: "status",
+    header: "Status",
+    sortBy: "status",
+    render: (alert) => (
+      <StatusBadge
+        label={statusLabel[alert.status]}
+        tone={alert.status === 2 ? "success" : "warning"}
+      />
+    ),
   },
   {
-    id: "ALT-1003",
-    meterId: "MTR-3094",
-    zone: "Kurnool",
-    description: "Voltage fluctuation detected",
-    severity: "Medium",
-    status: "Resolved",
-    timestamp: "26 Nov 2026, 04:30 PM",
-  },
-  {
-    id: "ALT-1004",
-    meterId: "MTR-4012",
-    zone: "Anantapur",
-    description: "Meter data not received within expected interval",
-    severity: "High",
-    status: "Active",
-    timestamp: "26 Nov 2026, 02:15 PM",
-  },
-  {
-    id: "ALT-1005",
-    meterId: "MTR-2055",
-    zone: "Nellore",
-    description: "Unusual consumption pattern detected",
-    severity: "Low",
-    status: "Resolved",
-    timestamp: "26 Nov 2026, 11:05 AM",
-  },
-  {
-    id: "ALT-1006",
-    meterId: "MTR-2077",
-    zone: "Kadapa",
-    description: "Possible meter tampering detected",
-    severity: "Critical",
-    status: "Active",
-    timestamp: "25 Nov 2026, 06:45 PM",
-  },
-  {
-    id: "ALT-1007",
-    meterId: "MTR-1098",
-    zone: "Tirupati",
-    description: "Low battery warning",
-    severity: "Low",
-    status: "Resolved",
-    timestamp: "25 Nov 2026, 01:20 PM",
-  },
-  {
-    id: "ALT-1008",
-    meterId: "MTR-3021",
-    zone: "Kurnool",
-    description: "Voltage outside configured threshold",
-    severity: "Medium",
-    status: "Active",
-    timestamp: "24 Nov 2026, 09:50 AM",
+    key: "createdAt",
+    header: "Reported At",
+    sortBy: "createdAt",
+    render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
   },
 ];
 
-const severityTone = {
-  Critical: "danger",
-  High: "warning",
-  Medium: "neutral",
-  Low: "success",
-} as const;
-
-const statusTone = {
-  Active: "warning",
-  Resolved: "success",
-} as const;
-
 export default function AlertsPage() {
-  const [severityFilter, setSeverityFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [zoneFilter, setZoneFilter] = useState("All");
+  const [severity, setSeverity] = useState<"" | AlertSeverityFilter>("");
+  const [status, setStatus] = useState<"" | AlertStatusFilter>("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState("createdAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
-  const zones = useMemo(
-    () => [...new Set(sampleAlerts.map((alert) => alert.zone))],
-    []
+  const requestKey = JSON.stringify([
+    severity,
+    status,
+    search,
+    page,
+    sortBy,
+    sortDir,
+  ]);
+  const alertsRequest = useApiRequest(requestKey, (signal) =>
+    getAlerts(
+      {
+        page,
+        pageSize: PAGE_SIZE,
+        severity: severity || undefined,
+        status: status || undefined,
+        search: search.trim() || undefined,
+        sortBy,
+        sortDir,
+      },
+      signal,
+    ),
   );
-
-  const filteredAlerts = useMemo(() => {
-    return sampleAlerts.filter((alert) => {
-      const matchesSeverity =
-        severityFilter === "All" || alert.severity === severityFilter;
-
-      const matchesStatus =
-        statusFilter === "All" || alert.status === statusFilter;
-
-      const matchesZone =
-        zoneFilter === "All" || alert.zone === zoneFilter;
-
-      return matchesSeverity && matchesStatus && matchesZone;
-    });
-  }, [severityFilter, statusFilter, zoneFilter]);
-
-  const columns = useMemo<DataTableColumn<Alert>[]>(
-    () => [
-      {
-        key: "id",
-        header: "Alert ID",
-        sortable: true,
-      },
-      {
-        key: "meterId",
-        header: "Meter ID",
-        sortable: true,
-      },
-      {
-        key: "zone",
-        header: "Zone",
-        sortable: true,
-      },
-      {
-        key: "description",
-        header: "Description",
-      },
-      {
-        key: "severity",
-        header: "Severity",
-        render: (row) => {
-  const severity = row.severity;
-
-  return (
-    <StatusBadge
-      label={severity}
-      tone={severityTone[severity]}
-    />
+  const summaryRequest = useApiRequest("alert-summary", (signal) =>
+    getAlertSummary(undefined, signal),
   );
-},
-      },
-      {
-        key: "status",
-        header: "Status",
-       render: (row) => {
-  const status = row.status;
-
-  return (
-    <StatusBadge
-      label={status}
-      tone={statusTone[status]}
-    />
-  );
-},
-      },
-      {
-        key: "timestamp",
-        header: "Reported At",
-        sortable: true,
-      },
-    ],
-    []
-  );
-
-  const criticalCount = sampleAlerts.filter(
-    (alert) => alert.severity === "Critical"
-  ).length;
-
-  const activeCount = sampleAlerts.filter(
-    (alert) => alert.status === "Active"
-  ).length;
-
-  const resolvedCount = sampleAlerts.filter(
-    (alert) => alert.status === "Resolved"
-  ).length;
-
-  const resetFilters = () => {
-    setSeverityFilter("All");
-    setStatusFilter("All");
-    setZoneFilter("All");
-  };
 
   return (
     <div className="alerts-page">
       <PageHeader
         title="Enterprise Alerts"
-        subtitle="Monitor and review alerts reported across all enterprise zones."
+        subtitle="Monitor alerts reported across enterprise zones."
       />
 
       <section className="alerts-stats-grid">
         <StatCard
-          label="Total Alerts"
-          value={sampleAlerts.length}
-          description="Across all zones"
+          label="Alerts matching filters"
+          value={alertsRequest.data?.totalCount.toLocaleString("en-IN") ?? "…"}
+          description="Server-filtered alert records"
           icon="🔔"
           accent="blue"
         />
-
         <StatCard
           label="Critical Alerts"
-          value={criticalCount}
-          description="Require immediate attention"
+          value={summaryRequest.data?.criticalCount.toLocaleString("en-IN") ?? "…"}
+          description="Unresolved critical alerts"
           icon="🚨"
           accent="red"
         />
-
         <StatCard
-          label="Active Alerts"
-          value={activeCount}
-          description="Awaiting resolution"
+          label="Pending Alerts"
+          value={summaryRequest.data?.pendingCount.toLocaleString("en-IN") ?? "…"}
+          description="Open alerts"
           icon="⚠️"
           accent="orange"
         />
-
-        <StatCard
-          label="Resolved Alerts"
-          value={resolvedCount}
-          description="Successfully addressed"
-          icon="✓"
-          accent="green"
-        />
       </section>
+
+      {summaryRequest.error && (
+        <p role="alert">Alert summary could not be loaded: {summaryRequest.error}</p>
+      )}
 
       <section className="alerts-content-card">
         <div className="alerts-content-header">
           <div>
             <h2>Alert Records</h2>
-            <p>
-              Review alerts, their severity and current resolution status.
-            </p>
+            <p>Filter severity and status; sorting and paging are server-side.</p>
           </div>
-
-          <span className="alerts-record-count">
-            {filteredAlerts.length} of {sampleAlerts.length} alerts
-          </span>
+          {alertsRequest.data && (
+            <span className="alerts-record-count">
+              {alertsRequest.data.totalCount.toLocaleString("en-IN")} alerts
+            </span>
+          )}
         </div>
 
         <div className="alerts-filters">
@@ -269,61 +160,88 @@ export default function AlertsPage() {
             <label htmlFor="alert-severity">Severity</label>
             <select
               id="alert-severity"
-              value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              value={severity}
+              onChange={(event) => {
+                setSeverity(event.target.value as "" | AlertSeverityFilter);
+                setPage(1);
+              }}
             >
-              <option value="All">All Severities</option>
+              <option value="">All severities</option>
+              <option value="Info">Info</option>
+              <option value="Warning">Warning</option>
               <option value="Critical">Critical</option>
-              <option value="High">High</option>
-              <option value="Medium">Medium</option>
-              <option value="Low">Low</option>
             </select>
           </div>
-
           <div className="alerts-filter-field">
             <label htmlFor="alert-status">Status</label>
             <select
               id="alert-status"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as "" | AlertStatusFilter);
+                setPage(1);
+              }}
             >
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
+              <option value="">All statuses</option>
+              <option value="Open">Open</option>
+              <option value="Acknowledged">Acknowledged</option>
               <option value="Resolved">Resolved</option>
             </select>
           </div>
-
           <div className="alerts-filter-field">
-            <label htmlFor="alert-zone">Zone</label>
-            <select
-              id="alert-zone"
-              value={zoneFilter}
-              onChange={(event) => setZoneFilter(event.target.value)}
-            >
-              <option value="All">All Zones</option>
-              {zones.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
-            </select>
+            <label htmlFor="alert-search">Search</label>
+            <input
+              id="alert-search"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
           </div>
-
           <button
             type="button"
             className="alerts-reset-button"
-            onClick={resetFilters}
+            onClick={() => {
+              setSeverity("");
+              setStatus("");
+              setSearch("");
+              setPage(1);
+            }}
           >
             Reset Filters
           </button>
         </div>
 
-        <DataTable
-          data={filteredAlerts}
-          columns={columns}
-          getRowKey={(row) => row.id}
-          pageSize={5}
-        />
+        {alertsRequest.isLoading ? (
+          <p role="status">Loading alerts…</p>
+        ) : alertsRequest.error ? (
+          <div role="alert">
+            <p>{alertsRequest.error}</p>
+            <button type="button" onClick={alertsRequest.retry}>Try again</button>
+          </div>
+        ) : alertsRequest.data ? (
+          <EnterpriseDataTable
+            data={alertsRequest.data.items}
+            columns={columns}
+            getRowKey={(alert) => alert.id}
+            page={page}
+            pageSize={PAGE_SIZE}
+            totalCount={alertsRequest.data.totalCount}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            isLoading={alertsRequest.isLoading}
+            onPageChange={setPage}
+            onSortChange={(nextSortBy, nextSortDir) => {
+              setSortBy(nextSortBy);
+              setSortDir(nextSortDir);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <p role="status">No alert data is available.</p>
+        )}
       </section>
     </div>
   );

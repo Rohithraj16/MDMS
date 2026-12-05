@@ -13,6 +13,20 @@ public sealed class ReportsController(
     IReportQueries reportQueries,
     ICurrentUser currentUser) : ControllerBase
 {
+    [HttpGet("zone-comparison")]
+    [Authorize(Roles = "Enterprise")]
+    [ProducesResponseType(typeof(IReadOnlyList<ZoneComparisonDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ZoneComparisonDto>>> GetZoneComparison(
+        [FromQuery] ZoneComparisonPeriod? period,
+        CancellationToken cancellationToken)
+    {
+        if (!period.HasValue || !Enum.IsDefined(period.Value))
+            return BadRequestProblem("period must be one of: Week, Month, Year.");
+
+        return Ok(await reportQueries.GetZoneComparisonAsync(period.Value, cancellationToken));
+    }
+
     [HttpGet("zone-trend")]
     [ProducesResponseType(typeof(ZoneTrendDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

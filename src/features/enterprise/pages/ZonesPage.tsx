@@ -1,81 +1,25 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { useToast } from "../../../components/common/ToastContext";
 import PageHeader from "../../../shared/components/PageHeader";
-import DataTable from "../../../shared/components/DataTable";
-import type { DataTableColumn } from "../../../shared/components/DataTable";
-import StatusBadge from "../../../shared/components/StatusBadge";
 import StatCard from "../../../shared/components/StatCard";
+import StatusBadge from "../../../shared/components/StatusBadge";
+import EnterpriseDataTable, {
+  type EnterpriseDataTableColumn,
+} from "../components/EnterpriseDataTable";
+import { useApiRequest } from "../hooks/useApiRequest";
+import { getZones } from "../services/zonesApi";
+import type { ZoneDto } from "../types/Enterprise";
 import "./ZonesPage.css";
 
-type ZoneStatus = "Active" | "Inactive" | "Maintenance";
+const PAGE_SIZE = 10;
 
-interface Zone {
-  id: string;
-  name: string;
-  admin: string;
-  meters: number;
-  location: string;
-  pincode: string;
-  status: ZoneStatus;
-}
-
-const sampleZones: Zone[] = [
-  {
-    id: "ZONE-001",
-    name: "Kadapa",
-    admin: "Ramesh Kumar",
-    meters: 1240,
-    location: "Kadapa, Andhra Pradesh",
-    pincode: "516001",
-    status: "Active",
-  },
-  {
-    id: "ZONE-002",
-    name: "Tirupati",
-    admin: "Priya Sharma",
-    meters: 980,
-    location: "Tirupati, Andhra Pradesh",
-    pincode: "517501",
-    status: "Active",
-  },
-  {
-    id: "ZONE-003",
-    name: "Kurnool",
-    admin: "Suresh Reddy",
-    meters: 860,
-    location: "Kurnool, Andhra Pradesh",
-    pincode: "518001",
-    status: "Maintenance",
-  },
-  {
-    id: "ZONE-004",
-    name: "Anantapur",
-    admin: "Anil Kumar",
-    meters: 720,
-    location: "Anantapur, Andhra Pradesh",
-    pincode: "515001",
-    status: "Active",
-  },
-  {
-    id: "ZONE-005",
-    name: "Nellore",
-    admin: "Not assigned",
-    meters: 540,
-    location: "Nellore, Andhra Pradesh",
-    pincode: "524001",
-    status: "Inactive",
-  },
-];
-
-const columns: DataTableColumn<Zone>[] = [
-  {
-    key: "id",
-    header: "Zone ID",
-  },
+const columns: EnterpriseDataTableColumn<ZoneDto>[] = [
+  { key: "id", header: "Zone ID" },
   {
     key: "name",
     header: "Zone Name",
+    sortBy: "name",
     render: (zone) => (
       <div className="zone-name-cell">
         <span className="zone-name-cell__icon">📍</span>
@@ -83,42 +27,31 @@ const columns: DataTableColumn<Zone>[] = [
       </div>
     ),
   },
+  { key: "adminName", header: "Assigned Admin" },
   {
-    key: "admin",
-    header: "Assigned Admin",
-  },
-  {
-    key: "meters",
+    key: "totalMeters",
     header: "Total Meters",
-    render: (zone) => zone.meters.toLocaleString("en-IN"),
+    sortBy: "totalMeters",
+    render: (zone) => zone.totalMeters.toLocaleString("en-IN"),
   },
-  {
-    key: "location",
-    header: "Location",
-  },
+  { key: "location", header: "Location", sortBy: "location" },
   {
     key: "status",
     header: "Status",
+    sortBy: "status",
     render: (zone) => (
       <StatusBadge
-        label={zone.status}
-        tone={
-          zone.status === "Active"
-            ? "active"
-            : zone.status === "Maintenance"
-              ? "maintenance"
-              : "inactive"
-        }
+        label={zone.status === 0 ? "Active" : "Inactive"}
+        tone={zone.status === 0 ? "active" : "inactive"}
       />
     ),
   },
   {
     key: "id",
     header: "Action",
-    sortable: false,
     render: (zone) => (
       <Link
-        to={`/enterprise/zones/${zone.id}`}
+        to={`/enterprise/zones/${encodeURIComponent(zone.id)}`}
         className="zone-view-link"
       >
         View details <span>→</span>
@@ -127,105 +60,106 @@ const columns: DataTableColumn<Zone>[] = [
   },
 ];
 
+type ZoneStatusFilter = "" | "Active" | "Inactive";
+
 export default function ZonesPage() {
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<ZoneStatusFilter>("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState("name");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [showForm, setShowForm] = useState(false);
-  const [formMessage, setFormMessage] = useState("");
-
-  const filteredZones = useMemo(() => {
-    if (statusFilter === "All") return sampleZones;
-    return sampleZones.filter((zone) => zone.status === statusFilter);
-  }, [statusFilter]);
-
-  const activeZones = sampleZones.filter(
-    (zone) => zone.status === "Active",
-  ).length;
-
-  const totalMeters = sampleZones.reduce(
-    (total, zone) => total + zone.meters,
-    0,
+  const { success: toastSuccess, error: toastError } = useToast();
+  const requestKey = JSON.stringify([
+    search,
+    statusFilter,
+    page,
+    sortBy,
+    sortDir,
+  ]);
+  const request = useApiRequest(requestKey, (signal) =>
+    getZones(
+      {
+        page,
+        pageSize: PAGE_SIZE,
+        search: search.trim() || undefined,
+        status: statusFilter || undefined,
+        sortBy,
+        sortDir,
+      },
+      signal,
+    ),
   );
+  const result = request.data;
+  const activeCount =
+    result?.items.filter((zone) => zone.status === 0).length ?? 0;
+  const inactiveCount =
+    result?.items.filter((zone) => zone.status === 1).length ?? 0;
 
-  const maintenanceZones = sampleZones.filter(
-    (zone) => zone.status === "Maintenance",
-  ).length;
-
-  function closeForm() {
-    setShowForm(false);
-    setFormMessage("");
-  }
-
-  // Close the modal when Escape is pressed.
   useEffect(() => {
     if (!showForm) return;
 
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        closeForm();
-      }
+      if (event.key === "Escape") setShowForm(false);
     }
 
     document.addEventListener("keydown", handleEscape);
-
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-    };
+    return () => document.removeEventListener("keydown", handleEscape);
   }, [showForm]);
 
-  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const name = String(formData.get("name") ?? "").trim();
+    const adminName = String(formData.get("adminName") ?? "").trim();
+    const location = String(formData.get("location") ?? "").trim();
+    const pincode = String(formData.get("pincode") ?? "").trim();
 
-    setFormMessage(
-      "Form validation successful. API integration is pending; no data has been saved.",
-    );
+    if (!name || !adminName || !location || !/^\d{6}$/.test(pincode)) {
+      toastError("Enter a zone name, administrator, location, and valid 6-digit pincode.");
+      return;
+    }
+
+    toastSuccess("Zone details validated. No changes were saved.");
+    setShowForm(false);
   }
 
   return (
     <main className="zones-page">
       <PageHeader
         title="Zone Management"
-        subtitle="Manage operational zones, administrators and meter distribution."
+        subtitle="View operational zones, administrators and meter distribution."
         actions={
           <button
             type="button"
             className="zones-add-button"
-            onClick={() => {
-              setFormMessage("");
-              setShowForm(true);
-            }}
+            onClick={() => setShowForm(true)}
           >
             <span>＋</span> Add New Zone
           </button>
         }
       />
 
-      <section className="zones-stats">
+      <section className="zones-stats" aria-label="Zone summary">
         <StatCard
-          label="Total Zones"
-          value={sampleZones.length}
-          description="Across the enterprise"
+          label="Zones matching filters"
+          value={result?.totalCount.toLocaleString("en-IN") ?? "…"}
+          description="Server-filtered zone records"
           icon="🌐"
           accent="blue"
         />
         <StatCard
-          label="Active Zones"
-          value={activeZones}
-          description="Currently operational"
+          label="Active on this page"
+          value={request.isLoading ? "…" : activeCount}
+          description="Current API page"
           icon="✓"
           accent="green"
         />
         <StatCard
-          label="Total Meters"
-          value={totalMeters.toLocaleString("en-IN")}
-          description="Meters across all zones"
-          icon="⚡"
-          accent="blue"
-        />
-        <StatCard
-          label="Under Maintenance"
-          value={maintenanceZones}
-          description="Require monitoring"
-          icon="⚠️"
+          label="Inactive on this page"
+          value={request.isLoading ? "…" : inactiveCount}
+          description="Current API page"
+          icon="○"
           accent="orange"
         />
       </section>
@@ -234,44 +168,72 @@ export default function ZonesPage() {
         <div className="zones-table-heading">
           <div>
             <h2>All Zones</h2>
-            <p>View and manage all registered operational zones.</p>
+            <p>Search, filter, sort and page through registered zones.</p>
           </div>
-
           <label className="zones-filter">
             <span>Status:</span>
             <select
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as ZoneStatusFilter);
+                setPage(1);
+              }}
             >
-              <option value="All">All Statuses</option>
+              <option value="">All statuses</option>
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
-              <option value="Maintenance">Maintenance</option>
             </select>
           </label>
         </div>
 
-        <DataTable
-          data={filteredZones}
-          columns={columns}
-          getRowKey={(zone) => zone.id}
-          pageSize={5}
-        />
+        <label className="zones-filter">
+          <span>Search zones:</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+            placeholder="Search zone or location"
+          />
+        </label>
+
+        {request.isLoading ? (
+          <p role="status">Loading zones…</p>
+        ) : request.error ? (
+          <div role="alert">
+            <p>{request.error}</p>
+            <button type="button" onClick={request.retry}>Try again</button>
+          </div>
+        ) : result ? (
+          <EnterpriseDataTable
+            data={result.items}
+            columns={columns}
+            getRowKey={(zone) => zone.id}
+            page={page}
+            pageSize={PAGE_SIZE}
+            totalCount={result.totalCount}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            isLoading={request.isLoading}
+            onPageChange={setPage}
+            onSortChange={(nextSortBy, nextSortDir) => {
+              setSortBy(nextSortBy);
+              setSortDir(nextSortDir);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <p role="status">No zone data is available.</p>
+        )}
       </section>
 
-      <p className="zones-demo-note">
-        Showing illustrative sample data. Live zone records will be loaded
-        through the ASP.NET Core API after backend integration.
-      </p>
-
-      {/* Add Zone Modal */}
       {showForm && (
         <div
           className="zones-modal-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeForm();
-            }
+            if (event.target === event.currentTarget) setShowForm(false);
           }}
         >
           <section
@@ -283,91 +245,52 @@ export default function ZonesPage() {
             <div className="zones-form-heading">
               <div>
                 <h2 id="zones-modal-title">Add New Zone</h2>
-                <p>
-                  Enter the basic information for the new operational zone.
-                </p>
+                <p>Validate the basic information for a new operational zone.</p>
               </div>
-
               <button
                 type="button"
                 className="zones-close-button"
-                onClick={closeForm}
+                onClick={() => setShowForm(false)}
                 aria-label="Close form"
               >
                 ×
               </button>
             </div>
-
-            <form onSubmit={handleFormSubmit} className="zones-form">
+            <form onSubmit={handleFormSubmit} className="zones-form" noValidate>
               <label>
-                Zone Name *
-                <input
-                  name="name"
-                  placeholder="Enter zone name"
-                  required
-                  autoFocus
-                />
+                Zone Name
+                <input name="name" autoFocus />
               </label>
-
               <label>
-                Assigned Admin *
-                <input
-                  name="admin"
-                  placeholder="Enter administrator name"
-                  required
-                />
+                Assigned Admin
+                <input name="adminName" />
               </label>
-
               <label>
-                Location *
-                <input
-                  name="location"
-                  placeholder="Enter location"
-                  required
-                />
+                Location
+                <input name="location" />
               </label>
-
               <label>
-                Pincode *
+                Pincode
                 <input
                   name="pincode"
-                  placeholder="6-digit pincode"
-                  pattern="[0-9]{6}"
                   maxLength={6}
                   inputMode="numeric"
-                  required
+                  placeholder="6-digit pincode"
                 />
               </label>
-
-              <label className="zones-form-full">
-                Description
-                <textarea
-                  name="description"
-                  placeholder="Enter zone description"
-                  rows={3}
-                />
-              </label>
-
               <div className="zones-form-actions">
                 <button
                   type="button"
                   className="zones-cancel-button"
-                  onClick={closeForm}
+                  onClick={() => setShowForm(false)}
                 >
                   Cancel
                 </button>
-
                 <button type="submit" className="zones-submit-button">
                   Validate Details
                 </button>
               </div>
             </form>
-
-            {formMessage && (
-              <p className="zones-form-message" role="status">
-                {formMessage}
-              </p>
-            )}
           </section>
         </div>
       )}

@@ -40,6 +40,15 @@ public sealed class DashboardController(
             : Ok(dashboard);
     }
 
+    [HttpGet("enterprise")]
+    [Authorize(Roles = "Enterprise")]
+    [ProducesResponseType(typeof(EnterpriseDashboardDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<EnterpriseDashboardDto>> GetEnterprise(
+        CancellationToken cancellationToken)
+    {
+        return Ok(await dashboardQueries.GetEnterpriseAsync(cancellationToken));
+    }
+
     [HttpGet("consumption")]
     [ProducesResponseType(typeof(IReadOnlyList<ConsumptionPointDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

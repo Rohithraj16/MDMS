@@ -1,115 +1,54 @@
-
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
-import DataTable, {
-  type DataTableColumn,
-} from "../../../shared/components/DataTable";
+import { useApiRequest } from "../hooks/useApiRequest";
+import { getZoneComparison } from "../services/reportsApi";
+import type { ZoneComparisonDto, ZoneComparisonPeriod } from "../types/Enterprise";
 import "./ReportsPage.css";
 
-type Period = "Day" | "Week" | "Month";
-
-type ZoneReport = {
-  zone: string;
-  currentConsumption: number;
-  previousConsumption: number;
-  change: string;
-};
-
-const reportData: Record<Period, ZoneReport[]> = {
-  Day: [
-    { zone: "Kadapa", currentConsumption: 1240, previousConsumption: 1100, change: "+12.7%" },
-    { zone: "Tirupati", currentConsumption: 980, previousConsumption: 1050, change: "-6.7%" },
-    { zone: "Kurnool", currentConsumption: 1450, previousConsumption: 1300, change: "+11.5%" },
-    { zone: "Anantapur", currentConsumption: 870, previousConsumption: 820, change: "+6.1%" },
-    { zone: "Nellore", currentConsumption: 1120, previousConsumption: 1000, change: "+12.0%" },
-  ],
-  Week: [
-    { zone: "Kadapa", currentConsumption: 8240, previousConsumption: 7900, change: "+4.3%" },
-    { zone: "Tirupati", currentConsumption: 6920, previousConsumption: 7200, change: "-3.9%" },
-    { zone: "Kurnool", currentConsumption: 9450, previousConsumption: 8800, change: "+7.4%" },
-    { zone: "Anantapur", currentConsumption: 5870, previousConsumption: 6100, change: "-3.8%" },
-    { zone: "Nellore", currentConsumption: 7120, previousConsumption: 6800, change: "+4.7%" },
-  ],
-  Month: [
-    { zone: "Kadapa", currentConsumption: 34200, previousConsumption: 32100, change: "+6.5%" },
-    { zone: "Tirupati", currentConsumption: 28600, previousConsumption: 30100, change: "-5.0%" },
-    { zone: "Kurnool", currentConsumption: 39800, previousConsumption: 36500, change: "+9.0%" },
-    { zone: "Anantapur", currentConsumption: 25100, previousConsumption: 26300, change: "-4.6%" },
-    { zone: "Nellore", currentConsumption: 31500, previousConsumption: 29800, change: "+5.7%" },
-  ],
-};
-
+const periods: ZoneComparisonPeriod[] = ["Week", "Month", "Year"];
 const formatNumber = (value: number) =>
-  new Intl.NumberFormat("en-IN").format(value);
+  new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
 
 export default function ReportsPage() {
-  const [period, setPeriod] = useState<Period>("Week");
-
-  const zones = reportData[period];
-
+  const [period, setPeriod] = useState<ZoneComparisonPeriod>("Week");
+  const request = useApiRequest(`zone-comparison:${period}`, (signal) =>
+    getZoneComparison(period, signal),
+  );
+  const zones = request.data ?? [];
   const totalConsumption = zones.reduce(
-    (total, zone) => total + zone.currentConsumption,
-    0
+    (total, zone) => total + zone.totalConsumptionKwh,
+    0,
   );
-
-  const previousTotal = zones.reduce(
-    (total, zone) => total + zone.previousConsumption,
-    0
+  const averageConsumption =
+    zones.length > 0 ? totalConsumption / zones.length : 0;
+  const highestZone = zones.reduce<ZoneComparisonDto | null>(
+    (highest, zone) =>
+      highest === null || zone.totalConsumptionKwh > highest.totalConsumptionKwh
+        ? zone
+        : highest,
+    null,
   );
-
-  const averageConsumption = Math.round(
-    totalConsumption / zones.length
-  );
-
-  const percentageChange =
-    previousTotal === 0
-      ? 0
-      : ((totalConsumption - previousTotal) / previousTotal) * 100;
-
-  const highestZone = zones.reduce((highest, zone) =>
-    zone.currentConsumption > highest.currentConsumption ? zone : highest
-  );
-
   const maxConsumption = Math.max(
-    ...zones.map((zone) =>
-      Math.max(zone.currentConsumption, zone.previousConsumption)
-    )
-  );
-
-  const columns = useMemo<DataTableColumn<ZoneReport>[]>(
-    () => [
-      { key: "zone", header: "Zone", sortable: true },
-      {
-        key: "currentConsumption",
-        header: "Current Consumption (kWh)",
-        sortable: true,
-      },
-      {
-        key: "previousConsumption",
-        header: "Previous Consumption (kWh)",
-        sortable: true,
-      },
-      { key: "change", header: "Change", sortable: true },
-    ],
-    []
+    0,
+    averageConsumption,
+    ...zones.map((zone) => zone.totalConsumptionKwh),
   );
 
   return (
     <div className="reports-page">
       <PageHeader
         title="Reports & Analytics"
-        subtitle="Compare energy consumption and monitor performance across zones."
+        subtitle="Compare measured energy consumption across enterprise zones."
       />
 
       <section className="reports-period-section">
         <div>
           <h2>Consumption Overview</h2>
-          <p>Compare consumption with the previous period.</p>
+          <p>Server-calculated totals for the selected period.</p>
         </div>
-
         <div className="reports-period-toggle" aria-label="Report period">
-          {(["Day", "Week", "Month"] as Period[]).map((item) => (
+          {periods.map((item) => (
             <button
               key={item}
               type="button"
@@ -123,109 +62,129 @@ export default function ReportsPage() {
         </div>
       </section>
 
-      <section className="reports-stats-grid">
-        <StatCard
-          label="Total Consumption"
-          value={`${formatNumber(totalConsumption)} kWh`}
-          description={`Across ${zones.length} zones`}
-          icon="⚡"
-          accent="blue"
-        />
-
-        <StatCard
-          label="Average Zone Consumption"
-          value={`${formatNumber(averageConsumption)} kWh`}
-          description={`Average per zone · ${period.toLowerCase()}`}
-          icon="📊"
-          accent="green"
-        />
-
-        <StatCard
-          label="Highest Consumption"
-          value={`${formatNumber(highestZone.currentConsumption)} kWh`}
-          description={highestZone.zone}
-          icon="📈"
-          accent="orange"
-        />
-
-        <StatCard
-          label="Period Change"
-          value={`${percentageChange >= 0 ? "+" : ""}${percentageChange.toFixed(1)}%`}
-          description="Compared with previous period"
-          icon="↗"
-          accent={percentageChange > 0 ? "red" : "green"}
-        />
-      </section>
-
-      <section className="reports-chart-card">
-        <div className="reports-chart-header">
-          <div>
-            <h2>Zone-wise Consumption Comparison</h2>
-            <p>Current period vs previous period · Values in kWh</p>
-          </div>
-
-          <div className="reports-chart-legend">
-            <span><i className="legend-current" /> Current period</span>
-            <span><i className="legend-previous" /> Previous period</span>
-          </div>
+      {request.isLoading ? (
+        <p role="status">Loading zone comparison…</p>
+      ) : request.error ? (
+        <div role="alert">
+          <p>{request.error}</p>
+          <button type="button" onClick={request.retry}>Try again</button>
         </div>
+      ) : (
+        <>
+          <section className="reports-stats-grid">
+            <StatCard
+              label="Total Consumption"
+              value={`${formatNumber(totalConsumption)} kWh`}
+              description={`Across ${zones.length} zones · ${period}`}
+              icon="⚡"
+              accent="blue"
+            />
+            <StatCard
+              label="Average Zone Consumption"
+              value={`${formatNumber(averageConsumption)} kWh`}
+              description={`Average per zone · ${period}`}
+              icon="📊"
+              accent="green"
+            />
+            <StatCard
+              label="Highest Consumption"
+              value={
+                highestZone
+                  ? `${formatNumber(highestZone.totalConsumptionKwh)} kWh`
+                  : "—"
+              }
+              description={highestZone?.zoneName ?? "No measured readings"}
+              icon="📈"
+              accent="orange"
+            />
+          </section>
 
-        <div className="reports-chart">
-          {zones.map((zone) => {
-            const currentHeight =
-              (zone.currentConsumption / maxConsumption) * 100;
-            const previousHeight =
-              (zone.previousConsumption / maxConsumption) * 100;
-
-            return (
-              <div className="reports-chart-group" key={zone.zone}>
-                <div className="reports-bars">
-                  <div className="reports-bar-column">
-                    <span className="reports-bar-value">
-                      {formatNumber(zone.currentConsumption)}
-                    </span>
-                    <div
-                      className="reports-bar current-bar"
-                      style={{ height: `${currentHeight}%` }}
-                      title={`Current: ${formatNumber(zone.currentConsumption)} kWh`}
-                    />
-                  </div>
-
-                  <div className="reports-bar-column">
-                    <span className="reports-bar-value">
-                      {formatNumber(zone.previousConsumption)}
-                    </span>
-                    <div
-                      className="reports-bar previous-bar"
-                      style={{ height: `${previousHeight}%` }}
-                      title={`Previous: ${formatNumber(zone.previousConsumption)} kWh`}
-                    />
-                  </div>
-                </div>
-
-                <span className="reports-zone-label">{zone.zone}</span>
+          <section className="reports-chart-card">
+            <div className="reports-chart-header">
+              <div>
+                <h2>Zone-wise Consumption Comparison</h2>
+                <p>{period} total vs. average zone total · Values in kWh</p>
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <div className="reports-chart-legend">
+                <span><i className="legend-current" /> Zone total</span>
+                <span><i className="legend-previous" /> Average zone total</span>
+              </div>
+            </div>
 
-      <section className="reports-table-card">
-        <div className="reports-table-header">
-          <div>
-            <h2>Zone Consumption Details</h2>
-            <p>Detailed comparison for the selected period.</p>
-          </div>
-          <span className="reports-period-label">{period} Report</span>
-        </div>
+            {zones.length === 0 ? (
+              <p role="status">No zone readings are available for this period.</p>
+            ) : (
+              <div className="reports-chart">
+                {zones.map((zone) => {
+                  const zoneHeight = maxConsumption
+                    ? (zone.totalConsumptionKwh / maxConsumption) * 100
+                    : 0;
+                  const averageHeight = maxConsumption
+                    ? (averageConsumption / maxConsumption) * 100
+                    : 0;
+                  return (
+                    <div className="reports-chart-group" key={zone.zoneId}>
+                      <div className="reports-bars">
+                        <div className="reports-bar-column">
+                          <span className="reports-bar-value">
+                            {formatNumber(zone.totalConsumptionKwh)}
+                          </span>
+                          <div
+                            className="reports-bar current-bar"
+                            style={{ height: `${zoneHeight}%` }}
+                            title={`${zone.zoneName}: ${formatNumber(zone.totalConsumptionKwh)} kWh`}
+                          />
+                        </div>
+                        <div className="reports-bar-column">
+                          <span className="reports-bar-value">
+                            {formatNumber(averageConsumption)}
+                          </span>
+                          <div
+                            className="reports-bar previous-bar"
+                            style={{ height: `${averageHeight}%` }}
+                            title={`Average zone total: ${formatNumber(averageConsumption)} kWh`}
+                          />
+                        </div>
+                      </div>
+                      <span className="reports-zone-label">{zone.zoneName}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-        <DataTable
-          data={zones}
-          columns={columns}
-          getRowKey={(row) => row.zone}
-          pageSize={5}
-        />
-      </section>
+          <section className="reports-table-card">
+            <div className="reports-table-header">
+              <div>
+                <h2>Zone Consumption Details</h2>
+                <p>Comparison returned by the reports API.</p>
+              </div>
+              <span className="reports-period-label">{period} Report</span>
+            </div>
+            {zones.length === 0 ? (
+              <p role="status">No zone comparison records are available.</p>
+            ) : (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Zone</th>
+                    <th scope="col">Total Consumption (kWh)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {zones.map((zone) => (
+                    <tr key={zone.zoneId}>
+                      <td>{zone.zoneName}</td>
+                      <td>{formatNumber(zone.totalConsumptionKwh)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }
