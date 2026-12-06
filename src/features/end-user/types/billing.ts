@@ -1,7 +1,7 @@
 export type BillStatus = 0 | 1 | 2;
 export type BillStatusFilter = "Pending" | "Paid" | "Overdue";
 export type MeterStatus = 0 | 1 | 2 | 3;
-export type MeterReadingRange = "day" | "week" | "month";
+export type MeterReadingRange = "day" | "week" | "month" | "year";
 
 export interface BillListItemDto {
 	id: string;

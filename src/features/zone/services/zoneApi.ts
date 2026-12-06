@@ -1,4 +1,9 @@
 import http from "../../../services/http";
+import { getScopedConsumption } from "../../../services/consumptionService";
+import type {
+	ConsumptionPointDto,
+	ConsumptionRange,
+} from "../../../types/consumption";
 import type { PagedResultDto } from "../types/common";
 import type {
 	AlertDto,
@@ -85,4 +90,12 @@ export async function getZoneSettings(
 		signal,
 	});
 	return data;
+}
+
+export async function getZoneConsumption(
+	zoneId: string,
+	range: ConsumptionRange,
+	signal?: AbortSignal,
+): Promise<ConsumptionPointDto[]> {
+	return getScopedConsumption("zone", zoneId, range, signal);
 }

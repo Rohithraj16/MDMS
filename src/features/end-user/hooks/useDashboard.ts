@@ -36,18 +36,11 @@ export function useDashboard(period: Period) {
 			getConsumption(userId, period, controller.signal),
 		])
 			.then(([dashboard, consumption]) => {
-				const currentConsumption =
-					period === "day"
-						? dashboard.currentConsumptionKwh
-						: consumption.length > 0
-							? consumption.reduce((total, point) => total + point.valueKwh, 0)
-							: null;
-
 				setRequestState({
 					key: requestKey,
 					data: {
 						userName: dashboard.userName,
-						currentConsumption,
+						currentConsumption: dashboard.currentConsumptionKwh,
 						currentBill: dashboard.thisMonthBillAmount,
 						activeMeters: null,
 						unreadAlerts: null,

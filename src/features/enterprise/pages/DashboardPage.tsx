@@ -1,29 +1,28 @@
 import { Link } from "react-router-dom";
+import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
-import { getEnterpriseDashboard } from "../services/dashboardApi";
+import { AnalyticsBarChart } from "../../../shared/components/AnalyticsCharts";
+import type { ConsumptionRange } from "../../../types/consumption";
+import { getEnterpriseConsumption, getEnterpriseDashboard } from "../services/dashboardApi";
 import { useApiRequest } from "../hooks/useApiRequest";
 import "./DashboardPage.css";
-
-const numberFormatter = new Intl.NumberFormat("en-IN", {
-  maximumFractionDigits: 2,
-});
 
 function formatTimestamp(value: string): string {
   return new Date(value).toLocaleString("en-IN");
 }
 
 export default function DashboardPage() {
+  const [range, setRange] = useState<ConsumptionRange>("month");
   const request = useApiRequest("enterprise-dashboard", (signal) =>
     getEnterpriseDashboard(signal),
   );
-  const dashboard = request.data;
-  const maxConsumption = Math.max(
-    0,
-    ...(dashboard?.consumptionPerZone.map((zone) => zone.totalConsumptionKwh) ??
-      []),
+  const consumptionRequest = useApiRequest(
+    `enterprise-consumption:${range}`,
+    (signal) => getEnterpriseConsumption(range, signal),
   );
+  const dashboard = request.data;
 
   return (
     <div className="enterprise-dashboard">
@@ -85,31 +84,75 @@ export default function DashboardPage() {
             {dashboard.consumptionPerZone.length === 0 ? (
               <p role="status">No zone consumption data is available.</p>
             ) : (
-              <div className="consumption-chart">
-                {dashboard.consumptionPerZone.map((zone) => (
-                  <div className="consumption-row" key={zone.zoneId}>
-                    <span className="consumption-zone">{zone.zoneName}</span>
-                    <div className="consumption-track">
-                      <div
-                        className="consumption-bar consumption-bar--blue"
-                        style={{
-                          width: maxConsumption
-                            ? `${(zone.totalConsumptionKwh / maxConsumption) * 100}%`
-                            : "0%",
-                        }}
-                      />
-                    </div>
-                    <span className="consumption-value">
-                      {numberFormatter.format(zone.totalConsumptionKwh)} kWh
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <AnalyticsBarChart
+                title="Measured month-to-date energy consumption"
+                labels={dashboard.consumptionPerZone.map((zone) => zone.zoneName)}
+                datasets={[
+                  {
+                    label: "Zone total",
+                    values: dashboard.consumptionPerZone.map(
+                      (zone) => zone.totalConsumptionKwh,
+                    ),
+                    color: "#2563eb",
+                  },
+                ]}
+                unit="kWh"
+                xAxisLabel="Zone"
+              />
             )}
 
             <div className="chart-footnote">
               Month-to-date total consumption · kWh
             </div>
+          </section>
+
+          <section className="dashboard-panel">
+            <div className="dashboard-panel__header">
+              <div>
+                <h2>Enterprise Consumption Trend</h2>
+                <p>Backend-reported consumption for the selected range</p>
+              </div>
+              <label>
+                <span className="visually-hidden">Consumption range</span>
+                <select
+                  aria-label="Consumption range"
+                  value={range}
+                  onChange={(event) =>
+                    setRange(event.target.value as ConsumptionRange)
+                  }
+                >
+                  <option value="day">Day</option>
+                  <option value="week">Week</option>
+                  <option value="month">Month</option>
+                  <option value="year">Year</option>
+                </select>
+              </label>
+            </div>
+            {consumptionRequest.isLoading ? (
+              <p role="status">Loading consumption trend…</p>
+            ) : consumptionRequest.error ? (
+              <div role="alert">
+                <p>{consumptionRequest.error}</p>
+                <button type="button" onClick={consumptionRequest.retry}>
+                  Try again
+                </button>
+              </div>
+            ) : consumptionRequest.data?.length ? (
+              <AnalyticsBarChart
+                title={`${range[0].toUpperCase()}${range.slice(1)} enterprise consumption`}
+                labels={consumptionRequest.data.map((point) => point.label)}
+                datasets={[
+                  {
+                    label: "Consumption",
+                    values: consumptionRequest.data.map((point) => point.valueKwh),
+                    color: "#0f766e",
+                  },
+                ]}
+                unit="kWh"
+              />
+            ) : (
+              <p role="status">No enterprise consumption is available for this range.</p>
+            )}
           </section>
 
           <section className="dashboard-panel alerts-panel">

@@ -1,4 +1,10 @@
-export type Period = "day" | "week" | "month" | "year";
+import type {
+  ConsumptionPointDto,
+  ConsumptionRange,
+} from "../../../types/consumption";
+
+export type Period = ConsumptionRange;
+export type { ConsumptionPointDto } from "../../../types/consumption";
 
 export interface EndUserDashboardDto {
 	userName: string;
@@ -12,11 +18,6 @@ export interface EndUserDashboardDto {
 	outstandingBalance: number;
 	lastPaymentAmount: number | null;
 	lastPaymentPaidOn: string | null;
-}
-
-export interface ConsumptionPointDto {
-	label: string;
-	valueKwh: number;
 }
 
 export interface DashboardData {

@@ -1,5 +1,10 @@
 import http from "../../../services/http";
+import { getScopedConsumption } from "../../../services/consumptionService";
 import type { EnterpriseDashboardDto } from "../types/Enterprise";
+import type {
+  ConsumptionPointDto,
+  ConsumptionRange,
+} from "../../../types/consumption";
 
 export async function getEnterpriseDashboard(
   signal?: AbortSignal,
@@ -9,4 +14,11 @@ export async function getEnterpriseDashboard(
     { signal },
   );
   return data;
+}
+
+export async function getEnterpriseConsumption(
+  range: ConsumptionRange,
+  signal?: AbortSignal,
+): Promise<ConsumptionPointDto[]> {
+  return getScopedConsumption("enterprise", undefined, range, signal);
 }
