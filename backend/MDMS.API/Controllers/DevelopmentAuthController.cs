@@ -42,7 +42,7 @@ public sealed class DevelopmentAuthController(
                 "Unsupported development role.",
                 "role must be end-user, zone, or enterprise."));
 
-        var user = await dbContext.Users.AsNoTracking()
+        var user = await dbContext.DomainUsers.AsNoTracking()
             .SingleOrDefaultAsync(
                 candidate => candidate.Email == email &&
                     candidate.Role == role.Value &&

@@ -20,7 +20,7 @@ public sealed class CustomerQueriesTests
         await dbContext.Database.EnsureCreatedAsync();
 
         var admin = NewUser("Zone Admin", Role.ZoneAdmin);
-        dbContext.Users.Add(admin);
+        dbContext.DomainUsers.Add(admin);
         await dbContext.SaveChangesAsync();
         var zone = new Zone
         {
@@ -32,7 +32,7 @@ public sealed class CustomerQueriesTests
 
         var customer = NewUser("Mira Customer", Role.EndUser, zone.Id);
         var otherCustomer = NewUser("Other Customer", Role.EndUser, zone.Id);
-        dbContext.Users.AddRange(customer, otherCustomer);
+        dbContext.DomainUsers.AddRange(customer, otherCustomer);
         await dbContext.SaveChangesAsync();
         dbContext.Meters.AddRange(
             NewMeter("MIRA-001", customer.Id, zone.Id),

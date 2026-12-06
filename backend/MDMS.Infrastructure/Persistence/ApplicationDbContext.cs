@@ -1,13 +1,16 @@
 ﻿using MDMS.Domain.Entities;
 using MDMS.Infrastructure.Persistence.Configurations;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Persistence;
 
 public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
-    : DbContext(options)
+    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
 {
-    public DbSet<User> Users => Set<User>();
+    public DbSet<User> DomainUsers => Set<User>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<Zone> Zones => Set<Zone>();
     public DbSet<Meter> Meters => Set<Meter>();
@@ -37,8 +40,47 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserConfiguration).Assembly);
         base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserConfiguration).Assembly);
+
+        modelBuilder.Entity<ApplicationUser>(entity =>
+        {
+            entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();
+            entity.Property(user => user.IsActive).HasDefaultValue(true).IsRequired();
+            entity.Property(user => user.CreatedAtUtc)
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+            entity.Property(user => user.DeactivatedAtUtc).HasColumnType("timestamp with time zone");
+            entity.HasIndex(user => user.NormalizedEmail).IsUnique();
+            entity.HasOne(user => user.Zone)
+                .WithMany()
+                .HasForeignKey(user => user.ZoneId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<IdentityRole<Guid>>().HasData(
+            new IdentityRole<Guid>
+            {
+                Id = Guid.Parse("c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4901"),
+                Name = "EnterpriseAdmin",
+                NormalizedName = "ENTERPRISEADMIN",
+                ConcurrencyStamp = "c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4901"
+            },
+            new IdentityRole<Guid>
+            {
+                Id = Guid.Parse("c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4902"),
+                Name = "ZoneAdmin",
+                NormalizedName = "ZONEADMIN",
+                ConcurrencyStamp = "c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4902"
+            },
+            new IdentityRole<Guid>
+            {
+                Id = Guid.Parse("c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4903"),
+                Name = "EndUser",
+                NormalizedName = "ENDUSER",
+                ConcurrencyStamp = "c6fca4cb-ff6d-46b3-a5ad-dfdc4fab4903"
+            });
     }
 
     private void NormalizeTrackedValues()

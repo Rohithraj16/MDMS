@@ -31,7 +31,7 @@ public sealed class AuthControllerTests
     {
         await using var fixture = await AuthFixture.CreateAsync();
         var user = NewUser("User@Example.Test", "Correct-password");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
 
         var result = await fixture.Controller.Login(
@@ -70,7 +70,7 @@ public sealed class AuthControllerTests
         await using var fixture = await AuthFixture.CreateAsync();
         var activeUser = NewUser("active@example.test", "Correct-password");
         var deactivatedUser = NewUser("inactive@example.test", "Correct-password", isActive: false);
-        fixture.DbContext.Users.AddRange(activeUser, deactivatedUser);
+        fixture.DbContext.DomainUsers.AddRange(activeUser, deactivatedUser);
         await fixture.DbContext.SaveChangesAsync();
 
         var unknown = await fixture.Controller.Login(
@@ -93,7 +93,7 @@ public sealed class AuthControllerTests
     {
         await using var fixture = await AuthFixture.CreateAsync();
         var user = NewUser("me@example.test", "Correct-password");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
         var token = new JwtTokenService(Settings).CreateToken(user).Token;
         var claims = new JwtSecurityTokenHandler().ReadJwtToken(token).Claims;

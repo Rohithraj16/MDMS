@@ -13,7 +13,7 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users.AsNoTracking()
+        var user = await dbContext.DomainUsers.AsNoTracking()
             .Where(item => item.Id == userId)
             .Select(item => new { item.Name, ZoneName = item.Zone == null ? null : item.Zone.Name })
             .SingleOrDefaultAsync(cancellationToken);
@@ -206,7 +206,7 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             throw new InvalidPagedQueryException("id", "id is required for user and zone scopes.");
 
         if (scope == ConsumptionScope.User &&
-            !await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == id!.Value, cancellationToken))
+            !await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == id!.Value, cancellationToken))
             return null;
         if (scope == ConsumptionScope.Zone &&
             !await dbContext.Zones.AsNoTracking().AnyAsync(zone => zone.Id == id!.Value, cancellationToken))

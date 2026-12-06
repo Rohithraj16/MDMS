@@ -24,7 +24,7 @@ public sealed class AuthController(
         CancellationToken cancellationToken)
     {
         var email = DomainUser.NormalizeEmail(request.Email);
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .AsNoTracking()
             .SingleOrDefaultAsync(candidate => candidate.Email == email, cancellationToken);
 
@@ -59,7 +59,7 @@ public sealed class AuthController(
             return Unauthorized(new AuthErrorResponse("AUTH_INVALID_TOKEN", "The access token is invalid."));
         }
 
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .AsNoTracking()
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
         if (user is null)

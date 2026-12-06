@@ -26,7 +26,7 @@ public sealed class ZoneQueriesTests
         var coastalAdmin = NewUser("Coastal Admin", Role.ZoneAdmin);
         var inlandAdmin = NewUser("Inland Admin", Role.ZoneAdmin);
         var inactiveAdmin = NewUser("Inactive Admin", Role.ZoneAdmin);
-        dbContext.Users.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
+        dbContext.DomainUsers.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
         await dbContext.SaveChangesAsync();
 
         var coastalZone = NewZone("Coastal", "South Coast", coastalAdmin.Id, ZoneStatus.Active);
@@ -38,7 +38,7 @@ public sealed class ZoneQueriesTests
         var coastalCustomer = NewUser("Coastal Customer", Role.EndUser, coastalZone.Id);
         var inlandCustomer = NewUser("Inland Customer", Role.EndUser, inlandZone.Id);
         var inactiveCustomer = NewUser("Inactive Customer", Role.EndUser, inactiveZone.Id);
-        dbContext.Users.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
+        dbContext.DomainUsers.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
         dbContext.Meters.AddRange(
             NewMeter("COAST-001", coastalCustomer.Id, coastalZone.Id),
             NewMeter("COAST-002", coastalCustomer.Id, coastalZone.Id),
