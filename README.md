@@ -130,7 +130,9 @@ The Development seeder uses the same password for all listed accounts: the local
 
 ## Authentication and access
 
-- Login issues a JWT; the frontend stores the session and sends it as a Bearer token.
+- Login uses `POST /api/auth/login` with `{ email, password }`; the response contains a JWT, `expiresAt`, and a user with `id`, `name`, `email`, `role`, and nullable `zoneId`. The React auth context keeps the active user and token in memory and stores the session in browser `sessionStorage` so a refresh in the same tab can revalidate through `GET /api/auth/me`.
+- JWTs are not stored in `localStorage`. `sessionStorage` is cleared when the tab's session ends and on logout, expiry, or an authentication 401; legacy auth-session entries in `localStorage` are removed and require a fresh sign-in. The development role-switcher session is also tab-scoped.
+- `sessionStorage` reduces persistence compared with `localStorage`, but it is still readable by JavaScript running on this origin and therefore does not protect tokens from XSS. The API currently issues bearer JWTs rather than an HttpOnly cookie; use a `Secure`, `HttpOnly`, `SameSite` cookie flow if the backend later supports it. The frontend never stores passwords; “Remember me” stores only the email address.
 - API controllers protect role-specific areas with server-side authorization. `EndUser`, `ZoneAdmin`, and `Enterprise` access is checked on the server, not just hidden in navigation.
 - `ICurrentUser` reads the authenticated user ID, role, and zone from JWT claims. Query code reuses `ApplyAccessScope`: EndUsers see their own records, ZoneAdmins are restricted to their zone, and Enterprise users can access all applicable records.
 - `GET /api/profile` loads profile details; `PUT /api/profile` saves them. `POST /api/profile/change-password` verifies the current password before changing it.
