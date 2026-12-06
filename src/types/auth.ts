@@ -24,13 +24,6 @@ export interface ForgotPasswordResponse {
   message: string;
 }
 
-export type ResetTokenStatus = "valid" | "expired" | "used" | "invalid";
-
-export interface ResetTokenValidation {
-  isValid: boolean;
-  status: ResetTokenStatus;
-}
-
 export interface PasswordActionResponse {
   message: string;
 }
