@@ -9,7 +9,12 @@ import {
 	updateProfile as saveProfile,
 } from "../../services/authService";
 import { getErrorMessage } from "../../services/http";
+import { getNotificationPreferences } from "../../services/settingsService";
 import { validateConfirm, validateEmail, validatePassword } from "../../features/auth/utils/validators";
+import type {
+	NotificationPreferencesDto,
+	NotificationType,
+} from "../../types/notificationPreferences";
 import PageHeader from "../components/PageHeader";
 import "./ProfilePage.css";
 
@@ -39,6 +44,12 @@ const tabs: { id: ProfileTab; label: string }[] = [
 	{ id: "notifications", label: "Notifications" },
 ];
 
+const notificationTypeLabels: Record<NotificationType, string> = {
+	0: "Billing",
+	1: "Meter alerts",
+	2: "System",
+};
+
 export default function ProfilePage() {
 	const { user, updateUser } = useAuth();
 	const { error: toastError, success: toastSuccess } = useToast();
@@ -49,9 +60,6 @@ export default function ProfilePage() {
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
-	const [emailAlerts, setEmailAlerts] = useState(true);
-	const [billReminders, setBillReminders] = useState(true);
-	const [smsAlerts, setSmsAlerts] = useState(false);
 	const [errors, setErrors] = useState<ProfileFormErrors>(emptyErrors);
 	const [feedback, setFeedback] = useState("");
 	const [submitError, setSubmitError] = useState("");
@@ -59,6 +67,23 @@ export default function ProfilePage() {
 	const [isLoadingProfile, setIsLoadingProfile] = useState(true);
 	const [isSaving, setIsSaving] = useState(false);
 	const [reloadAttempt, setReloadAttempt] = useState(0);
+	const [preferencesResult, setPreferencesResult] = useState<{
+		key: string;
+		data?: NotificationPreferencesDto;
+		error?: string;
+	}>({ key: "" });
+	const [preferencesReloadAttempt, setPreferencesReloadAttempt] = useState(0);
+	const preferencesRequestKey = user?.id
+		? `${user.id}:${preferencesReloadAttempt}`
+		: "";
+	const preferences = preferencesResult.key === preferencesRequestKey
+		? preferencesResult.data
+		: undefined;
+	const preferencesError = preferencesResult.key === preferencesRequestKey
+		? preferencesResult.error
+		: undefined;
+	const isLoadingPreferences =
+		Boolean(preferencesRequestKey) && preferencesResult.key !== preferencesRequestKey;
 
 	useEffect(() => {
 		let isActive = true;
@@ -84,6 +109,25 @@ export default function ProfilePage() {
 			isActive = false;
 		};
 	}, [reloadAttempt, toastError, updateUser]);
+
+	useEffect(() => {
+		if (!user?.id) return;
+		const controller = new AbortController();
+		getNotificationPreferences(user.id, controller.signal)
+			.then((result) => {
+				if (!controller.signal.aborted) {
+					setPreferencesResult({ key: preferencesRequestKey, data: result });
+				}
+			})
+			.catch((error: unknown) => {
+				if (!controller.signal.aborted) {
+					const message = getErrorMessage(error);
+					setPreferencesResult({ key: preferencesRequestKey, error: message });
+					toastError(message);
+				}
+			});
+		return () => controller.abort();
+	}, [preferencesRequestKey, toastError, user?.id]);
 
 	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -161,7 +205,6 @@ export default function ProfilePage() {
 		}
 
 		setErrors(emptyErrors);
-		setFeedback("Notification preferences are ready. Changes are not saved in Phase 1.");
 	};
 
 	return (
@@ -291,28 +334,61 @@ export default function ProfilePage() {
 					{tab === "notifications" && (
 						<>
 							<h2>Notification preferences</h2>
-							<p className="profile-description">Choose how you want to hear about account activity.</p>
-							<label className="profile-toggle"><span><strong>Email alerts</strong><small>Important meter and account updates</small></span><input type="checkbox" checked={emailAlerts} onChange={(event) => { setEmailAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-							<label className="profile-toggle"><span><strong>Bill reminders</strong><small>Due dates and payment confirmations</small></span><input type="checkbox" checked={billReminders} onChange={(event) => { setBillReminders(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-							<label className="profile-toggle"><span><strong>SMS notifications</strong><small>Time-sensitive alerts by text message</small></span><input type="checkbox" checked={smsAlerts} onChange={(event) => { setSmsAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
+							<p className="profile-description">Preferences returned for your signed-in account.</p>
+							{isLoadingPreferences ? (
+								<p className="profile-description" role="status">Loading notification preferences...</p>
+							) : preferencesError ? (
+								<div className="profile-error" role="alert">
+									<p>{preferencesError}</p>
+									<button
+										type="button"
+										className="profile-save"
+										onClick={() => setPreferencesReloadAttempt((attempt) => attempt + 1)}
+										disabled={isLoadingPreferences}
+									>
+										Retry loading preferences
+									</button>
+								</div>
+							) : preferences ? (
+								<>
+									{preferences.preferences.length > 0 ? preferences.preferences.map((preference) => (
+										<label className="profile-toggle" key={preference.type}>
+											<span><strong>{notificationTypeLabels[preference.type]}</strong></span>
+											<input
+												type="checkbox"
+												checked={preference.isEnabled}
+												readOnly
+												disabled
+												aria-label={`${notificationTypeLabels[preference.type]} notifications enabled`}
+											/>
+											<span className="profile-toggle__track" aria-hidden="true" />
+										</label>
+									)) : (
+										<p className="profile-description">No notification preferences are configured.</p>
+									)}
+									<p className="profile-description">
+										Preferences are read-only because the backend currently provides no update operation.
+									</p>
+								</>
+							) : (
+								<p className="profile-error" role="alert">A signed-in account is required to load notification preferences.</p>
+							)}
 						</>
 					)}
 				</div>
 
 				{submitError && <p className="profile-error" role="alert">{submitError}</p>}
 				{feedback && <p className="profile-success" role="status">{feedback}</p>}
-				<SubmitButton
-					isSaving={isSaving}
-					className="profile-save"
-					disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
-					savingText="Saving..."
-				>
-					{tab === "notifications"
-						? "Save preferences"
-						: tab === "security"
-							? "Update password"
-							: "Save changes"}
-				</SubmitButton>
+				{tab !== "notifications" && (
+					<SubmitButton
+						isSaving={isSaving}
+						className="profile-save"
+						disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
+						savingText="Saving..."
+					>
+						{tab === "security" ? "Update password" : "Save changes"}
+					</SubmitButton>
+				)}
 			</form>
 		</section>
 	);
