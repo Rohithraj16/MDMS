@@ -1,4 +1,5 @@
 import http from "./http";
+import { getMe } from "./authService";
 import type { DevRole, DevSession } from "../shared/session/DevSession";
 
 interface DevelopmentBootstrapResponse {
@@ -6,53 +7,44 @@ interface DevelopmentBootstrapResponse {
 	expiresAt: string;
 }
 
-interface PagedResult<T> {
-	items: T[];
-}
-
-interface IdItem {
-	id: string;
-}
-
 export async function createDevSession(role: DevRole): Promise<DevSession> {
 	const { data: bootstrap } = await http.post<DevelopmentBootstrapResponse>(
 		"/api/dev-auth/bootstrap",
 		{ role },
 	);
-	const headers = { Authorization: `Bearer ${bootstrap.accessToken}` };
+	const user = await getMe(bootstrap.accessToken);
 
 	if (role === "end-user") {
-		const { data } = await http.get<PagedResult<IdItem>>("/api/customers", {
-			headers,
-			params: { page: 1, pageSize: 1 },
-		});
-		const customer = data.items[0];
-		if (!customer) throw new Error("The API returned no seeded customers.");
+		if (user.role !== "EndUser") {
+			throw new Error("The development API returned an account with the wrong role.");
+		}
 		return {
 			role,
-			userId: customer.id,
+			userId: user.id,
 			token: bootstrap.accessToken,
 			expiresAt: bootstrap.expiresAt,
 		};
 	}
 
 	if (role === "zone") {
-		const { data } = await http.get<PagedResult<IdItem>>("/api/zones", {
-			headers,
-			params: { page: 1, pageSize: 1 },
-		});
-		const zone = data.items[0];
-		if (!zone) throw new Error("The API returned no seeded zones.");
+		if (user.role !== "ZoneAdmin" || !user.zoneId) {
+			throw new Error("The development API returned no assigned zone.");
+		}
 		return {
 			role,
-			zoneId: zone.id,
+			zoneId: user.zoneId,
+			userId: user.id,
 			token: bootstrap.accessToken,
 			expiresAt: bootstrap.expiresAt,
 		};
 	}
 
+	if (user.role !== "Enterprise") {
+		throw new Error("The development API returned an account with the wrong role.");
+	}
 	return {
 		role,
+		userId: user.id,
 		token: bootstrap.accessToken,
 		expiresAt: bootstrap.expiresAt,
 	};
