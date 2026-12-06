@@ -7,7 +7,10 @@ public sealed record ZoneDto(
     string Name,
     string Location,
     string Pincode,
+    decimal? Latitude,
+    decimal? Longitude,
     string? Description,
-    string AdminName,
+    string? AdminName,
     int TotalMeters,
-    ZoneStatus Status);
+    ZoneStatus Status,
+    uint Version);

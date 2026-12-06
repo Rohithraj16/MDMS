@@ -86,10 +86,13 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Name,
                 zone.Location,
                 zone.Pincode,
+                zone.Latitude,
+                zone.Longitude,
                 zone.Description,
-                zone.AdminUser!.Name,
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
-                zone.Status))
+                zone.Status,
+                zone.Version))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ZoneDto>(items, totalCount, page, pageSize);
@@ -105,9 +108,12 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Name,
                 zone.Location,
                 zone.Pincode,
+                zone.Latitude,
+                zone.Longitude,
                 zone.Description,
-                zone.AdminUser!.Name,
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
-                zone.Status))
+                zone.Status,
+                zone.Version))
             .SingleOrDefaultAsync(cancellationToken);
 }
