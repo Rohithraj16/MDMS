@@ -27,6 +27,10 @@ export const router = createBrowserRouter([
 				lazy: page(() => import("../features/auth/pages/ForgotPasswordPage")),
 			},
 			{
+				path: "/reset-password",
+				lazy: page(() => import("../features/auth/pages/ResetPasswordPage")),
+			},
+			{
 				path: "/reset-password/:token",
 				lazy: page(() => import("../features/auth/pages/ResetPasswordPage")),
 			},

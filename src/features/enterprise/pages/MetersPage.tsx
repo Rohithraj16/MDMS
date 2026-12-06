@@ -1,6 +1,7 @@
 import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
+import { AnalyticsBarChart } from "../../../shared/components/AnalyticsCharts";
 import StatusBadge, {
   type StatusBadgeTone,
 } from "../../../shared/components/StatusBadge";
@@ -12,7 +13,6 @@ import { getEnterpriseDashboard } from "../services/dashboardApi";
 import { getMeters } from "../services/metersApi";
 import { getZones } from "../services/zonesApi";
 import type {
-  EnterpriseDashboardDto,
   MeterListItemDto,
   MeterStatus,
   MeterStatusFilter,
@@ -64,17 +64,6 @@ const columns: EnterpriseDataTableColumn<MeterListItemDto>[] = [
   },
 ];
 
-const zoneColors = ["#3b82f6", "#8b5cf6", "#06b6d4", "#10b981", "#f59e0b"];
-
-function getZoneColors(zones: EnterpriseDashboardDto["consumptionPerZone"]) {
-  return new Map(
-    zones.map((zone, index) => [
-      zone.zoneId,
-      zoneColors[index % zoneColors.length],
-    ]),
-  );
-}
-
 export default function MetersPage() {
   const [zoneId, setZoneId] = useState("");
   const [status, setStatus] = useState<"" | MeterStatusFilter>("");
@@ -114,11 +103,6 @@ export default function MetersPage() {
 
   const meters = metersRequest.data;
   const zoneConsumption = dashboardRequest.data?.consumptionPerZone ?? [];
-  const maxConsumption = Math.max(
-    0,
-    ...zoneConsumption.map((zone) => zone.totalConsumptionKwh),
-  );
-  const colorsByZone = getZoneColors(zoneConsumption);
 
   return (
     <main className="meters-page">
@@ -156,44 +140,19 @@ export default function MetersPage() {
         ) : zoneConsumption.length === 0 ? (
           <p role="status">No zone consumption data is available.</p>
         ) : (
-          <div className="meters-chart">
-            {zoneConsumption.map((zone) => (
-              <div className="meters-chart-row" key={zone.zoneId}>
-                <div className="meters-chart-label">
-                  <span>{zone.zoneName}</span>
-                  <strong>
-                    {zone.totalConsumptionKwh.toLocaleString("en-IN")} kWh
-                  </strong>
-                </div>
-                <div
-                  className="meters-chart-track"
-                  role="img"
-                  aria-label={`${zone.zoneName}: ${zone.totalConsumptionKwh} kilowatt hours`}
-                >
-                  <div
-                    className="meters-chart-bar"
-                    style={{
-                      width: maxConsumption
-                        ? `${(zone.totalConsumptionKwh / maxConsumption) * 100}%`
-                        : "0%",
-                      backgroundColor: colorsByZone.get(zone.zoneId),
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {zoneConsumption.length > 0 && (
-          <div className="meters-chart-footer">
-            <span>Month-to-date total</span>
-            <strong>
-              {zoneConsumption
-                .reduce((total, zone) => total + zone.totalConsumptionKwh, 0)
-                .toLocaleString("en-IN")}{" "}
-              kWh
-            </strong>
-          </div>
+          <AnalyticsBarChart
+            title="Month-to-date consumption by zone"
+            labels={zoneConsumption.map((zone) => zone.zoneName)}
+            datasets={[
+              {
+                label: "Zone total",
+                values: zoneConsumption.map((zone) => zone.totalConsumptionKwh),
+                color: "#2563eb",
+              },
+            ]}
+            unit="kWh"
+            xAxisLabel="Zone"
+          />
         )}
       </section>
 
