@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context";
-import { MENUS, ROLE_LABELS } from "./menuConfig";
+import { useDevSession } from "../session/DevSession";
+import { getActiveRole, MENUS, ROLE_LABELS } from "./menuConfig";
 
 interface SidebarProps {
 	open: boolean;
@@ -9,9 +10,9 @@ interface SidebarProps {
 
 export default function Sidebar({ open, onNavigate }: SidebarProps) {
 	const { user } = useAuth();
-	if (!user) return null;
-
-	const role = user.role;
+	const { session: devSession } = useDevSession();
+	const role = getActiveRole(user?.role ?? null, devSession?.role ?? null);
+	if (!role) return null;
 
 	return (
 		<aside
