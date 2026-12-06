@@ -27,7 +27,13 @@ function isAuthSession(value: unknown): value is AuthSession {
   }
 
   const session = value as Record<string, unknown>;
-  return typeof session.token === "string" && session.token.length > 0 && isAuthUser(session.user);
+  return (
+    typeof session.token === "string" &&
+    session.token.length > 0 &&
+    typeof session.expiresAt === "string" &&
+    Number.isFinite(Date.parse(session.expiresAt)) &&
+    isAuthUser(session.user)
+  );
 }
 
 function notifySessionChanged(): void {
@@ -39,7 +45,14 @@ export function getStoredAuthSession(): AuthSession | null {
     return null;
   }
 
-  const storedSession = window.localStorage.getItem(AUTH_SESSION_KEY);
+  let storedSession: string | null;
+  try {
+    storedSession = window.localStorage.getItem(AUTH_SESSION_KEY);
+  } catch {
+    clearAuthSession();
+    return null;
+  }
+
   if (!storedSession) {
     return null;
   }
@@ -52,7 +65,10 @@ export function getStoredAuthSession(): AuthSession | null {
     return null;
   }
 
-  if (!isAuthSession(parsedSession)) {
+  if (
+    !isAuthSession(parsedSession) ||
+    Date.parse(parsedSession.expiresAt) <= Date.now()
+  ) {
     clearAuthSession();
     return null;
   }
@@ -72,6 +88,8 @@ export function clearAuthSession(): void {
 
   try {
     window.localStorage.removeItem(AUTH_SESSION_KEY);
+  } catch {
+    console.error("Could not clear the stored authentication session.");
   } finally {
     notifySessionChanged();
   }

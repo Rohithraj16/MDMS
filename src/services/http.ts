@@ -83,18 +83,25 @@ http.interceptors.response.use(
 	(response) => response,
 	(error: AxiosError) => {
 		if (error.response?.status === 401) {
-			try {
-				clearAuthSession();
-			} catch (storageError) {
-				console.error("Could not clear the stored authentication session:", storageError);
-			}
-			try {
-				clearStoredDevSession();
-			} catch (storageError) {
-				console.error("Could not clear the stored development session:", storageError);
-			}
+			const authorization = error.config?.headers?.get("Authorization");
+			const token =
+				typeof authorization === "string" && authorization.startsWith("Bearer ")
+					? authorization.slice("Bearer ".length)
+					: null;
 
-			redirectForAuthorization("/login");
+			if (token && getStoredAuthSession()?.token === token) {
+				clearAuthSession();
+			}
+			if (token && getStoredDevSession()?.token === token) {
+				try {
+					clearStoredDevSession();
+				} catch (storageError) {
+					console.error("Could not clear the stored development session:", storageError);
+				}
+			}
+			if (token) {
+				redirectForAuthorization("/login");
+			}
 		}
 		if (error.response?.status === 403) {
 			redirectForAuthorization("/access-denied");
