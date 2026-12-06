@@ -5,7 +5,6 @@ import type {
   LoginResponse,
   PasswordActionResponse,
   ProfileDetails,
-  ResetTokenValidation,
   UpdateProfileRequest,
 } from "../types/auth";
 
@@ -40,19 +39,27 @@ export async function forgotPassword(email: string): Promise<ForgotPasswordRespo
 }
 
 export async function resetPassword(
+  email: string,
   token: string,
   newPassword: string,
 ): Promise<PasswordActionResponse> {
   const { data } = await http.post<PasswordActionResponse>("/api/auth/reset-password", {
+    email,
     token,
     newPassword,
   });
   return data;
 }
 
-export async function validateResetToken(token: string): Promise<ResetTokenValidation> {
-  const { data } = await http.get<ResetTokenValidation>("/api/auth/reset-password/validate", {
-    params: { token },
+export async function setupAccount(
+  email: string,
+  token: string,
+  newPassword: string,
+): Promise<PasswordActionResponse> {
+  const { data } = await http.post<PasswordActionResponse>("/api/auth/setup-account", {
+    email,
+    token,
+    newPassword,
   });
   return data;
 }
@@ -73,7 +80,7 @@ export async function changePassword(
   request: ChangePasswordRequest,
 ): Promise<PasswordActionResponse> {
   const { data } = await http.post<PasswordActionResponse>(
-    "/api/profile/change-password",
+    "/api/settings/change-password",
     request,
   );
   return data;

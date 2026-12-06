@@ -146,7 +146,7 @@ dotnet user-secrets set "Email:Smtp:Host" "smtp.ethereal.email" --project backen
 dotnet user-secrets set "Email:Smtp:Port" "587" --project backend\MDMS.API
 dotnet user-secrets set "Email:Smtp:Username" "YOUR_ETHEREAL_USERNAME" --project backend\MDMS.API
 dotnet user-secrets set "Email:Smtp:Password" "YOUR_ETHEREAL_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Sender" "MDMS Development <YOUR_SENDER_EMAIL>" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:SenderEmail" "YOUR_SENDER_EMAIL" --project backend\MDMS.API
 dotnet user-secrets set "FrontendBaseUrl" "http://localhost:5173" --project backend\MDMS.API
 ```
 
@@ -154,11 +154,11 @@ To test the full reset flow:
 
 1. Start PostgreSQL, apply migrations, and run the API and frontend.
 2. Open `/forgot-password` and submit an active demo account email.
-3. Open the Ethereal inbox and follow the reset link. It points to `/reset-password/{token}` and expires after 30 minutes.
+3. Open the Ethereal inbox and follow the reset link. It points to `/reset-password?email=...&token=...` and expires after 30 minutes.
 4. Choose a new password, then sign in with it. The reset token is single-use; revisiting or reusing it is rejected.
 
 ## Security notes
 
-- Passwords are stored only as BCrypt hashes; password input is never logged.
-- Reset tokens are cryptographically random, stored only as hashes, expire after 30 minutes, and cannot be reused.
+- Passwords are stored using ASP.NET Core Identity's password hasher; password input is never logged.
+- Reset and setup tokens are ASP.NET Core Identity data-protection tokens, expire after 30 minutes, and cannot be reused.
 - Keep JWT secrets, SMTP credentials, database passwords, and other secrets in .NET User Secrets or environment files. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.

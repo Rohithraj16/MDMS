@@ -1,5 +1,6 @@
 using MDMS.API.Security;
 using MDMS.Application.Access;
+using MDMS.Application.Accounts;
 using MDMS.Application.Notifications;
 using MDMS.Application.Settings;
 using Microsoft.AspNetCore.Authorization;
@@ -12,8 +13,33 @@ namespace MDMS.API.Controllers;
 [Route("api/settings")]
 public sealed class SettingsController(
     ISettingsQueries settingsQueries,
-    IResourceAccessService resourceAccessService) : ControllerBase
+    IResourceAccessService resourceAccessService,
+    ICurrentUserService currentUser,
+    IPasswordWorkflowService passwordWorkflowService) : ControllerBase
 {
+    [HttpPost("change-password")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not Guid userId)
+            return Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Invalid access token",
+                detail: "The access token is invalid.");
+
+        var result = await passwordWorkflowService.ChangePasswordAsync(
+            userId,
+            request.CurrentPassword,
+            request.NewPassword,
+            cancellationToken);
+        return this.ToActionResult(result, "Password changed successfully.");
+    }
+
     [HttpGet("zone")]
     [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(ZoneSettingsDto), StatusCodes.Status200OK)]

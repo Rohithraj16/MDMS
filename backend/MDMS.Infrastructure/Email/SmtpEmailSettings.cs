@@ -8,7 +8,7 @@ public sealed class SmtpEmailSettings
     public int Port { get; set; }
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
-    public string Sender { get; set; } = string.Empty;
+    public string SenderEmail { get; set; } = string.Empty;
 
     public void Validate()
     {
@@ -20,7 +20,7 @@ public sealed class SmtpEmailSettings
             throw new InvalidOperationException($"{SectionName}:Username must be configured.");
         if (string.IsNullOrWhiteSpace(Password))
             throw new InvalidOperationException($"{SectionName}:Password must be configured.");
-        if (string.IsNullOrWhiteSpace(Sender))
-            throw new InvalidOperationException($"{SectionName}:Sender must be configured.");
+        if (string.IsNullOrWhiteSpace(SenderEmail))
+            throw new InvalidOperationException($"{SectionName}:SenderEmail must be configured.");
     }
 }

@@ -52,8 +52,9 @@ public static class DependencyInjection
         services.AddScoped<IDashboardQueries, DashboardQueries>();
         services.AddScoped<IReportQueries, ReportQueries>();
         services.AddScoped<IAccountService, AccountService>();
+        services.AddScoped<IPasswordWorkflowService, IdentityPasswordWorkflowService>();
         services.AddScoped<IAuthService, AuthService>();
-        services.AddScoped<IEmailService, MailKitEmailService>();
+        services.AddScoped<IEmailSender, MailKitEmailSender>();
         services.AddScoped<IResourceAccessService, ResourceAccessService>();
 
         return services;
