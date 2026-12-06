@@ -1,3 +1,4 @@
+using MDMS.API.Security;
 using MDMS.Application.AuditLogs;
 using MDMS.Application.Common;
 using MDMS.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
 [Route("api/audit-logs")]
 public sealed class AuditLogsController(IAuditLogQueries auditLogQueries) : ControllerBase
 {

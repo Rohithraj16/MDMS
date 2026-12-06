@@ -11,8 +11,10 @@ using MDMS.Application.Dashboards;
 using MDMS.Application.Reports;
 using MDMS.Application.Accounts;
 using MDMS.Application.Authentication;
+using MDMS.Application.Access;
 using MDMS.Application.Email;
 using MDMS.Infrastructure.Authentication;
+using MDMS.Infrastructure.Authorization;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Email;
 using MDMS.Infrastructure.Persistence;
@@ -52,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IEmailService, MailKitEmailService>();
+        services.AddScoped<IResourceAccessService, ResourceAccessService>();
 
         return services;
     }

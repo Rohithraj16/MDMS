@@ -28,7 +28,8 @@ public sealed class DashboardControllerTests
                 "MTR-1")]);
         var controller = new DashboardController(
             new StubDashboardQueries(expected),
-            new TestCurrentUser(Role.Enterprise))
+            new TestCurrentUser(Role.Enterprise),
+            new TestResourceAccessService())
         {
             ControllerContext = new ControllerContext
             {

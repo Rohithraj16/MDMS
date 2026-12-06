@@ -1,7 +1,6 @@
 using MDMS.API.Controllers;
-using MDMS.Application.Access;
 using MDMS.Application.Reports;
-using MDMS.Domain.Enums;
+using MDMS.Application.Access;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -18,9 +17,7 @@ public sealed class ReportsControllerTests
             new(Guid.NewGuid(), "North", 125m)
         };
         var queries = new StubReportQueries(null, expected);
-        var controller = CreateController(
-            queries,
-            new TestCurrentUser(Role.Enterprise));
+        var controller = CreateController(queries);
 
         var result = await controller.GetZoneComparison(
             ZoneComparisonPeriod.Month,
@@ -34,9 +31,7 @@ public sealed class ReportsControllerTests
     public async Task GetZoneComparison_MissingPeriod_ReturnsBadRequestWithoutQuerying()
     {
         var queries = new StubReportQueries(null);
-        var controller = CreateController(
-            queries,
-            new TestCurrentUser(Role.Enterprise));
+        var controller = CreateController(queries);
 
         var result = await controller.GetZoneComparison(null, CancellationToken.None);
 
@@ -54,7 +49,7 @@ public sealed class ReportsControllerTests
             [new DailyUsageDto(to, 12.5m)],
             [new MeterUsageSummaryDto(Guid.NewGuid(), "MTR-1", 12.5m, 12.5m, 12.5m)]);
         var queries = new StubReportQueries(expected);
-        var controller = CreateController(queries, new TestCurrentUser(Role.ZoneAdmin, zoneId: zoneId));
+        var controller = CreateController(queries, ResourceAccessResult.Allowed);
 
         var result = await controller.GetZoneTrend(
             zoneId,
@@ -75,7 +70,7 @@ public sealed class ReportsControllerTests
     {
         var controller = CreateController(
             new StubReportQueries(null),
-            new TestCurrentUser(Role.ZoneAdmin, zoneId: Guid.NewGuid()));
+            ResourceAccessResult.Forbidden);
 
         var result = await controller.GetZoneTrend(
             Guid.NewGuid(),
@@ -93,9 +88,7 @@ public sealed class ReportsControllerTests
     public async Task GetZoneTrend_MissingDate_ReturnsBadRequestWithoutQuerying()
     {
         var queries = new StubReportQueries(null);
-        var controller = CreateController(
-            queries,
-            new TestCurrentUser(Role.ZoneAdmin, zoneId: Guid.NewGuid()));
+        var controller = CreateController(queries);
 
         var result = await controller.GetZoneTrend(
             Guid.NewGuid(),
@@ -110,9 +103,9 @@ public sealed class ReportsControllerTests
 
     private static ReportsController CreateController(
         IReportQueries queries,
-        ICurrentUser currentUser)
+        ResourceAccessResult accessResult = ResourceAccessResult.Allowed)
     {
-        var controller = new ReportsController(queries, currentUser)
+        var controller = new ReportsController(queries, new TestResourceAccessService(accessResult))
         {
             ControllerContext = new ControllerContext
             {

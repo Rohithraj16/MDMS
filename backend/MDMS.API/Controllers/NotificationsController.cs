@@ -2,18 +2,17 @@ using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Common;
 using MDMS.Application.Notifications;
-using MDMS.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/notifications")]
 public sealed class NotificationsController(
     INotificationQueries notificationQueries,
-    ICurrentUser currentUser) : ControllerBase
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<NotificationDto>), StatusCodes.Status200OK)]
@@ -28,9 +27,12 @@ public sealed class NotificationsController(
     {
         if (!userId.HasValue)
             return BadRequestProblem("userId is required.");
-        if (currentUser.Role == Role.EndUser && currentUser.UserId != userId.Value)
+        var access = await resourceAccessService.CheckUserAsync(userId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
-                StatusCodes.Status403Forbidden, "Forbidden", "You can only view your own notifications."));
+                StatusCodes.Status403Forbidden, "Forbidden", "You are not allowed to view these notifications."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundUserProblem(userId.Value);
 
         var result = await notificationQueries.GetPagedAsync(userId.Value, query, isRead, cancellationToken);
         return result is null ? NotFoundUserProblem(userId.Value) : Ok(result);
@@ -47,9 +49,12 @@ public sealed class NotificationsController(
     {
         if (!userId.HasValue)
             return BadRequestProblem("userId is required.");
-        if (currentUser.Role == Role.EndUser && currentUser.UserId != userId.Value)
+        var access = await resourceAccessService.CheckUserAsync(userId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
-                StatusCodes.Status403Forbidden, "Forbidden", "You can only view your own notifications."));
+                StatusCodes.Status403Forbidden, "Forbidden", "You are not allowed to view these notifications."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundUserProblem(userId.Value);
 
         var count = await notificationQueries.GetUnreadCountAsync(userId.Value, cancellationToken);
         return count.HasValue ? Ok(count.Value) : NotFoundUserProblem(userId.Value);

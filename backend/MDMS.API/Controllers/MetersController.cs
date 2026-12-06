@@ -1,3 +1,5 @@
+using MDMS.API.Security;
+using MDMS.Application.Access;
 using MDMS.Application.Common;
 using MDMS.Application.Meters;
 using MDMS.Domain.Enums;
@@ -7,9 +9,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/meters")]
-public sealed class MetersController(IMeterQueries meterQueries) : ControllerBase
+public sealed class MetersController(
+    IMeterQueries meterQueries,
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<MeterListItemDto>), StatusCodes.Status200OK)]
@@ -26,9 +30,14 @@ public sealed class MetersController(IMeterQueries meterQueries) : ControllerBas
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(MeterDetailsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MeterDetailsDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
+        var access = await resourceAccessService.CheckMeterAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var meter = await meterQueries.GetByIdAsync(id, cancellationToken);
         if (meter is null) return NotFound(CreateNotFoundProblem(id));
         return Ok(meter);
@@ -37,6 +46,7 @@ public sealed class MetersController(IMeterQueries meterQueries) : ControllerBas
     [HttpGet("{id:guid}/readings")]
     [ProducesResponseType(typeof(PagedResult<MeterReadingDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PagedResult<MeterReadingDto>>> GetReadings(
         Guid id,
@@ -47,6 +57,10 @@ public sealed class MetersController(IMeterQueries meterQueries) : ControllerBas
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        var access = await resourceAccessService.CheckMeterAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var readings = await meterQueries.GetReadingsAsync(id, from, to, range, page, pageSize, cancellationToken);
         if (readings is null) return NotFound(CreateNotFoundProblem(id));
         return Ok(readings);

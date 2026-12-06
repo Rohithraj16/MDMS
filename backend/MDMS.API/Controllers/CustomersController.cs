@@ -1,3 +1,5 @@
+using MDMS.API.Security;
+using MDMS.Application.Access;
 using MDMS.Application.Common;
 using MDMS.Application.Customers;
 using MDMS.Domain.Enums;
@@ -7,9 +9,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/customers")]
-public sealed class CustomersController(ICustomerQueries customerQueries) : ControllerBase
+public sealed class CustomersController(
+    ICustomerQueries customerQueries,
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<CustomerListItemDto>), StatusCodes.Status200OK)]
@@ -26,9 +30,14 @@ public sealed class CustomersController(ICustomerQueries customerQueries) : Cont
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(CustomerDetailsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CustomerDetailsDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
+        var access = await resourceAccessService.CheckCustomerAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var customer = await customerQueries.GetByIdAsync(id, cancellationToken);
         if (customer is null) return NotFound(CreateNotFoundProblem(id));
         return Ok(customer);

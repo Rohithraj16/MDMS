@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using MDMS.API.Security;
 using MDMS.Application.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/auth")]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
@@ -47,7 +49,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         };
     }
 
-    [Authorize]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [HttpGet("me")]
     [ProducesResponseType(typeof(AuthUserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]

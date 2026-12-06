@@ -24,7 +24,9 @@ builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScoped<HttpCurrentUser>();
+builder.Services.AddScoped<ICurrentUser>(services => services.GetRequiredService<HttpCurrentUser>());
+builder.Services.AddScoped<ICurrentUserService>(services => services.GetRequiredService<HttpCurrentUser>());
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -44,8 +46,34 @@ builder.Services
             NameClaimType = "sub",
             RoleClaimType = "role"
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+                await JwtProblemDetailsWriter.WriteAsync(
+                    context.HttpContext,
+                    StatusCodes.Status401Unauthorized,
+                    "Unauthorized",
+                    "Authentication is required to access this resource.");
+            },
+            OnForbidden = context => JwtProblemDetailsWriter.WriteAsync(
+                context.HttpContext,
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                "You are not authorized to access this resource.")
+        };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AuthorizationPolicies.EnterpriseAdminOnly,
+        policy => policy.RequireRole("EnterpriseAdmin"));
+    options.AddPolicy(AuthorizationPolicies.ZoneAdminOrAbove,
+        policy => policy.RequireRole("ZoneAdmin", "EnterpriseAdmin"));
+    options.AddPolicy(AuthorizationPolicies.AnyAuthenticated,
+        policy => policy.RequireAuthenticatedUser());
+});
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
