@@ -377,6 +377,7 @@ export interface EnterpriseZoneItem {
 	status: ZoneStatusValue;
 	latitude: number | null;
 	longitude: number | null;
+	version: number;
 }
 
 export interface ZoneSummaryDto {
@@ -386,15 +387,37 @@ export interface ZoneSummaryDto {
 	totalMeters: number;
 }
 
-export interface SaveZonePayload {
+export interface ZoneAdminAssignmentPayload {
+	fullName: string;
+	email: string;
+	phoneNumber?: string | null;
+}
+
+export interface CreateZonePayload {
 	name: string;
 	location: string;
 	pincode: string;
+	latitude: number;
+	longitude: number;
 	description: string | null;
-	adminUserId: string;
-	status: ZoneStatusValue;
-	latitude?: number | null;
-	longitude?: number | null;
+	admin?: ZoneAdminAssignmentPayload | null;
+}
+
+export interface UpdateZonePayload {
+	name: string;
+	location: string;
+	pincode: string;
+	latitude: number;
+	longitude: number;
+	description: string | null;
+	version: number;
+}
+
+export interface ZoneStatusChangeDto {
+	zone: EnterpriseZoneItem | null;
+	activeMeterCount: number;
+	confirmationRequired: boolean;
+	statusChanged: boolean;
 }
 
 export interface EnterpriseMeterItem {
@@ -472,12 +495,13 @@ interface ZoneApiDto {
 	location: string;
 	pincode: string;
 	description: string | null;
-	adminName: string;
+	adminName: string | null;
 	adminUserId?: string | null;
 	totalMeters: number;
 	status: ApiEnum<ZoneStatusValue>;
 	latitude?: number | null;
 	longitude?: number | null;
+	version?: number;
 }
 
 function mapZoneApiDto(item: ZoneApiDto): EnterpriseZoneItem {
@@ -487,12 +511,13 @@ function mapZoneApiDto(item: ZoneApiDto): EnterpriseZoneItem {
 		location: item.location,
 		pincode: item.pincode,
 		description: item.description ?? null,
-		adminName: item.adminName,
+		adminName: item.adminName ?? "Unassigned",
 		adminUserId: item.adminUserId ?? null,
 		totalMeters: item.totalMeters,
 		status: mapZoneStatus(item.status),
 		latitude: item.latitude ?? null,
 		longitude: item.longitude ?? null,
+		version: item.version ?? 0,
 	};
 }
 
@@ -534,43 +559,58 @@ export async function getZoneById(zoneId: string, signal?: AbortSignal): Promise
 	return mapZoneApiDto(data);
 }
 
-export async function createZone(payload: SaveZonePayload): Promise<EnterpriseZoneItem> {
+export async function createZone(payload: CreateZonePayload): Promise<EnterpriseZoneItem> {
 	const { data } = await http.post<ZoneApiDto>("/api/zones", {
 		name: payload.name,
 		location: payload.location,
 		pincode: payload.pincode,
+		latitude: payload.latitude,
+		longitude: payload.longitude,
 		description: payload.description,
-		adminUserId: payload.adminUserId,
-		status: toZoneStatusApiValue(payload.status),
-		latitude: payload.latitude ?? null,
-		longitude: payload.longitude ?? null,
+		admin: payload.admin ?? null,
 	});
 	return mapZoneApiDto(data);
 }
 
-export async function updateZone(zoneId: string, payload: SaveZonePayload): Promise<EnterpriseZoneItem> {
+export async function updateZone(zoneId: string, payload: UpdateZonePayload): Promise<EnterpriseZoneItem> {
 	const { data } = await http.put<ZoneApiDto>(`/api/zones/${encodeURIComponent(zoneId)}`, {
 		name: payload.name,
 		location: payload.location,
 		pincode: payload.pincode,
+		latitude: payload.latitude,
+		longitude: payload.longitude,
 		description: payload.description,
-		adminUserId: payload.adminUserId,
-		status: toZoneStatusApiValue(payload.status),
-		latitude: payload.latitude ?? null,
-		longitude: payload.longitude ?? null,
+		version: payload.version,
 	});
 	return mapZoneApiDto(data);
 }
 
-export async function updateZoneStatus(
+export async function changeZoneStatus(
 	zoneId: string,
-	status: ZoneStatusValue,
-): Promise<EnterpriseZoneItem> {
-	const { data } = await http.patch<ZoneApiDto>(
-		`/api/zones/${encodeURIComponent(zoneId)}/status`,
-		{ status: toZoneStatusApiValue(status) },
-	);
-	return mapZoneApiDto(data);
+	payload: {
+		status: ZoneStatusValue;
+		version: number;
+		confirmDeactivation?: boolean;
+		expectedAffectedMeters?: number | null;
+	},
+): Promise<ZoneStatusChangeDto> {
+	const { data } = await http.patch<{
+		zone: ZoneApiDto | null;
+		activeMeterCount: number;
+		confirmationRequired: boolean;
+		statusChanged: boolean;
+	}>(`/api/zones/${encodeURIComponent(zoneId)}/status`, {
+		status: toZoneStatusApiValue(payload.status),
+		version: payload.version,
+		confirmDeactivation: payload.confirmDeactivation ?? false,
+		expectedAffectedMeters: payload.expectedAffectedMeters ?? null,
+	});
+	return {
+		zone: data.zone ? mapZoneApiDto(data.zone) : null,
+		activeMeterCount: data.activeMeterCount,
+		confirmationRequired: data.confirmationRequired,
+		statusChanged: data.statusChanged,
+	};
 }
 
 export async function getActiveZoneAdmins(signal?: AbortSignal): Promise<EnterpriseUserItem[]> {
@@ -742,20 +782,57 @@ export interface EnterpriseMeterReportDto {
 
 const COORDINATE_NUMBER_REGEX = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 
+export function hasValidZoneCoordinates(
+	latitude: number | null | undefined,
+	longitude: number | null | undefined,
+): boolean {
+	return (
+		typeof latitude === "number" &&
+		Number.isFinite(latitude) &&
+		latitude >= -90 &&
+		latitude <= 90 &&
+		typeof longitude === "number" &&
+		Number.isFinite(longitude) &&
+		longitude >= -180 &&
+		longitude <= 180
+	);
+}
+
+function formatCoordinateComponent(value: number): string {
+	const rounded = Number(value.toFixed(6));
+	const decimalPart = String(rounded).split(".")[1] ?? "";
+	return rounded.toFixed(Math.max(4, decimalPart.length));
+}
+
+export function formatZoneCoordinates(
+	latitude: number | null | undefined,
+	longitude: number | null | undefined,
+): string {
+	if (
+		typeof latitude !== "number" ||
+		typeof longitude !== "number" ||
+		!hasValidZoneCoordinates(latitude, longitude)
+	) {
+		return "Location not added";
+	}
+	return `${formatCoordinateComponent(latitude)}, ${formatCoordinateComponent(longitude)}`;
+}
+
 export function parseZoneCoordinates(
 	latitudeRaw: string,
 	longitudeRaw: string,
+	required = true,
 ): { latitude: number | null; longitude: number | null; fieldErrors: Record<string, string> } {
 	const latTrim = latitudeRaw.trim();
 	const lngTrim = longitudeRaw.trim();
 	const fieldErrors: Record<string, string> = {};
 
-	if (!latTrim && !lngTrim) {
+	if (!required && !latTrim && !lngTrim) {
 		return { latitude: null, longitude: null, fieldErrors };
 	}
 
 	if (!latTrim) {
-		fieldErrors.latitude = "Enter a latitude between -90 and 90, or leave both coordinates blank.";
+		fieldErrors.latitude = "Latitude is required (-90 to 90).";
 	} else if (!COORDINATE_NUMBER_REGEX.test(latTrim)) {
 		fieldErrors.latitude = "Latitude must be a valid decimal number.";
 	} else {
@@ -766,7 +843,7 @@ export function parseZoneCoordinates(
 	}
 
 	if (!lngTrim) {
-		fieldErrors.longitude = "Enter a longitude between -180 and 180, or leave both coordinates blank.";
+		fieldErrors.longitude = "Longitude is required (-180 to 180).";
 	} else if (!COORDINATE_NUMBER_REGEX.test(lngTrim)) {
 		fieldErrors.longitude = "Longitude must be a valid decimal number.";
 	} else {

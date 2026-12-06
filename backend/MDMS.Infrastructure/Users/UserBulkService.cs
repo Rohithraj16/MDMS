@@ -4,6 +4,7 @@ using MDMS.Application.Users;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Users;
@@ -42,7 +43,10 @@ public sealed class UserBulkService(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        var targets = await dbContext.Users
+        var targets = await dbContext.DomainUsers
+            .Where(user => distinctIds.Contains(user.Id))
+            .ToDictionaryAsync(user => user.Id, cancellationToken);
+        var identityTargets = await dbContext.Users
             .Where(user => distinctIds.Contains(user.Id))
             .ToDictionaryAsync(user => user.Id, cancellationToken);
 
@@ -121,6 +125,12 @@ public sealed class UserBulkService(
 
             target.IsActive = false;
             target.DeactivatedAt ??= now;
+            if (identityTargets.TryGetValue(target.Id, out var identityTarget))
+            {
+                identityTarget.IsActive = false;
+                identityTarget.DeactivatedAtUtc ??= now;
+                identityTarget.SecurityStamp = Guid.NewGuid().ToString("N");
+            }
             deactivatedCount++;
 
             dbContext.AuditLogs.Add(new AuditLog

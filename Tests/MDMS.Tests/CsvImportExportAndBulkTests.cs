@@ -25,7 +25,7 @@ public sealed class CsvImportExportAndBulkTests
 
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
-        dbContext.Users.AddRange(adminA, adminB);
+        dbContext.DomainUsers.AddRange(adminA, adminB);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Mangalore", adminA.Id);
@@ -36,7 +36,7 @@ public sealed class CsvImportExportAndBulkTests
         adminA.ZoneId = zoneA.Id;
         adminB.ZoneId = zoneB.Id;
         var existingCustomer = NewUser("Existing", Role.EndUser, zoneA.Id, "existing@test.local");
-        dbContext.Users.Add(existingCustomer);
+        dbContext.DomainUsers.Add(existingCustomer);
         await dbContext.SaveChangesAsync();
 
         var service = new CsvImportService(
@@ -59,14 +59,14 @@ public sealed class CsvImportExportAndBulkTests
         Assert.Equal(4, badPreview.TotalRows);
         Assert.Equal(3, badPreview.ErrorCount);
         // Preview must not persist anything
-        Assert.Equal(3, await dbContext.Users.CountAsync());
+        Assert.Equal(3, await dbContext.DomainUsers.CountAsync());
 
         // Confirm with errors must fail all-or-nothing
         var failedConfirm = await service.ConfirmCustomersAsync(new CustomerImportConfirmRequest(
             badPreview.Rows.Select(r => new CustomerImportRowInput(r.RowNumber, r.Name, r.Email, r.Phone, r.ResolvedZoneName)).ToList()));
         Assert.False(failedConfirm.Succeeded);
         Assert.Equal(0, failedConfirm.ImportedCount);
-        Assert.Equal(3, await dbContext.Users.CountAsync());
+        Assert.Equal(3, await dbContext.DomainUsers.CountAsync());
 
         // Valid CSV for ZoneAdmin (even without ZoneName column -> derived from ZoneAdmin's zone)
         const string goodCsv = """
@@ -83,7 +83,7 @@ public sealed class CsvImportExportAndBulkTests
             goodPreview.Rows.Select(r => new CustomerImportRowInput(r.RowNumber, r.Name, r.Email, r.Phone, r.ResolvedZoneName)).ToList()));
         Assert.True(commit.Succeeded);
         Assert.Equal(2, commit.ImportedCount);
-        Assert.Equal(5, await dbContext.Users.CountAsync());
+        Assert.Equal(5, await dbContext.DomainUsers.CountAsync());
         Assert.True(await dbContext.AuditLogs.AnyAsync(a => a.Action == "Imported"));
 
         var enterpriseService = new CsvImportService(
@@ -106,7 +106,7 @@ public sealed class CsvImportExportAndBulkTests
 
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
-        dbContext.Users.AddRange(adminA, adminB);
+        dbContext.DomainUsers.AddRange(adminA, adminB);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Mangalore", adminA.Id);
@@ -116,7 +116,7 @@ public sealed class CsvImportExportAndBulkTests
 
         var customerA = NewUser("Cust A", Role.EndUser, zoneA.Id, "custa@test.local");
         var customerB = NewUser("Cust B", Role.EndUser, zoneB.Id, "custb@test.local");
-        dbContext.Users.AddRange(customerA, customerB);
+        dbContext.DomainUsers.AddRange(customerA, customerB);
         await dbContext.SaveChangesAsync();
 
         var service = new CsvImportService(
@@ -167,7 +167,7 @@ public sealed class CsvImportExportAndBulkTests
 
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
-        dbContext.Users.AddRange(adminA, adminB);
+        dbContext.DomainUsers.AddRange(adminA, adminB);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Zone A", adminA.Id);
@@ -180,7 +180,7 @@ public sealed class CsvImportExportAndBulkTests
         alreadyInactive.IsActive = false;
         alreadyInactive.DeactivatedAt = DateTimeOffset.UtcNow.AddDays(-5);
         var crossZoneUser = NewUser("Cross Zone", Role.EndUser, zoneB.Id);
-        dbContext.Users.AddRange(targetInZone, alreadyInactive, crossZoneUser);
+        dbContext.DomainUsers.AddRange(targetInZone, alreadyInactive, crossZoneUser);
         await dbContext.SaveChangesAsync();
 
         var service = new UserBulkService(
@@ -197,11 +197,11 @@ public sealed class CsvImportExportAndBulkTests
         Assert.Equal(1, result.AlreadyDeactivatedCount);
         Assert.Equal(3, result.FailedCount);
 
-        var refreshedTarget = await dbContext.Users.SingleAsync(u => u.Id == targetInZone.Id);
+        var refreshedTarget = await dbContext.DomainUsers.SingleAsync(u => u.Id == targetInZone.Id);
         Assert.False(refreshedTarget.IsActive);
         Assert.NotNull(refreshedTarget.DeactivatedAt);
 
-        var refreshedCrossZone = await dbContext.Users.SingleAsync(u => u.Id == crossZoneUser.Id);
+        var refreshedCrossZone = await dbContext.DomainUsers.SingleAsync(u => u.Id == crossZoneUser.Id);
         Assert.True(refreshedCrossZone.IsActive);
 
         Assert.Equal(3, await dbContext.AuditLogs.CountAsync());

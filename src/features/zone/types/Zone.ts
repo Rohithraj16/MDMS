@@ -1,0 +1,79 @@
+import type { MeterListItemDto, TariffCategory } from "./Meter";
+
+export type DashboardPeriod = "weekly" | "monthly";
+export type UserStatus = 0 | 1;
+export type AlertSeverity = 0 | 1 | 2;
+export type AlertStatus = 0 | 1 | 2;
+export type AlertStatusFilter = "Open" | "Acknowledged" | "Resolved";
+
+export interface ZoneDashboardDto {
+	zoneId: string;
+	zoneName: string;
+	activeMeters: number;
+	averageDailyUsageKwh: number | null;
+	pendingAlerts: number;
+	period: DashboardPeriod;
+	dataThrough: string | null;
+	consumption: ZoneDashboardConsumptionPointDto[];
+}
+
+export interface ZoneDashboardConsumptionPointDto {
+	label: string;
+	usageKwh: number;
+}
+
+export interface CustomerListItemDto {
+	id: string;
+	name: string;
+	email: string;
+	phone: string;
+	zoneId: string | null;
+	zoneName: string | null;
+	meterCount: number;
+	status: UserStatus;
+}
+
+export interface CustomerDetailsDto extends CustomerListItemDto {
+	meters: MeterListItemDto[];
+}
+
+export interface DailyUsageDto {
+	date: string;
+	consumptionKwh: number;
+}
+
+export interface MeterUsageSummaryDto {
+	meterId: string;
+	meterNumber: string;
+	totalKwh: number;
+	averageDailyKwh: number;
+	peakDailyKwh: number;
+}
+
+export interface ZoneTrendDto {
+	dailyUsage: DailyUsageDto[];
+	meterSummaries: MeterUsageSummaryDto[];
+}
+
+export interface AlertDto {
+	id: string;
+	title: string;
+	severity: AlertSeverity;
+	status: AlertStatus;
+	createdAt: string;
+	meterNumber: string;
+	zoneId: string;
+	zoneName: string;
+}
+
+export interface ZoneSettingsDto {
+	highConsumption: number | null;
+	lowVoltageThresholdVolts?: number | null;
+	highVoltageThresholdVolts?: number | null;
+	emailNotificationsEnabled?: boolean | null;
+	smsNotificationsEnabled?: boolean | null;
+	inAppNotificationsEnabled?: boolean | null;
+	alertNotificationsEnabled: boolean | null;
+	defaultTariffCategory: TariffCategory | null;
+	unsupportedFields: string[];
+}

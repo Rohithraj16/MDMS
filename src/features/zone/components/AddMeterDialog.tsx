@@ -1,18 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { getErrorMessage } from "../../../services/http";
-import {
-	createMeter,
-	getCustomers,
-	type ZoneCustomer,
-} from "../services/zoneApi";
+import { useToast } from "../../../components/common/ToastContext";
+import http, { getErrorMessage } from "../../../services/http";
+import { getCustomers } from "../services/zoneApi";
+import type { CustomerListItemDto } from "../types/Zone";
 import "./AddMeterDialog.css";
 
 interface AddMeterDialogProps {
 	isOpen: boolean;
-	zoneId?: string;
+	zoneId: string;
 	zoneName?: string;
 	onClose: () => void;
-	onCreated: () => void;
+	onCreated?: () => void;
 }
 
 export default function AddMeterDialog({
@@ -22,15 +20,16 @@ export default function AddMeterDialog({
 	onClose,
 	onCreated,
 }: AddMeterDialogProps) {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const [customerResult, setCustomerResult] = useState<{
 		queryKey: string;
-		items?: ZoneCustomer[];
+		items?: CustomerListItemDto[];
 		error?: string;
 	} | null>(null);
 	const [selectedCustomerId, setSelectedCustomerId] = useState("");
 	const [meterNumber, setMeterNumber] = useState("");
-	const [isSaving, setIsSaving] = useState(false);
 	const [formError, setFormError] = useState<string | null>(null);
+	const [isSubmitting, setIsSubmitting] = useState(false);
 	const customerQueryKey = zoneId ?? "";
 	const customers =
 		customerResult?.queryKey === customerQueryKey
@@ -49,16 +48,16 @@ export default function AddMeterDialog({
 		}
 
 		const controller = new AbortController();
-		getCustomers(zoneId, controller.signal)
-			.then((items) => {
+		getCustomers(zoneId, 1, 100, controller.signal)
+			.then((result) => {
 				if (controller.signal.aborted) {
 					return;
 				}
-				setCustomerResult({ queryKey: customerQueryKey, items });
+				setCustomerResult({ queryKey: customerQueryKey, items: result.items });
 				setSelectedCustomerId((current) =>
-					items.some((customer) => String(customer.id) === current)
+					result.items.some((customer) => customer.id === current)
 						? current
-						: String(items[0]?.id ?? ""),
+						: result.items[0]?.id ?? "",
 				);
 			})
 			.catch((error: unknown) => {
@@ -75,23 +74,38 @@ export default function AddMeterDialog({
 
 	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!selectedCustomerId) {
+		const trimmedMeterNumber = meterNumber.trim();
+		if (trimmedMeterNumber.length < 4 || trimmedMeterNumber.length > 24) {
+			const message = "Meter number must be between 4 and 24 characters.";
+			setFormError(message);
+			toastError(message);
+			return;
+		}
+		const customer = customers.find((item) => item.id === selectedCustomerId);
+		if (!customer) {
+			const message = "Select a customer in your assigned zone.";
+			setFormError(message);
+			toastError(message);
 			return;
 		}
 
-		setIsSaving(true);
 		setFormError(null);
+		setIsSubmitting(true);
 		try {
-			await createMeter({
-				meterNumber: meterNumber.trim(),
-				customerId: selectedCustomerId,
+			await http.post("/api/meters", {
+				meterNumber: trimmedMeterNumber,
+				customerId: customer.id,
+				zoneId,
 			});
+			toastSuccess(`Meter ${trimmedMeterNumber} created for ${customer.name}.`);
+			onCreated?.();
 			onClose();
-			onCreated();
-		} catch (error: unknown) {
-			setFormError(getErrorMessage(error));
+		} catch (err: unknown) {
+			const message = getErrorMessage(err);
+			setFormError(message);
+			toastError(message);
 		} finally {
-			setIsSaving(false);
+			setIsSubmitting(false);
 		}
 	}
 
@@ -103,7 +117,7 @@ export default function AddMeterDialog({
 		<div
 			className="add-meter-dialog__backdrop"
 			onMouseDown={(event) => {
-				if (event.target === event.currentTarget && !isSaving) {
+				if (event.target === event.currentTarget) {
 					onClose();
 				}
 			}}
@@ -126,7 +140,10 @@ export default function AddMeterDialog({
 							minLength={4}
 							maxLength={24}
 							value={meterNumber}
-							onChange={(event) => setMeterNumber(event.target.value)}
+							onChange={(event) => {
+								setMeterNumber(event.target.value);
+								setFormError(null);
+							}}
 							placeholder="MTR-2001"
 						/>
 					</label>
@@ -135,13 +152,15 @@ export default function AddMeterDialog({
 						<select
 							required
 							value={selectedCustomerId}
-							onChange={(event) => setSelectedCustomerId(event.target.value)}
+							onChange={(event) => {
+								setSelectedCustomerId(event.target.value);
+								setFormError(null);
+							}}
 							disabled={isLoadingCustomers || customers.length === 0}
 						>
 							{customers.map((customer) => (
 								<option key={customer.id} value={customer.id}>
-									{customer.accountNumber} — {customer.fullName}
-									{zoneId === undefined ? ` (${customer.zone})` : ""}
+									{customer.name} — {customer.email}
 								</option>
 							))}
 						</select>
@@ -167,19 +186,17 @@ export default function AddMeterDialog({
 						<button
 							className="add-meter-dialog__button add-meter-dialog__button--secondary"
 							type="button"
+							disabled={isSubmitting}
 							onClick={onClose}
-							disabled={isSaving}
 						>
 							Cancel
 						</button>
 						<button
 							className="add-meter-dialog__button add-meter-dialog__button--primary"
 							type="submit"
-							disabled={
-								isSaving || isLoadingCustomers || customers.length === 0
-							}
+							disabled={isLoadingCustomers || customers.length === 0 || isSubmitting}
 						>
-							{isSaving ? "Saving…" : "Save Meter"}
+							{isSubmitting ? "Creating…" : "Create Meter"}
 						</button>
 					</div>
 				</form>

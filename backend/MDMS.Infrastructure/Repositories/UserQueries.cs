@@ -30,7 +30,7 @@ public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser cur
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<User> users = dbContext.Users.AsNoTracking()
+        IQueryable<User> users = dbContext.DomainUsers.AsNoTracking()
             .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id);
         if (roles is { Count: > 0 }) users = users.Where(user => roles.Contains(user.Role));
         if (zoneId.HasValue) users = users.Where(user => user.ZoneId == zoneId.Value);
@@ -67,7 +67,7 @@ public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser cur
     public async Task<UserStatusSummaryDto> GetStatusSummaryAsync(int year, CancellationToken cancellationToken = default)
     {
         if (year is < 1 or > 9999) throw new InvalidPagedQueryException("year", "year must be between 1 and 9999.");
-        var users = dbContext.Users.AsNoTracking()
+        var users = dbContext.DomainUsers.AsNoTracking()
             .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id);
 
         if (year < 9999)

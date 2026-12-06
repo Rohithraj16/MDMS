@@ -1,4 +1,5 @@
 using System.Globalization;
+using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Common;
 using MDMS.Application.Reports;
@@ -9,15 +10,77 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/reports")]
 public sealed class ReportsController(
     IReportQueries reportQueries,
-    ICurrentUser currentUser,
+    ICurrentUserService currentUser,
+    IResourceAccessService resourceAccessService,
     TimeProvider timeProvider) : ControllerBase
 {
+    [HttpGet("zone-comparison")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(IReadOnlyList<ZoneComparisonDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ZoneComparisonDto>>> GetZoneComparison(
+        [FromQuery] ZoneComparisonPeriod? period,
+        CancellationToken cancellationToken)
+    {
+        if (!period.HasValue || !Enum.IsDefined(period.Value))
+            return BadRequestProblem("period must be one of: Week, Month, Year.");
+
+        return Ok(await reportQueries.GetZoneComparisonAsync(period.Value, cancellationToken));
+    }
+
+    [HttpGet("zone-trend")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
+    [ProducesResponseType(typeof(ZoneTrendDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ZoneTrendDto>> GetZoneTrend(
+        [FromQuery] Guid? zoneId,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        [FromQuery] Guid? meterId,
+        CancellationToken cancellationToken)
+    {
+        if (!zoneId.HasValue)
+            return BadRequestProblem("zoneId is required.");
+        if (!from.HasValue)
+            return BadRequestProblem("from is required.");
+        if (!to.HasValue)
+            return BadRequestProblem("to is required.");
+        if (from.Value > to.Value)
+            return BadRequestProblem("from must be on or before to.");
+        var access = await resourceAccessService.CheckZoneAsync(zoneId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                "You can only view reports for your zone."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFound(CreateProblem(
+                StatusCodes.Status404NotFound,
+                "Zone not found",
+                $"No zone exists with id '{zoneId.Value}'."));
+
+        var trend = await reportQueries.GetZoneTrendAsync(
+            zoneId.Value,
+            from.Value,
+            to.Value,
+            meterId,
+            cancellationToken);
+        return trend is null
+            ? NotFound(CreateProblem(
+                StatusCodes.Status404NotFound,
+                "Report not found",
+                "The requested zone or meter does not exist."))
+            : Ok(trend);
+    }
+
     [HttpGet("zone-consumption")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(ZoneConsumptionReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -41,7 +104,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("zone-consumption/export")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportZoneConsumptionCsv(
         [FromQuery] Guid? zoneId,
@@ -87,7 +150,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("zone-consumption/export-pdf")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportZoneConsumptionPdf(
         [FromQuery] Guid? zoneId,
@@ -140,7 +203,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("meter")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(MeterReportDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<MeterReportDto>> GetMeterReport(
         [FromQuery] Guid? meterId,
@@ -158,7 +221,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("meter/export")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportMeterReportCsv(
         [FromQuery] Guid? meterId,
@@ -187,7 +250,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("meter/export-pdf")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportMeterReportPdf(
         [FromQuery] Guid? meterId,
@@ -228,7 +291,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("enterprise-comparison")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseComparisonReportDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<EnterpriseComparisonReportDto>> GetEnterpriseComparison(
         [FromQuery] string? period,
@@ -241,7 +304,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("enterprise-comparison/export")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportEnterpriseComparisonCsv(
         [FromQuery] string? period,
@@ -264,7 +327,7 @@ public sealed class ReportsController(
     }
 
     [HttpGet("enterprise-comparison/export-pdf")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportEnterpriseComparisonPdf(
         [FromQuery] string? period,
@@ -350,6 +413,12 @@ public sealed class ReportsController(
                 return false;
         }
     }
+
+    private BadRequestObjectResult BadRequestProblem(string detail) =>
+        BadRequest(CreateProblem(
+            StatusCodes.Status400BadRequest,
+            "Invalid query parameter",
+            detail));
 
     private ProblemDetails CreateProblem(int status, string title, string detail)
     {

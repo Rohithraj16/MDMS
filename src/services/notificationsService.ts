@@ -1,5 +1,10 @@
 import http from "./http";
 import { toNotificationTypeApiValue } from "./enumMappers";
+import type {
+	NotificationDto,
+	NotificationPageDto,
+	NotificationPreferencesDto as SharedNotificationPreferencesDto,
+} from "../types/notifications";
 
 export const NOTIFICATIONS_CHANGED_EVENT = "mdms:notifications-changed";
 
@@ -17,14 +22,6 @@ export interface NotificationItemDto {
 	message: string;
 	isRead: boolean;
 	createdAt: string;
-}
-
-export interface PagedResultDto<T> {
-	items: T[];
-	totalCount: number;
-	page: number;
-	pageSize: number;
-	totalPages: number;
 }
 
 export interface NotificationTypePreferenceDto {
@@ -45,30 +42,44 @@ export interface UpdateNotificationPreferencesPayload {
 	preferences?: NotificationTypePreferenceDto[];
 }
 
-export async function getNotificationsPage(
-	params: { isRead?: boolean; page?: number; pageSize?: number },
+export interface NotificationListQuery {
+	page?: number;
+	pageSize?: number;
+	isRead?: boolean;
+}
+
+export async function getNotifications(
+	userId: string,
+	query: NotificationListQuery = {},
 	signal?: AbortSignal,
-): Promise<PagedResultDto<NotificationItemDto>> {
-	const { data } = await http.get<PagedResultDto<NotificationItemDto>>("/api/notifications", {
-		params,
+): Promise<NotificationPageDto> {
+	const { data } = await http.get<NotificationPageDto>("/api/notifications", {
+		params: { userId, page: 1, pageSize: 100, ...query },
 		signal,
 	});
 	return data;
 }
 
 export async function getLatestNotifications(
+	userId?: string,
 	count = 5,
 	signal?: AbortSignal,
 ): Promise<NotificationItemDto[]> {
 	const { data } = await http.get<NotificationItemDto[]>("/api/notifications/latest", {
-		params: { count },
+		params: userId ? { userId, count } : { count },
 		signal,
 	});
 	return data;
 }
 
-export async function getUnreadNotificationCount(signal?: AbortSignal): Promise<number> {
-	const { data } = await http.get<number>("/api/notifications/unread-count", { signal });
+export async function getUnreadNotificationCount(
+	userId: string,
+	signal?: AbortSignal,
+): Promise<number> {
+	const { data } = await http.get<number>("/api/notifications/unread-count", {
+		params: { userId },
+		signal,
+	});
 	return data;
 }
 
@@ -85,11 +96,12 @@ export async function markAllNotificationsRead(): Promise<number> {
 }
 
 export async function getNotificationPreferences(
+	userId: string,
 	signal?: AbortSignal,
-): Promise<NotificationPreferencesDto> {
-	const { data } = await http.get<NotificationPreferencesDto>(
+): Promise<SharedNotificationPreferencesDto> {
+	const { data } = await http.get<SharedNotificationPreferencesDto>(
 		"/api/settings/notification-preferences",
-		{ signal },
+		{ params: { userId }, signal },
 	);
 	return data;
 }
@@ -110,3 +122,5 @@ export async function updateNotificationPreferences(
 	);
 	return data;
 }
+
+export type { NotificationDto };

@@ -22,7 +22,7 @@ public sealed class BillQueriesTests
 
         var customer = NewCustomer();
         var otherCustomer = NewCustomer();
-        dbContext.Users.AddRange(customer, otherCustomer);
+        dbContext.DomainUsers.AddRange(customer, otherCustomer);
         await dbContext.SaveChangesAsync();
 
         var pendingBill = NewBill(customer.Id, BillStatus.Pending, new DateOnly(2026, 12, 1));

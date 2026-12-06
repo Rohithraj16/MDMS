@@ -10,11 +10,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/bills")]
 public sealed class BillsController(
     IBillQueries billQueries,
-    ICurrentUser currentUser,
+    ICurrentUserService currentUser,
     TimeProvider timeProvider) : ControllerBase
 {
     [HttpGet]
@@ -27,6 +27,7 @@ public sealed class BillsController(
         [FromQuery] BillStatus? status,
         CancellationToken cancellationToken)
     {
+        if (currentUser.Role != Role.EndUser) return Forbid();
         if (!customerId.HasValue)
             return BadRequestProblem("customerId is required.");
         if (currentUser.UserId != customerId.Value)
@@ -44,6 +45,7 @@ public sealed class BillsController(
         [FromQuery] Guid? customerId,
         CancellationToken cancellationToken)
     {
+        if (currentUser.Role != Role.EndUser) return Forbid();
         if (!customerId.HasValue)
             return BadRequestProblem("customerId is required.");
         if (currentUser.UserId != customerId.Value)
@@ -58,6 +60,7 @@ public sealed class BillsController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BillDetailsDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
+        if (currentUser.Role != Role.EndUser) return Forbid();
         if (!currentUser.UserId.HasValue)
             return NotFoundProblem(id);
 

@@ -1,3 +1,4 @@
+using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
 using MDMS.Domain.Enums;
@@ -7,11 +8,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/dashboard")]
 public sealed class DashboardController(
     IDashboardQueries dashboardQueries,
-    ICurrentUser currentUser) : ControllerBase
+    ICurrentUserService currentUser,
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet("end-user")]
     [ProducesResponseType(typeof(EndUserDashboardDto), StatusCodes.Status200OK)]
@@ -26,10 +28,15 @@ public sealed class DashboardController(
             return BadRequestProblem("userId is required.");
         if (currentUser.Role is not (Role.EndUser or Role.Enterprise))
             return ForbiddenProblem("You are not allowed to view end-user dashboards.");
-        if (currentUser.Role == Role.EndUser && currentUser.UserId != userId.Value)
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "Forbidden", "You can only view your own dashboard."));
+
+        var access = await resourceAccessService.CheckCustomerAsync(userId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
+            return ForbiddenProblem("You are not allowed to view this end-user dashboard.");
+        if (access == ResourceAccessResult.NotFound)
+            return NotFound(CreateProblem(
+                StatusCodes.Status404NotFound,
+                "Customer not found",
+                $"No end user exists with id '{userId.Value}'."));
 
         var dashboard = await dashboardQueries.GetEndUserAsync(userId.Value, cancellationToken);
         return dashboard is null
@@ -41,7 +48,7 @@ public sealed class DashboardController(
     }
 
     [HttpGet("enterprise")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseDashboardDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EnterpriseDashboardDto>> GetEnterprise(
@@ -65,7 +72,7 @@ public sealed class DashboardController(
     }
 
     [HttpGet("enterprise-map")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(IReadOnlyList<EnterpriseMapZoneDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<EnterpriseMapZoneDto>>> GetEnterpriseMap(
         CancellationToken cancellationToken)
@@ -110,17 +117,31 @@ public sealed class DashboardController(
 
         if (parsedScope == ConsumptionScope.User)
         {
-            if (currentUser.Role == Role.EndUser && currentUser.UserId != id)
-                return ForbiddenProblem("You can only view your own consumption.");
             if (currentUser.Role is not (Role.EndUser or Role.Enterprise))
                 return ForbiddenProblem("You are not allowed to view user consumption.");
+
+            var access = await resourceAccessService.CheckCustomerAsync(id!.Value, cancellationToken);
+            if (access == ResourceAccessResult.Forbidden)
+                return ForbiddenProblem("You are not allowed to view this user's consumption.");
+            if (access == ResourceAccessResult.NotFound)
+                return NotFound(CreateProblem(
+                    StatusCodes.Status404NotFound,
+                    "Customer not found",
+                    $"No end user exists with id '{id.Value}'."));
         }
         else if (parsedScope == ConsumptionScope.Zone)
         {
-            if (currentUser.Role == Role.ZoneAdmin && currentUser.ZoneId != id)
-                return ForbiddenProblem("You can only view consumption for your own zone.");
             if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise))
                 return ForbiddenProblem("You are not allowed to view zone consumption.");
+
+            var access = await resourceAccessService.CheckZoneAsync(id!.Value, cancellationToken);
+            if (access == ResourceAccessResult.Forbidden)
+                return ForbiddenProblem("You are not allowed to view this zone's consumption.");
+            if (access == ResourceAccessResult.NotFound)
+                return NotFound(CreateProblem(
+                    StatusCodes.Status404NotFound,
+                    "Zone not found",
+                    $"No zone exists with id '{id.Value}'."));
         }
         else if (currentUser.Role != Role.Enterprise)
         {

@@ -1,4 +1,5 @@
 using MDMS.API.Controllers;
+using MDMS.API.Security;
 using MDMS.Application.Meters;
 using MDMS.Application.Zones;
 using MDMS.Domain.Entities;
@@ -17,72 +18,6 @@ namespace MDMS.Tests;
 public sealed class ZoneAndMeterCrudTests
 {
     [Fact]
-    public async Task ZoneService_CreateUpdateStatus_EnforcesEnterpriseValidationUniquenessAndAuditLogs()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
-        await using var dbContext = new ApplicationDbContext(options);
-        await dbContext.Database.EnsureCreatedAsync();
-
-        var enterpriseUser = NewUser("Enterprise", Role.Enterprise);
-        var zoneAdmin = NewUser("Zone Admin", Role.ZoneAdmin);
-        var inactiveAdmin = NewUser("Inactive Admin", Role.ZoneAdmin, isActive: false);
-        var endUser = NewUser("End User", Role.EndUser);
-        dbContext.Users.AddRange(enterpriseUser, zoneAdmin, inactiveAdmin, endUser);
-        await dbContext.SaveChangesAsync();
-
-        // Non-enterprise role blocked
-        var forbiddenService = new ZoneService(dbContext, new TestCurrentUser(Role.ZoneAdmin, zoneAdmin.Id), TimeProvider.System);
-        var forbiddenResult = await forbiddenService.CreateAsync(
-            new CreateZoneRequest("Coastal", "Mangalore", "575001", "Desc", zoneAdmin.Id));
-        Assert.Equal(ZoneMutationOutcome.Forbidden, forbiddenResult.Outcome);
-
-        var service = new ZoneService(dbContext, new TestCurrentUser(Role.Enterprise, enterpriseUser.Id), TimeProvider.System);
-
-        // Inactive admin rejected
-        var inactiveResult = await service.CreateAsync(
-            new CreateZoneRequest("Coastal", "Mangalore", "575001", "Desc", inactiveAdmin.Id));
-        Assert.Equal(ZoneMutationOutcome.ValidationError, inactiveResult.Outcome);
-        Assert.True(inactiveResult.FieldErrors?.ContainsKey("adminUserId"));
-
-        // Invalid pincode rejected
-        var badPinResult = await service.CreateAsync(
-            new CreateZoneRequest("Coastal", "Mangalore", "575", "Desc", zoneAdmin.Id));
-        Assert.Equal(ZoneMutationOutcome.ValidationError, badPinResult.Outcome);
-        Assert.True(badPinResult.FieldErrors?.ContainsKey("pincode"));
-
-        // Valid create persists and logs audit entry
-        var created = await service.CreateAsync(
-            new CreateZoneRequest("Coastal", "Mangalore", "575001", "Main coastal zone", zoneAdmin.Id));
-        Assert.Equal(ZoneMutationOutcome.Success, created.Outcome);
-        Assert.NotNull(created.Zone);
-        Assert.Equal("Coastal", created.Zone.Name);
-        Assert.Equal(ZoneStatus.Active, created.Zone.Status);
-
-        // Duplicate name (case-insensitive) returns Conflict
-        var duplicate = await service.CreateAsync(
-            new CreateZoneRequest("coastal", "Other Location", "575002", null, zoneAdmin.Id));
-        Assert.Equal(ZoneMutationOutcome.Conflict, duplicate.Outcome);
-
-        // Update edits fields and status
-        var updated = await service.UpdateAsync(
-            created.Zone.Id,
-            new UpdateZoneRequest("Coastal North", "Surathkal", "575014", "Updated desc", zoneAdmin.Id, ZoneStatus.Inactive));
-        Assert.Equal(ZoneMutationOutcome.Success, updated.Outcome);
-        Assert.Equal("Coastal North", updated.Zone!.Name);
-        Assert.Equal(ZoneStatus.Inactive, updated.Zone.Status);
-
-        // PATCH status reactivates
-        var reactivated = await service.UpdateStatusAsync(created.Zone.Id, ZoneStatus.Active);
-        Assert.Equal(ZoneMutationOutcome.Success, reactivated.Outcome);
-        Assert.Equal(ZoneStatus.Active, reactivated.Zone!.Status);
-
-        var auditCount = await dbContext.AuditLogs.CountAsync(a => a.UserId == enterpriseUser.Id);
-        Assert.Equal(3, auditCount);
-    }
-
-    [Fact]
     public async Task MeterService_CreateUpdateStatus_EnforcesZoneScopeUniquenessAndCustomerZoneMatch()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -94,7 +29,7 @@ public sealed class ZoneAndMeterCrudTests
         var entUser = NewUser("Enterprise", Role.Enterprise);
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
-        dbContext.Users.AddRange(entUser, adminA, adminB);
+        dbContext.DomainUsers.AddRange(entUser, adminA, adminB);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Zone A", adminA.Id);
@@ -108,7 +43,7 @@ public sealed class ZoneAndMeterCrudTests
         var custA = NewUser("Customer A", Role.EndUser, zoneA.Id);
         var custB = NewUser("Customer B", Role.EndUser, zoneB.Id);
         var custInactiveZone = NewUser("Customer Inactive", Role.EndUser, inactiveZone.Id);
-        dbContext.Users.AddRange(custA, custB, custInactiveZone);
+        dbContext.DomainUsers.AddRange(custA, custB, custInactiveZone);
         await dbContext.SaveChangesAsync();
 
         var zaService = new MeterService(dbContext, new TestCurrentUser(Role.ZoneAdmin, adminA.Id, zoneA.Id), TimeProvider.System);
@@ -161,11 +96,11 @@ public sealed class ZoneAndMeterCrudTests
         Assert.Equal(MeterMutationOutcome.Success, deactivatedA.Outcome);
         Assert.Equal(MeterStatus.Inactive, deactivatedA.Meter!.Status);
 
-        // Verify Authorize attributes on write endpoints
-        Assert.Equal("Enterprise", typeof(ZonesController).GetMethod(nameof(ZonesController.Create))!
-            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>().Single().Roles);
-        Assert.Equal("ZoneAdmin,Enterprise", typeof(MetersController).GetMethod(nameof(MetersController.Create))!
-            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>().Single().Roles);
+        // Verify Authorize policies on write endpoints
+        Assert.Equal(AuthorizationPolicies.EnterpriseAdminOnly, typeof(ZonesController).GetMethod(nameof(ZonesController.Create))!
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>().Single().Policy);
+        Assert.Equal(AuthorizationPolicies.ZoneAdminOrAbove, typeof(MetersController).GetMethod(nameof(MetersController.Create))!
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>().Single().Policy);
 
         // Audit logs persisted
         var zaAudits = await dbContext.AuditLogs.CountAsync(a => a.UserId == adminA.Id);

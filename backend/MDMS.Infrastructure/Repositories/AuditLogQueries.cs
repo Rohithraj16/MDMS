@@ -8,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class AuditLogQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IAuditLogQueries
+public sealed class AuditLogQueries(
+    ApplicationDbContext dbContext,
+    ICurrentUser currentUser) : IAuditLogQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "timestamp", "userName", "action", "status" };
@@ -106,7 +108,7 @@ public sealed class AuditLogQueries(ApplicationDbContext dbContext, ICurrentUser
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
         IQueryable<AuditLog> auditLogs = dbContext.AuditLogs.AsNoTracking()
-            .ApplyAccessScope(currentUser, log => log.User!.ZoneId, log => (Guid?)log.UserId);
+            .ApplyAccessScope(currentUser, log => (Guid?)log.User!.ZoneId, log => (Guid?)null);
         if (userId.HasValue)
             auditLogs = auditLogs.Where(log => log.UserId == userId.Value);
         if (status.HasValue)

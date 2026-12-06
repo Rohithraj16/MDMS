@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- This module intentionally exports the session provider and related APIs. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -5,8 +6,8 @@ export type DevRole = "end-user" | "zone" | "enterprise";
 
 export type DevSession =
 	| { role: "end-user"; userId: string; token: string; expiresAt: string }
-	| { role: "zone"; zoneId: string; token: string; expiresAt: string }
-	| { role: "enterprise"; token: string; expiresAt: string };
+	| { role: "zone"; zoneId: string; userId?: string; token: string; expiresAt: string }
+	| { role: "enterprise"; userId?: string; token: string; expiresAt: string };
 
 interface DevSessionContextValue {
 	session: DevSession | null;
@@ -20,8 +21,24 @@ interface DevSessionProviderProps {
 
 export const DEV_SESSION_KEY = "mdms_dev_session";
 const DEV_SESSION_CHANGED_EVENT = "mdms:dev-session-changed";
+let legacyDevStorageState: "pending" | "cleared" | "failed" = "pending";
 
 const DevSessionContext = createContext<DevSessionContextValue | null>(null);
+
+function clearLegacyDevSession(): boolean {
+	if (legacyDevStorageState === "cleared") return true;
+	if (legacyDevStorageState === "failed") return false;
+
+	try {
+		window.localStorage.removeItem(DEV_SESSION_KEY);
+		legacyDevStorageState = "cleared";
+		return true;
+	} catch {
+		legacyDevStorageState = "failed";
+		console.error("Could not remove the legacy development session.");
+		return false;
+	}
+}
 
 function isDevSession(value: unknown): value is DevSession {
 	if (typeof value !== "object" || value === null) return false;
@@ -39,9 +56,17 @@ function isDevSession(value: unknown): value is DevSession {
 		case "end-user":
 			return typeof session.userId === "string" && session.userId.length > 0;
 		case "zone":
-			return typeof session.zoneId === "string" && session.zoneId.length > 0;
+			return (
+				typeof session.zoneId === "string" &&
+				session.zoneId.length > 0 &&
+				(session.userId === undefined ||
+					(typeof session.userId === "string" && session.userId.length > 0))
+			);
 		case "enterprise":
-			return true;
+			return (
+				session.userId === undefined ||
+				(typeof session.userId === "string" && session.userId.length > 0)
+			);
 		default:
 			return false;
 	}
@@ -53,9 +78,10 @@ function notifySessionChanged(): void {
 
 export function getStoredDevSession(): DevSession | null {
 	if (typeof window === "undefined") return null;
+	if (!clearLegacyDevSession()) return null;
 
 	try {
-		const storedSession = window.localStorage.getItem(DEV_SESSION_KEY);
+		const storedSession = window.sessionStorage.getItem(DEV_SESSION_KEY);
 		if (!storedSession) return null;
 
 		const parsed: unknown = JSON.parse(storedSession);
@@ -72,17 +98,27 @@ export function getStoredDevSession(): DevSession | null {
 }
 
 export function storeDevSession(session: DevSession): void {
-	window.localStorage.setItem(DEV_SESSION_KEY, JSON.stringify(session));
+	if (!clearLegacyDevSession()) {
+		throw new Error("Could not safely store the development session.");
+	}
+	window.sessionStorage.setItem(DEV_SESSION_KEY, JSON.stringify(session));
 	notifySessionChanged();
 }
 
 export function clearStoredDevSession(): void {
 	if (typeof window === "undefined") return;
 	try {
-		window.localStorage.removeItem(DEV_SESSION_KEY);
-	} finally {
-		notifySessionChanged();
+		window.sessionStorage.removeItem(DEV_SESSION_KEY);
+	} catch {
+		console.error("Could not clear the development session.");
 	}
+	try {
+		window.localStorage.removeItem(DEV_SESSION_KEY);
+		legacyDevStorageState = "cleared";
+	} catch {
+		console.error("Could not clear the legacy development session.");
+	}
+	notifySessionChanged();
 }
 
 export function DevSessionProvider({ children }: DevSessionProviderProps) {

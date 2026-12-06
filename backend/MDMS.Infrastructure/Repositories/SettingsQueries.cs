@@ -301,7 +301,7 @@ public sealed class SettingsQueries(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users.AsNoTracking()
+        var user = await dbContext.DomainUsers.AsNoTracking()
             .Where(u => u.Id == userId)
             .Select(u => new { u.Id, u.EmailNotificationsEnabled, u.SmsNotificationsEnabled })
             .SingleOrDefaultAsync(cancellationToken);
@@ -332,7 +332,7 @@ public sealed class SettingsQueries(
             throw new InvalidPagedQueryException("preferences", "preferences contains an unsupported notification type.");
         }
 
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null)
             return null;

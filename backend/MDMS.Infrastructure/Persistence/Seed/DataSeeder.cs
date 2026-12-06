@@ -24,27 +24,36 @@ public static class DataSeeder
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var random = new Random(RandomSeed);
         var allUsers = new List<User>();
-        var enterpriseAdmin = CreateUser(random, Role.Enterprise, null, "Enterprise Admin", "enterprise.admin@mdms.example.test");
+        var enterpriseAdmin = CreateUser(
+            random,
+            Role.Enterprise,
+            null,
+            "Enterprise Demo Admin",
+            "enterprise.demo@mdms.example.test");
         allUsers.Add(enterpriseAdmin);
 
-        var zoneDefinitions = new (string Name, string Location, string Pincode, string Slug, double Latitude, double Longitude)[]
+        var zoneDefinitions = new (
+            string Name,
+            string Location,
+            string Pincode,
+            decimal Latitude,
+            decimal Longitude,
+            string AdminEmail)[]
         {
-            ("Mangalore", "Mangalore, Karnataka", "575001", "mangalore", 12.9141, 74.8560),
-            ("Udupi", "Udupi, Karnataka", "576101", "udupi", 13.3409, 74.7421),
-            ("Surathkal", "Surathkal, Karnataka", "575014", "surathkal", 13.0108, 74.7943),
-            ("Mulki", "Mulki, Karnataka", "574154", "mulki", 13.0914, 74.7946)
+            ("Mangalore", "Mangalore, Karnataka", "575001", 12.9141m, 74.8560m, "zone.admin.one@mdms.example.test"),
+            ("Udupi", "Udupi, Karnataka", "576101", 13.3409m, 74.7421m, "zone.admin.two@mdms.example.test")
         };
 
         var zoneAdmins = zoneDefinitions
-            .Select(definition => CreateUser(
+            .Select((definition, index) => CreateUser(
                 random,
                 Role.ZoneAdmin,
                 null,
-                $"{definition.Name} Zone Admin",
-                $"admin.{definition.Slug}@mdms.example.test"))
+                $"Zone Demo Admin {index + 1}",
+                definition.AdminEmail))
             .ToList();
         allUsers.AddRange(zoneAdmins);
-        dbContext.Users.AddRange(allUsers);
+        dbContext.DomainUsers.AddRange(allUsers);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var zones = zoneDefinitions.Select((definition, index) => new Zone
@@ -53,9 +62,9 @@ public static class DataSeeder
             Name = definition.Name,
             Location = definition.Location,
             Pincode = definition.Pincode,
-            Description = $"MDMS demo service zone for {definition.Name}.",
             Latitude = definition.Latitude,
             Longitude = definition.Longitude,
+            Description = $"MDMS demo service zone for {definition.Name}.",
             AdminUserId = zoneAdmins[index].Id,
             Status = ZoneStatus.Active
         }).ToList();
@@ -68,14 +77,22 @@ public static class DataSeeder
             var zone = zones[zoneIndex];
             zoneAdmins[zoneIndex].ZoneId = zone.Id;
             var customersForZone = new List<User>();
-            for (var customerIndex = 1; customerIndex <= 12; customerIndex++)
+            for (var customerIndex = 1; customerIndex <= 2; customerIndex++)
             {
+                var (email, name, isActive) = (zoneIndex, customerIndex) switch
+                {
+                    (0, 1) => ("end.user.one@mdms.example.test", "End User One", true),
+                    (0, 2) => ("end.user.three@mdms.example.test", "End User Three", true),
+                    (1, 1) => ("end.user.two@mdms.example.test", "End User Two", true),
+                    _ => ("deactivated.user@mdms.example.test", "Deactivated Demo User", false)
+                };
                 var customer = CreateUser(
                     random,
                     Role.EndUser,
                     zone.Id,
-                    $"{zone.Name} Customer {customerIndex:00}",
-                    $"customer.{zone.Name.ToLowerInvariant()}.{customerIndex:00}@mdms.example.test");
+                    name,
+                    email,
+                    isActive);
                 customersForZone.Add(customer);
                 allUsers.Add(customer);
             }
@@ -83,7 +100,7 @@ public static class DataSeeder
             customersByZone.Add(customersForZone);
         }
 
-        dbContext.Users.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
+        dbContext.DomainUsers.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var customers = customersByZone.SelectMany(zoneCustomers => zoneCustomers).ToList();
@@ -213,7 +230,13 @@ public static class DataSeeder
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private static User CreateUser(Random random, Role role, Guid? zoneId, string name, string email) => new()
+    private static User CreateUser(
+        Random random,
+        Role role,
+        Guid? zoneId,
+        string name,
+        string email,
+        bool isActive = true) => new()
     {
         Id = NextGuid(random),
         Role = role,
@@ -222,8 +245,9 @@ public static class DataSeeder
         Email = email,
         PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString()),
         Phone = $"+91{random.Next(600000000, 999999999)}",
-        IsActive = true,
-        CreatedAt = DateTimeOffset.UtcNow
+        IsActive = isActive,
+        CreatedAt = DateTimeOffset.UtcNow,
+        DeactivatedAt = isActive ? null : DateTimeOffset.UtcNow
     };
 
     private static BillStatus GetBillStatus(Random random, int monthIndex)

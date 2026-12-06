@@ -1,6 +1,8 @@
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,21 +17,11 @@ public static class AuthenticationSeeder
         var serviceProvider = scope.ServiceProvider;
         var dbContext = serviceProvider.GetRequiredService<ApplicationDbContext>();
         var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-        var demoPassword = configuration["Authentication:DemoSeedPassword"];
+        var demoPassword = configuration["Seed:DefaultPassword"];
         if (string.IsNullOrWhiteSpace(demoPassword))
         {
             throw new InvalidOperationException(
-                "Authentication:DemoSeedPassword must be configured in Development user-secrets or environment variables.");
-        }
-
-        var zones = await dbContext.Zones
-            .OrderBy(zone => zone.Name)
-            .Take(2)
-            .ToListAsync(cancellationToken);
-        if (zones.Count < 2)
-        {
-            throw new InvalidOperationException(
-                "At least two zones must exist before authentication demo accounts can be seeded.");
+                "Seed:DefaultPassword must be configured in Development user-secrets or environment variables.");
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -37,29 +29,34 @@ public static class AuthenticationSeeder
 
         var enterpriseAdmin = await EnsureUserAsync(
             dbContext, "enterprise.demo@mdms.example.test", "Enterprise Demo Admin",
-            "+910000000001", Role.Enterprise, null, demoPassword, true, now, cancellationToken);
+            "+910000000001", Role.Enterprise, null, true, now, cancellationToken);
         var firstZoneAdmin = await EnsureUserAsync(
             dbContext, "zone.admin.one@mdms.example.test", "Zone Demo Admin One",
-            "+910000000002", Role.ZoneAdmin, zones[0].Id, demoPassword, true, now, cancellationToken);
+            "+910000000002", Role.ZoneAdmin, null, true, now, cancellationToken);
         var secondZoneAdmin = await EnsureUserAsync(
             dbContext, "zone.admin.two@mdms.example.test", "Zone Demo Admin Two",
-            "+910000000003", Role.ZoneAdmin, zones[1].Id, demoPassword, true, now, cancellationToken);
-
-        zones[0].AdminUserId = firstZoneAdmin.Id;
-        zones[1].AdminUserId = secondZoneAdmin.Id;
+            "+910000000003", Role.ZoneAdmin, null, true, now, cancellationToken);
+        var firstZone = await EnsureZoneAsync(
+            dbContext, "Mangalore", "Mangalore, Karnataka", "575001",
+            12.9141m, 74.8560m, firstZoneAdmin.Id, cancellationToken);
+        var secondZone = await EnsureZoneAsync(
+            dbContext, "Udupi", "Udupi, Karnataka", "576101",
+            13.3409m, 74.7421m, secondZoneAdmin.Id, cancellationToken);
+        firstZoneAdmin.ZoneId = firstZone.Id;
+        secondZoneAdmin.ZoneId = secondZone.Id;
 
         var firstEndUser = await EnsureUserAsync(
             dbContext, "end.user.one@mdms.example.test", "End User One",
-            "+910000000004", Role.EndUser, zones[0].Id, demoPassword, true, now, cancellationToken);
+            "+910000000004", Role.EndUser, firstZone.Id, true, now, cancellationToken);
         var secondEndUser = await EnsureUserAsync(
             dbContext, "end.user.two@mdms.example.test", "End User Two",
-            "+910000000005", Role.EndUser, zones[1].Id, demoPassword, true, now, cancellationToken);
+            "+910000000005", Role.EndUser, secondZone.Id, true, now, cancellationToken);
         var thirdEndUser = await EnsureUserAsync(
             dbContext, "end.user.three@mdms.example.test", "End User Three",
-            "+910000000006", Role.EndUser, zones[0].Id, demoPassword, true, now, cancellationToken);
+            "+910000000006", Role.EndUser, firstZone.Id, true, now, cancellationToken);
         var deactivatedEndUser = await EnsureUserAsync(
             dbContext, "deactivated.user@mdms.example.test", "Deactivated Demo User",
-            "+910000000007", Role.EndUser, zones[1].Id, demoPassword, false, now, cancellationToken);
+            "+910000000007", Role.EndUser, secondZone.Id, false, now, cancellationToken);
 
         var demoUsers = new[]
         {
@@ -72,11 +69,146 @@ public static class AuthenticationSeeder
             await EnsureNotificationsAsync(dbContext, demoUser.Id, now, cancellationToken);
         }
 
-        foreach (var endUser in new[] { firstEndUser, secondEndUser, thirdEndUser })
+        foreach (var endUser in new[] { firstEndUser, secondEndUser, thirdEndUser, deactivatedEndUser })
+        {
             await EnsureBillsAsync(dbContext, endUser.Id, now, cancellationToken);
+            await EnsureMeterDataAsync(dbContext, endUser, now, cancellationToken);
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        var userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+        foreach (var demoUser in demoUsers)
+        {
+            await EnsureIdentityUserAsync(
+                userManager,
+                roleManager,
+                demoUser,
+                demoPassword,
+                cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
+        Console.WriteLine("Development seed accounts:");
+        foreach (var demoUser in demoUsers)
+        {
+            Console.WriteLine(demoUser.Email);
+        }
+    }
+
+    private static async Task<Zone> EnsureZoneAsync(
+        ApplicationDbContext dbContext,
+        string name,
+        string location,
+        string pincode,
+        decimal latitude,
+        decimal longitude,
+        Guid adminUserId,
+        CancellationToken cancellationToken)
+    {
+        var zone = await dbContext.Zones
+            .OrderBy(item => item.Id)
+            .FirstOrDefaultAsync(item => item.Name == name, cancellationToken);
+        if (zone is null)
+        {
+            zone = new Zone
+            {
+                Name = name,
+                AdminUserId = adminUserId,
+                Status = ZoneStatus.Active
+            };
+            dbContext.Zones.Add(zone);
+        }
+
+        zone.Name = name;
+        zone.Location = location;
+        zone.Pincode = pincode;
+        zone.Latitude = latitude;
+        zone.Longitude = longitude;
+        zone.Description = $"MDMS demo service zone for {name}.";
+        zone.AdminUserId = adminUserId;
+        zone.Status = ZoneStatus.Active;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return zone;
+    }
+
+    private static async Task EnsureIdentityUserAsync(
+        UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole<Guid>> roleManager,
+        User domainUser,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var role = domainUser.Role switch
+        {
+            Role.Enterprise => "EnterpriseAdmin",
+            _ => domainUser.Role.ToString()
+        };
+        if (!await roleManager.RoleExistsAsync(role))
+        {
+            throw new InvalidOperationException(
+                $"The required Identity role '{role}' has not been seeded.");
+        }
+
+        var identityUser = await userManager.FindByIdAsync(domainUser.Id.ToString());
+        if (identityUser is null)
+        {
+            identityUser = new ApplicationUser
+            {
+                Id = domainUser.Id,
+                UserName = domainUser.Email,
+                Email = domainUser.Email,
+                PhoneNumber = domainUser.Phone,
+                FullName = domainUser.Name,
+                ZoneId = domainUser.ZoneId,
+                IsActive = domainUser.IsActive,
+                CreatedAtUtc = domainUser.CreatedAt.ToUniversalTime(),
+                DeactivatedAtUtc = domainUser.DeactivatedAt?.ToUniversalTime(),
+                LockoutEnabled = true
+            };
+            var createResult = await userManager.CreateAsync(identityUser, password);
+            EnsureIdentityResult(createResult, "create");
+        }
+        else
+        {
+            identityUser.UserName = domainUser.Email;
+            identityUser.Email = domainUser.Email;
+            identityUser.PhoneNumber = domainUser.Phone;
+            identityUser.FullName = domainUser.Name;
+            identityUser.ZoneId = domainUser.ZoneId;
+            identityUser.IsActive = domainUser.IsActive;
+            identityUser.CreatedAtUtc = domainUser.CreatedAt.ToUniversalTime();
+            identityUser.DeactivatedAtUtc = domainUser.DeactivatedAt?.ToUniversalTime();
+            identityUser.LockoutEnabled = true;
+            var updateResult = await userManager.UpdateAsync(identityUser);
+            EnsureIdentityResult(updateResult, "update");
+        }
+
+        var currentRoles = await userManager.GetRolesAsync(identityUser);
+        var rolesToRemove = currentRoles.Where(existingRole => existingRole != role).ToArray();
+        if (rolesToRemove.Length > 0)
+        {
+            var removeResult = await userManager.RemoveFromRolesAsync(identityUser, rolesToRemove);
+            EnsureIdentityResult(removeResult, "update role assignments for");
+        }
+
+        if (!currentRoles.Contains(role, StringComparer.Ordinal))
+        {
+            var addResult = await userManager.AddToRoleAsync(identityUser, role);
+            EnsureIdentityResult(addResult, "assign a role to");
+        }
+    }
+
+    private static void EnsureIdentityResult(IdentityResult result, string operation)
+    {
+        if (!result.Succeeded)
+        {
+            var errorCodes = string.Join(", ", result.Errors.Select(error => error.Code));
+            throw new InvalidOperationException(
+                $"Could not {operation} a development Identity account: {errorCodes}");
+        }
     }
 
     private static async Task EnsureNotificationPreferencesAsync(
@@ -203,6 +335,79 @@ public static class AuthenticationSeeder
         }
     }
 
+    private static async Task EnsureMeterDataAsync(
+        ApplicationDbContext dbContext,
+        User customer,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!customer.ZoneId.HasValue)
+        {
+            throw new InvalidOperationException(
+                $"Development end-user '{customer.Email}' must belong to a zone before meter data can be seeded.");
+        }
+
+        var meters = await dbContext.Meters
+            .Where(item => item.OwnerUserId == customer.Id)
+            .OrderBy(item => item.MeterNumber)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+        for (var index = 1; meters.Count < 2; index++)
+        {
+            var meterNumber = $"DEMO-{customer.Id:N}-{index:00}";
+            if (await dbContext.Meters.AnyAsync(
+                    item => item.MeterNumber == meterNumber,
+                    cancellationToken))
+            {
+                continue;
+            }
+
+            var meter = new Meter
+            {
+                MeterNumber = meterNumber,
+                OwnerUserId = customer.Id,
+                ZoneId = customer.ZoneId.Value,
+                Status = MeterStatus.Active,
+                InstalledDate = now.AddDays(-35),
+                TariffCategory = TariffCategory.Residential
+            };
+            dbContext.Meters.Add(meter);
+            meters.Add(meter);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var meter in meters)
+        {
+            if (await dbContext.MeterReadings.AnyAsync(
+                    reading => reading.MeterId == meter.Id,
+                    cancellationToken))
+            {
+                continue;
+            }
+
+            var today = DateOnly.FromDateTime(now.UtcDateTime);
+            var firstDate = today.AddDays(-35);
+            var readingValue = 1000m;
+            var readings = new List<MeterReading>(36);
+            for (var dayOffset = 0; dayOffset <= 35; dayOffset++)
+            {
+                readingValue += 8m + dayOffset % 5 * 1.5m;
+                var date = firstDate.AddDays(dayOffset);
+                readings.Add(new MeterReading
+                {
+                    MeterId = meter.Id,
+                    Timestamp = new DateTimeOffset(
+                        date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+                    Value = readingValue,
+                    Source = MeterReadingSource.Automatic
+                });
+            }
+
+            meter.LastReading = readingValue;
+            dbContext.MeterReadings.AddRange(readings);
+        }
+    }
+
     private static async Task<User> EnsureUserAsync(
         ApplicationDbContext dbContext,
         string email,
@@ -210,16 +415,21 @@ public static class AuthenticationSeeder
         string phone,
         Role role,
         Guid? zoneId,
-        string password,
         bool isActive,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         var normalizedEmail = User.NormalizeEmail(email);
-        var existing = await dbContext.Users
+        var existing = await dbContext.DomainUsers
             .SingleOrDefaultAsync(user => user.Email == normalizedEmail, cancellationToken);
         if (existing is not null)
         {
+            existing.Name = name;
+            existing.Phone = phone;
+            existing.Role = role;
+            existing.ZoneId = zoneId;
+            existing.IsActive = isActive;
+            existing.DeactivatedAt = isActive ? null : existing.DeactivatedAt ?? now;
             return existing;
         }
 
@@ -227,7 +437,7 @@ public static class AuthenticationSeeder
         {
             Name = name,
             Email = normalizedEmail,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
             Phone = phone,
             Role = role,
             ZoneId = zoneId,
@@ -235,7 +445,7 @@ public static class AuthenticationSeeder
             CreatedAt = now,
             DeactivatedAt = isActive ? null : now
         };
-        dbContext.Users.Add(user);
+        dbContext.DomainUsers.Add(user);
         return user;
     }
 }

@@ -9,6 +9,8 @@ using MDMS.Application.Security;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Imports;
@@ -16,7 +18,9 @@ namespace MDMS.Infrastructure.Imports;
 public sealed partial class CsvImportService(
     ApplicationDbContext dbContext,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : ICsvImportService
+    TimeProvider timeProvider,
+    UserManager<ApplicationUser>? userManager = null,
+    RoleManager<IdentityRole<Guid>>? roleManager = null) : ICsvImportService
 {
     public const string PolicyName = "AllOrNothing";
     private const long MaxFileSizeBytes = 2 * 1024 * 1024;
@@ -124,7 +128,38 @@ public sealed partial class CsvImportService(
                 CreatedAt = now
             };
             createdUsers.Add(user);
-            dbContext.Users.Add(user);
+            dbContext.DomainUsers.Add(user);
+            if (userManager is not null && roleManager is not null && await roleManager.RoleExistsAsync("EndUser"))
+            {
+                var identityUser = new ApplicationUser
+                {
+                    Id = user.Id,
+                    UserName = user.Email,
+                    Email = user.Email,
+                    PhoneNumber = user.Phone,
+                    FullName = user.Name,
+                    ZoneId = user.ZoneId,
+                    CustomerId = user.Id,
+                    IsActive = true,
+                    CreatedAtUtc = now,
+                    LockoutEnabled = true
+                };
+                var createIdentityResult = await userManager.CreateAsync(identityUser, tempPassword);
+                if (!createIdentityResult.Succeeded)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    var identityErrors = createIdentityResult.Errors.Select(error => error.Description).ToList();
+                    return new CsvImportCommitResultDto(false, PolicyName, 0, identityErrors);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(identityUser, "EndUser");
+                if (!roleResult.Succeeded)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    var roleErrors = roleResult.Errors.Select(error => error.Description).ToList();
+                    return new CsvImportCommitResultDto(false, PolicyName, 0, roleErrors);
+                }
+            }
             foreach (var type in notificationTypes)
             {
                 dbContext.UserNotificationPreferences.Add(new UserNotificationPreference
@@ -273,10 +308,14 @@ public sealed partial class CsvImportService(
             .Where(e => !string.IsNullOrEmpty(e))
             .Distinct()
             .ToArray();
-        var existingEmails = (await dbContext.Users.AsNoTracking()
+        var existingEmails = (await dbContext.DomainUsers.AsNoTracking()
             .Where(user => normalizedEmails.Contains(user.Email))
             .Select(user => user.Email)
             .ToListAsync(cancellationToken))
+            .Concat(await dbContext.Users.AsNoTracking()
+                .Where(user => user.Email != null && normalizedEmails.Contains(user.Email))
+                .Select(user => user.Email!)
+                .ToListAsync(cancellationToken))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var seenEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -392,7 +431,7 @@ public sealed partial class CsvImportService(
             .Where(e => !string.IsNullOrEmpty(e))
             .Distinct()
             .ToArray();
-        var customersByEmail = await dbContext.Users.AsNoTracking()
+        var customersByEmail = await dbContext.DomainUsers.AsNoTracking()
             .Where(u => customerEmails.Contains(u.Email))
             .Select(u => new
             {

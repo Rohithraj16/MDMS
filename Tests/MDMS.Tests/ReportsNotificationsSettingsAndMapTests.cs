@@ -7,6 +7,7 @@ using MDMS.Application.Reports;
 using MDMS.Application.Settings;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Authorization;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Http;
@@ -30,7 +31,7 @@ public sealed class ReportsNotificationsSettingsAndMapTests
 
         var userA = NewUser("User A", Role.EndUser);
         var userB = NewUser("User B", Role.EndUser);
-        dbContext.Users.AddRange(userA, userB);
+        dbContext.DomainUsers.AddRange(userA, userB);
         await dbContext.SaveChangesAsync();
 
         var n1 = new Notification { UserId = userA.Id, Type = NotificationType.Billing, Message = "Bill ready", IsRead = false, CreatedAt = DateTimeOffset.UtcNow };
@@ -40,7 +41,11 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         await dbContext.SaveChangesAsync();
 
         var queries = new NotificationQueries(dbContext);
-        var controller = new NotificationsController(queries, new TestCurrentUser(Role.EndUser, userA.Id))
+        var currentEndUser = new TestCurrentUser(Role.EndUser, userA.Id);
+        var controller = new NotificationsController(
+            queries,
+            currentEndUser,
+            new ResourceAccessService(dbContext, currentEndUser))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -80,7 +85,7 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
         var endUser = NewUser("End User", Role.EndUser);
-        dbContext.Users.AddRange(adminA, adminB, endUser);
+        dbContext.DomainUsers.AddRange(adminA, adminB, endUser);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Zone A", adminA.Id);
@@ -90,7 +95,12 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         await dbContext.SaveChangesAsync();
 
         var queries = new SettingsQueries(dbContext, TimeProvider.System);
-        var zoneController = new SettingsController(queries, new TestCurrentUser(Role.ZoneAdmin, adminA.Id, zoneA.Id))
+        var currentAdminA = new TestCurrentUser(Role.ZoneAdmin, adminA.Id, zoneA.Id);
+        var zoneController = new SettingsController(
+            queries,
+            new ResourceAccessService(dbContext, currentAdminA),
+            currentAdminA,
+            null!)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -113,7 +123,12 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         Assert.False(savedZone.InAppNotificationsEnabled);
 
         // Notification preferences GET + PUT
-        var prefsController = new SettingsController(queries, new TestCurrentUser(Role.EndUser, endUser.Id))
+        var currentEndUser = new TestCurrentUser(Role.EndUser, endUser.Id);
+        var prefsController = new SettingsController(
+            queries,
+            new ResourceAccessService(dbContext, currentEndUser),
+            currentEndUser,
+            null!)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -165,16 +180,16 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         await dbContext.Database.EnsureCreatedAsync();
 
         var admin = NewUser("Admin", Role.ZoneAdmin);
-        dbContext.Users.Add(admin);
+        dbContext.DomainUsers.Add(admin);
         await dbContext.SaveChangesAsync();
 
-        var withCoords = NewZone("Coastal", admin.Id, 12.9141, 74.8560);
+        var withCoords = NewZone("Coastal", admin.Id, 12.9141m, 74.8560m);
         var withoutCoords = NewZone("Unmapped", admin.Id, null, null);
         dbContext.Zones.AddRange(withCoords, withoutCoords);
         await dbContext.SaveChangesAsync();
 
         var customer = NewUser("Cust", Role.EndUser, withCoords.Id);
-        dbContext.Users.Add(customer);
+        dbContext.DomainUsers.Add(customer);
         await dbContext.SaveChangesAsync();
 
         var asOf = new DateTimeOffset(2026, 2, 15, 10, 0, 0, TimeSpan.Zero); // Feb 2026 (28 days -> 4 weeks)
@@ -224,7 +239,7 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         IsActive = true
     };
 
-    private static Zone NewZone(string name, Guid adminId, double? lat = 12.9, double? lng = 74.8) => new()
+    private static Zone NewZone(string name, Guid adminId, decimal? lat = 12.9m, decimal? lng = 74.8m) => new()
     {
         Id = Guid.NewGuid(),
         Name = name,

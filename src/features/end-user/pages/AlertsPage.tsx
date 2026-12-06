@@ -6,16 +6,28 @@ import PageHeader from "../../../shared/components/PageHeader";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
 import {
 	getNotifications,
+	getUnreadNotificationCount,
 	markAllNotificationsRead,
 	markNotificationRead,
-} from "../services/notificationsApi";
-import type { EndUserNotification, NotificationFilter } from "../types/notifications";
+} from "../../../services/notificationsService";
+import type {
+	NotificationDto,
+	NotificationFilter,
+	NotificationType,
+} from "../../../types/notifications";
+import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
 import "./AlertsPage.css";
 
 const filterTabs: TabItem<NotificationFilter>[] = [
 	{ value: "all", label: "All" },
 	{ value: "unread", label: "Unread" },
 ];
+
+const notificationTypeLabel: Record<NotificationType, string> = {
+	0: "Billing",
+	1: "Meter alert",
+	2: "System",
+};
 
 function formatDate(value: string) {
 	return new Date(value).toLocaleString("en-IN", {
@@ -32,29 +44,23 @@ function NotificationItem({
 	busyId,
 	onMarkRead,
 }: {
-	notification: EndUserNotification;
+	notification: NotificationDto;
 	busyId: string | null;
 	onMarkRead: (id: string) => void;
 }) {
+	const type = notificationTypeLabel[notification.type];
+
 	return (
 		<li>
 			<article className={`notification-card${notification.isRead ? "" : " notification-card--unread"}`}>
-				<div className="notification-card__marker" aria-hidden="true">
-					{notification.type.slice(0, 1)}
-				</div>
+				<div className="notification-card__marker" aria-hidden="true">{type.slice(0, 1)}</div>
 				<div className="notification-card__body">
 					<div className="notification-card__title-row">
-						<h2>{notification.title}</h2>
-						{!notification.isRead && (
-							<span className="notification-unread-label">
-								<i />
-								Unread
-							</span>
-						)}
+						<h2>{type}</h2>
+						{!notification.isRead && <span className="notification-unread-label"><i />Unread</span>}
 					</div>
 					<p>{notification.message}</p>
 					<div className="notification-card__meta">
-						<span>{notification.type}</span>
 						<time dateTime={notification.createdAt}>{formatDate(notification.createdAt)}</time>
 						{!notification.isRead && (
 							<button
@@ -74,32 +80,65 @@ function NotificationItem({
 
 export default function AlertsPage() {
 	const { error: toastError, success: toastSuccess } = useToast();
+	const userId = useActiveCustomerId();
 	const [filter, setFilter] = useState<NotificationFilter>("all");
-	const [notifications, setNotifications] = useState<EndUserNotification[]>([]);
-	const [unreadCount, setUnreadCount] = useState(0);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState("");
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [markingAll, setMarkingAll] = useState(false);
+	const [requestState, setRequestState] = useState<{
+		key: string;
+		notifications: NotificationDto[];
+		unreadCount: number;
+		error: string;
+		loading: boolean;
+	}>({ key: "", notifications: [], unreadCount: 0, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
+	const requestKey = `${userId ?? ""}:${filter}:${attempt}`;
+	const isCurrentRequest = requestState.key === requestKey;
+	const notifications = isCurrentRequest ? requestState.notifications : [];
+	const unreadCount = isCurrentRequest ? requestState.unreadCount : 0;
+	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
+	const error = userId
+		? isCurrentRequest
+			? requestState.error
+			: ""
+		: "A signed-in end-user account is required to load notifications.";
 
 	useEffect(() => {
 		const controller = new AbortController();
-		setLoading(true);
-		setError("");
-		getNotifications(filter, controller.signal)
-			.then((result) => {
-				setNotifications(result.notifications);
-				setUnreadCount(result.unreadCount);
+		if (!userId) {
+			return () => controller.abort();
+		}
+
+		Promise.all([
+			getNotifications(
+				userId,
+				{ isRead: filter === "unread" ? false : undefined },
+				controller.signal,
+			),
+			getUnreadNotificationCount(userId, controller.signal),
+		])
+			.then(([result, count]) => {
+				setRequestState({
+					key: requestKey,
+					notifications: result.items,
+					unreadCount: count,
+					error: "",
+					loading: false,
+				});
 			})
 			.catch((requestError: unknown) => {
-				if (!controller.signal.aborted) setError(getErrorMessage(requestError));
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) setLoading(false);
+				if (!controller.signal.aborted) {
+					setRequestState({
+						key: requestKey,
+						notifications: [],
+						unreadCount: 0,
+						error: getErrorMessage(requestError),
+						loading: false,
+					});
+				}
 			});
 		return () => controller.abort();
-	}, [filter, attempt]);
+	}, [filter, attempt, requestKey, userId]);
 
 	async function handleMarkRead(id: string) {
 		setBusyId(id);

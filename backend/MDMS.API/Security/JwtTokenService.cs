@@ -1,37 +1,55 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using MDMS.Domain.Entities;
+using MDMS.Application.Authentication;
 using Microsoft.IdentityModel.Tokens;
 
 namespace MDMS.API.Security;
 
-public sealed class JwtTokenService(JwtSettings settings) : IJwtTokenService
+public sealed class JwtTokenService(JwtSettings settings, TimeProvider timeProvider) : IJwtTokenService
 {
-    public (string Token, DateTimeOffset ExpiresAt) CreateToken(User user, TimeSpan? lifetime = null)
+    private static readonly HashSet<string> SupportedRoles =
+        ["EnterpriseAdmin", "ZoneAdmin", "EndUser"];
+
+    public IssuedJwt CreateToken(Guid userId, string role, Guid? zoneId, TimeSpan? lifetime = null)
     {
-        var now = DateTimeOffset.UtcNow;
-        var tokenLifetime = lifetime ?? TimeSpan.FromMinutes(settings.ExpiryMinutes);
+        if (!SupportedRoles.Contains(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), "The role is not supported for JWT authentication.");
+        }
+
+        if (role == "ZoneAdmin" && !zoneId.HasValue)
+        {
+            throw new ArgumentException("Zone administrators must have an assigned zone.", nameof(zoneId));
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var tokenLifetime = lifetime ?? TimeSpan.FromMinutes(settings.AccessTokenMinutes);
         if (tokenLifetime <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(lifetime), "Token lifetime must be greater than zero.");
-        var expiresAt = now.Add(tokenLifetime);
-        var claims = new[]
+        var expiresAtUtc = now.Add(tokenLifetime);
+        var claims = new List<Claim>
         {
-            new Claim("userId", user.Id.ToString()),
-            new Claim("role", user.Role.ToString()),
-            new Claim("zoneId", user.ZoneId?.ToString() ?? string.Empty)
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new("role", role),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
         };
+        if (role == "ZoneAdmin")
+        {
+            claims.Add(new Claim("zone_id", zoneId!.Value.ToString()));
+        }
+
         var credentials = new SigningCredentials(
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Secret)),
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Key)),
             SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken(
             issuer: settings.Issuer,
             audience: settings.Audience,
             claims: claims,
             notBefore: now.UtcDateTime,
-            expires: expiresAt.UtcDateTime,
+            expires: expiresAtUtc.UtcDateTime,
             signingCredentials: credentials);
 
-        return (new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
+        return new IssuedJwt(new JwtSecurityTokenHandler().WriteToken(token), expiresAtUtc);
     }
 }

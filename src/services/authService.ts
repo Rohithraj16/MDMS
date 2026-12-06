@@ -5,7 +5,6 @@ import type {
   LoginResponse,
   PasswordActionResponse,
   ProfileDetails,
-  ResetTokenValidation,
   UpdateProfileRequest,
 } from "../types/auth";
 
@@ -14,9 +13,22 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+interface ApiLoginResponse {
+  token: string;
+  expiresAtUtc: string;
+  role: string;
+  zoneId: string | null;
+  displayName: string;
+}
+
 export async function login(email: string, password: string): Promise<LoginResponse> {
-  const { data } = await http.post<LoginResponse>("/api/auth/login", { email, password });
-  return data;
+  const { data } = await http.post<ApiLoginResponse>("/api/auth/login", { email, password });
+  const user = await getMe(data.token);
+  return {
+    token: data.token,
+    expiresAt: data.expiresAtUtc,
+    user,
+  };
 }
 
 export async function forgotPassword(email: string): Promise<ForgotPasswordResponse> {
@@ -27,25 +39,35 @@ export async function forgotPassword(email: string): Promise<ForgotPasswordRespo
 }
 
 export async function resetPassword(
+  email: string,
   token: string,
   newPassword: string,
 ): Promise<PasswordActionResponse> {
   const { data } = await http.post<PasswordActionResponse>("/api/auth/reset-password", {
+    email,
     token,
     newPassword,
   });
   return data;
 }
 
-export async function validateResetToken(token: string): Promise<ResetTokenValidation> {
-  const { data } = await http.get<ResetTokenValidation>("/api/auth/reset-password/validate", {
-    params: { token },
+export async function setupAccount(
+  email: string,
+  token: string,
+  newPassword: string,
+): Promise<PasswordActionResponse> {
+  const { data } = await http.post<PasswordActionResponse>("/api/auth/setup-account", {
+    email,
+    token,
+    newPassword,
   });
   return data;
 }
 
-export async function getMe(): Promise<AuthUser> {
-  const { data } = await http.get<AuthUser>("/api/auth/me");
+export async function getMe(token: string): Promise<AuthUser> {
+  const { data } = await http.get<AuthUser>("/api/auth/me", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   return data;
 }
 
@@ -58,7 +80,7 @@ export async function changePassword(
   request: ChangePasswordRequest,
 ): Promise<PasswordActionResponse> {
   const { data } = await http.post<PasswordActionResponse>(
-    "/api/profile/change-password",
+    "/api/settings/change-password",
     request,
   );
   return data;

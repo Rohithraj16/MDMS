@@ -8,6 +8,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
     public void Configure(EntityTypeBuilder<User> builder)
     {
+        builder.ToTable("Users");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Role).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(x => x.Name).HasMaxLength(200).IsRequired();

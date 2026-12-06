@@ -1,82 +1,79 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using MDMS.API.Security;
-using MDMS.Infrastructure.Persistence;
+using MDMS.Application.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using DomainUser = MDMS.Domain.Entities.User;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/auth")]
-public sealed class AuthController(
-    ApplicationDbContext dbContext,
-    IJwtTokenService tokenService) : ControllerBase
+public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [AllowAnonymous]
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(AuthErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<LoginResponse>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var email = DomainUser.NormalizeEmail(request.Email);
-        var user = await dbContext.Users
-            .AsNoTracking()
-            .SingleOrDefaultAsync(candidate => candidate.Email == email, cancellationToken);
+        var result = await authService.LoginAsync(
+            request.Email,
+            request.Password,
+            cancellationToken);
 
-        if (user is null)
+        if (result.Code == LoginResultCode.Success && result.Response is not null)
         {
-            return Unauthorized(new AuthErrorResponse("AUTH_UNKNOWN_EMAIL", "No account exists for that email."));
+            return Ok(result.Response);
         }
 
-        if (!user.IsActive)
+        return result.Code switch
         {
-            return Unauthorized(new AuthErrorResponse("AUTH_ACCOUNT_DEACTIVATED", "This account has been deactivated."));
-        }
-
-        if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
-        {
-            return Unauthorized(new AuthErrorResponse("AUTH_WRONG_PASSWORD", "The password is incorrect."));
-        }
-
-        var (token, expiresAt) = tokenService.CreateToken(user);
-        return Ok(new LoginResponse(token, expiresAt, ToUserResponse(user)));
+            LoginResultCode.InvalidCredentials => Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Invalid email or password",
+                detail: "Invalid email or password"),
+            LoginResultCode.AccountDeactivated => Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Account deactivated",
+                detail: "This account has been deactivated."),
+            LoginResultCode.AccountNotConfigured => Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Account not configured",
+                detail: "This account is not configured for access."),
+            _ => throw new InvalidOperationException("The authentication service returned an invalid result.")
+        };
     }
 
-    [Authorize]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [HttpGet("me")]
     [ProducesResponseType(typeof(AuthUserResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(AuthErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthUserResponse>> Me(CancellationToken cancellationToken)
     {
-        var userIdValue = User.FindFirstValue("userId");
-        if (!Guid.TryParse(userIdValue, out var userId))
+        if (!Guid.TryParse(User.FindFirstValue("sub"), out var userId))
         {
-            return Unauthorized(new AuthErrorResponse("AUTH_INVALID_TOKEN", "The access token is invalid."));
+            return Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Invalid access token",
+                detail: "The access token is invalid.");
         }
 
-        var user = await dbContext.Users
-            .AsNoTracking()
-            .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
+        var user = await authService.GetCurrentUserAsync(userId, cancellationToken);
         if (user is null)
         {
-            return Unauthorized(new AuthErrorResponse("AUTH_USER_NOT_FOUND", "The account for this token no longer exists."));
+            return Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Account unavailable",
+                detail: "The account for this token is not available.");
         }
 
-        if (!user.IsActive)
-        {
-            return Unauthorized(new AuthErrorResponse("AUTH_ACCOUNT_DEACTIVATED", "This account has been deactivated."));
-        }
-
-        return Ok(ToUserResponse(user));
+        return Ok(new AuthUserResponse(user.Id, user.Name, user.Email, user.Role, user.ZoneId));
     }
-
-    private static AuthUserResponse ToUserResponse(DomainUser user) =>
-        new(user.Id, user.Name, user.Email, user.Role.ToString(), user.ZoneId);
 }
 
 public sealed record LoginRequest(
@@ -84,7 +81,5 @@ public sealed record LoginRequest(
     [param: Required] string Password);
 
 public sealed record AuthUserResponse(Guid Id, string Name, string Email, string Role, Guid? ZoneId);
-
-public sealed record LoginResponse(string Token, DateTimeOffset ExpiresAt, AuthUserResponse User);
 
 public sealed record AuthErrorResponse(string ErrorCode, string Message);

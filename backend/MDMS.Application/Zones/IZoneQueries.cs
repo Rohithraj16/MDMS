@@ -14,10 +14,3 @@ public interface IZoneQueries
 
     Task<ZoneDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 }
-
-public interface IZoneService
-{
-    Task<ZoneMutationResult> CreateAsync(CreateZoneRequest request, CancellationToken cancellationToken = default);
-    Task<ZoneMutationResult> UpdateAsync(Guid id, UpdateZoneRequest request, CancellationToken cancellationToken = default);
-    Task<ZoneMutationResult> UpdateStatusAsync(Guid id, ZoneStatus status, CancellationToken cancellationToken = default);
-}

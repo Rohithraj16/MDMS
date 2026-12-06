@@ -1,5 +1,6 @@
 using MDMS.API.Security;
 using MDMS.Application.Access;
+using MDMS.Application.Accounts;
 using MDMS.Application.Notifications;
 using MDMS.Application.Settings;
 using MDMS.Domain.Enums;
@@ -9,14 +10,39 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/settings")]
 public sealed class SettingsController(
     ISettingsQueries settingsQueries,
-    ICurrentUser currentUser) : ControllerBase
+    IResourceAccessService resourceAccessService,
+    ICurrentUserService currentUser,
+    IPasswordWorkflowService passwordWorkflowService) : ControllerBase
 {
+    [HttpPost("change-password")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not Guid userId)
+            return Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Invalid access token",
+                detail: "The access token is invalid.");
+
+        var result = await passwordWorkflowService.ChangePasswordAsync(
+            userId,
+            request.CurrentPassword,
+            request.NewPassword,
+            cancellationToken);
+        return this.ToActionResult(result, "Password changed successfully.");
+    }
+
     [HttpGet("zone")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(ZoneSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -25,15 +51,21 @@ public sealed class SettingsController(
         [FromQuery] Guid? zoneId,
         CancellationToken cancellationToken)
     {
-        if (!TryResolveZoneId(zoneId, out var targetZoneId, out var errorResult))
-            return errorResult!;
+        if (!zoneId.HasValue)
+            return BadRequestProblem("zoneId is required.");
+        var access = await resourceAccessService.CheckZoneAsync(zoneId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
+                StatusCodes.Status403Forbidden, "Forbidden", "You can only view settings for your zone."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundSetting("No settings exist for the requested zone.");
 
-        var settings = await settingsQueries.GetZoneSettingsAsync(targetZoneId, cancellationToken);
+        var settings = await settingsQueries.GetZoneSettingsAsync(zoneId.Value, cancellationToken);
         return settings is null ? NotFoundSetting("No settings exist for the requested zone.") : Ok(settings);
     }
 
     [HttpPut("zone")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(ZoneSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -56,7 +88,7 @@ public sealed class SettingsController(
     }
 
     [HttpGet("enterprise")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EnterpriseSettingsDto>> GetEnterprise(CancellationToken cancellationToken)
@@ -66,7 +98,7 @@ public sealed class SettingsController(
     }
 
     [HttpPut("enterprise")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EnterpriseSettingsDto>> UpdateEnterprise(
@@ -81,7 +113,7 @@ public sealed class SettingsController(
     }
 
     [HttpGet("notification-preferences")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(NotificationPreferencesDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -90,17 +122,23 @@ public sealed class SettingsController(
         [FromQuery] Guid? userId,
         CancellationToken cancellationToken)
     {
-        if (!TryResolveOwnedUserId(userId, out var targetUserId, out var errorResult))
-            return errorResult!;
+        if (!userId.HasValue)
+            return BadRequestProblem("userId is required.");
+        var access = await resourceAccessService.CheckUserAsync(userId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
+                StatusCodes.Status403Forbidden, "Forbidden", "You are not allowed to view these notification preferences."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundSetting($"No notification preferences exist for user '{userId.Value}'.");
 
-        var preferences = await settingsQueries.GetNotificationPreferencesAsync(targetUserId, cancellationToken);
+        var preferences = await settingsQueries.GetNotificationPreferencesAsync(userId.Value, cancellationToken);
         return preferences is null
-            ? NotFoundSetting($"No notification preferences exist for user '{targetUserId}'.")
+            ? NotFoundSetting($"No notification preferences exist for user '{userId.Value}'.")
             : Ok(preferences);
     }
 
     [HttpPut("notification-preferences")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(NotificationPreferencesDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

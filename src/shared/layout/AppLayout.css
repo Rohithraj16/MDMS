@@ -458,3 +458,30 @@
 		backdrop-filter: blur(2px);
 	}
 }
+
+@media (max-width: 520px) {
+	.app-header {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px;
+	}
+
+	.app-header__title {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	.app-header__right {
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 8px;
+		max-width: 100%;
+		min-width: 0;
+		margin-left: 0;
+	}
+
+	.app-header__right > * {
+		flex-shrink: 0;
+	}
+}

@@ -23,7 +23,7 @@ public sealed class AuditLogAndUserStatsTests
 
         var adminA = NewUser("Admin A", Role.ZoneAdmin);
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
-        dbContext.Users.AddRange(adminA, adminB);
+        dbContext.DomainUsers.AddRange(adminA, adminB);
         await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Zone A", adminA.Id);
@@ -35,7 +35,7 @@ public sealed class AuditLogAndUserStatsTests
         adminB.ZoneId = zoneB.Id;
         var userA = NewUser("User A", Role.EndUser, zoneA.Id);
         var userB = NewUser("User B", Role.EndUser, zoneB.Id);
-        dbContext.Users.AddRange(userA, userB);
+        dbContext.DomainUsers.AddRange(userA, userB);
         await dbContext.SaveChangesAsync();
 
         var ts = new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero);
@@ -98,7 +98,7 @@ public sealed class AuditLogAndUserStatsTests
         var created2026 = NewUser("Created 2026", Role.EndUser);
         created2026.CreatedAt = Utc(2026, 2, 10);
 
-        dbContext.Users.AddRange(active2024, deact2025, created2026);
+        dbContext.DomainUsers.AddRange(active2024, deact2025, created2026);
         await dbContext.SaveChangesAsync();
 
         var queries = new UserQueries(dbContext, new TestCurrentUser(Role.Enterprise));

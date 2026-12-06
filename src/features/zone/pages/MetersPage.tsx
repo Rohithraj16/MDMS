@@ -3,58 +3,74 @@ import { Link } from "react-router-dom";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import CsvImportModal, { type CsvImportPreviewView } from "../../../shared/components/CsvImportModal";
-import "../../../shared/components/DataTable.css";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, {
   type StatusBadgeTone,
 } from "../../../shared/components/StatusBadge";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
+import "../../../shared/components/DataTable.css";
 import AddMeterDialog from "../components/AddMeterDialog";
-import {
-  getMetersPaged,
-  type ZoneMeterSortKey,
-  type ZoneMetersPageResult,
-} from "../services/metersApi";
+import { useActiveZoneId } from "../hooks/useActiveZoneId";
+import { getMeters, type ZoneMeterSortKey } from "../services/metersApi";
 import {
   confirmMeterImport,
   exportMetersCsv,
   previewMeterImport,
   type MeterImportPreviewResponse,
 } from "../services/zoneApi";
-import type { MeterStatus } from "../types/Meter";
+import type {
+  MeterListItemDto,
+  MeterStatus,
+  MeterStatusFilter,
+} from "../types/Meter";
+import type { PagedResultDto } from "../types/common";
 import "./MetersPage.css";
 
-type MeterFilter = "all" | MeterStatus;
+const PAGE_SIZE = 10;
+
+type MeterFilter = "all" | MeterStatusFilter;
 
 const statusTones: Record<MeterStatus, StatusBadgeTone> = {
-  Active: "active",
-  Inactive: "inactive",
-  Maintenance: "maintenance",
+  0: "active",
+  1: "inactive",
+  2: "danger",
+  3: "neutral",
+};
+
+const statusLabels: Record<MeterStatus, MeterStatusFilter> = {
+  0: "Active",
+  1: "Inactive",
+  2: "Faulty",
+  3: "Retired",
 };
 
 const meterTabs: TabItem<MeterFilter>[] = [
   { value: "all", label: "All meters" },
   { value: "Active", label: "Active" },
-  { value: "Maintenance", label: "Maintenance" },
   { value: "Inactive", label: "Inactive" },
+  { value: "Faulty", label: "Faulty" },
+  { value: "Retired", label: "Retired" },
 ];
+
+function formatLastUpdated(value: string | null): string {
+  return value ? new Date(value).toLocaleString("en-IN") : "—";
+}
 
 export default function MetersPage() {
   const { error: toastError, success: toastSuccess } = useToast();
+  const zoneId = useActiveZoneId();
   const [filter, setFilter] = useState<MeterFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<ZoneMeterSortKey>("meterNumber");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
-  const pageSize = 10;
-
+  const [refreshKey, setRefreshKey] = useState(0);
   const [metersResult, setMetersResult] = useState<{
     key: string;
-    data?: ZoneMetersPageResult;
+    data?: PagedResultDto<MeterListItemDto>;
     error?: string;
-  } | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+  }>({ key: "" });
   const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -68,20 +84,30 @@ export default function MetersPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const requestKey = `${refreshKey}|${filter}|${search}|${sortBy}|${sortDir}|${page}`;
-  const currentData = metersResult?.key === requestKey ? metersResult.data : undefined;
-  const meters = currentData?.items ?? [];
-  const totalCount = currentData?.totalCount ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const isLoading = metersResult?.key !== requestKey;
-  const loadError =
-    metersResult?.key === requestKey ? (metersResult.error ?? null) : null;
+  const requestKey = `${zoneId ?? ""}:${filter}:${search}:${sortBy}:${sortDir}:${page}:${refreshKey}`;
+  const isCurrentRequest = metersResult.key === requestKey;
+  const result = isCurrentRequest ? metersResult.data : undefined;
+  const isLoading = Boolean(zoneId) && !isCurrentRequest;
+  const loadError = zoneId
+    ? isCurrentRequest
+      ? (metersResult.error ?? null)
+      : null
+    : "A signed-in zone-admin account is required to load meters.";
 
   useEffect(() => {
+    if (!zoneId) return;
     const controller = new AbortController();
 
-    getMetersPaged(
-      { page, pageSize, search, status: filter, sortBy, sortDir },
+    getMeters(
+      {
+        zoneId,
+        page,
+        pageSize: PAGE_SIZE,
+        search,
+        status: filter === "all" ? undefined : filter,
+        sortBy,
+        sortDir,
+      },
       controller.signal,
     )
       .then((data) => {
@@ -99,7 +125,7 @@ export default function MetersPage() {
       });
 
     return () => controller.abort();
-  }, [filter, page, pageSize, requestKey, search, sortBy, sortDir]);
+  }, [filter, page, requestKey, search, sortBy, sortDir, zoneId]);
 
   function handleSort(column: ZoneMeterSortKey) {
     if (sortBy === column) {
@@ -112,17 +138,15 @@ export default function MetersPage() {
   }
 
   async function handleExportCsv() {
+    if (!zoneId) return;
     setIsExporting(true);
     try {
-      const apiStatus =
-        filter === "all"
-          ? undefined
-          : filter === "Maintenance"
-            ? "Faulty"
-            : filter;
       await exportMetersCsv({
-        status: apiStatus,
+        zoneId,
+        status: filter === "all" ? undefined : filter,
         search: search || undefined,
+        sortBy,
+        sortDir,
       });
       toastSuccess("Meters CSV exported.");
     } catch (error: unknown) {
@@ -162,13 +186,13 @@ export default function MetersPage() {
     <section>
       <PageHeader
         title="Zone Meter Management"
-        subtitle="Meters loaded from the MDMS API with server-side filtering and pagination."
+        subtitle="Meters loaded from the MDMS API with server-side filtering, sorting and pagination."
         actions={
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button
               className="zone-meters__add-button"
               type="button"
-              disabled={isExporting}
+              disabled={!zoneId || isExporting}
               onClick={() => void handleExportCsv()}
             >
               {isExporting ? "Exporting…" : "Export CSV"}
@@ -176,6 +200,7 @@ export default function MetersPage() {
             <button
               className="zone-meters__add-button"
               type="button"
+              disabled={!zoneId}
               onClick={() => setIsImportOpen(true)}
             >
               Import CSV
@@ -183,6 +208,7 @@ export default function MetersPage() {
             <button
               className="zone-meters__add-button"
               type="button"
+              disabled={!zoneId}
               onClick={() => setIsAddMeterOpen(true)}
             >
               Add Meter
@@ -193,34 +219,42 @@ export default function MetersPage() {
       <Tabs
         items={meterTabs}
         value={filter}
-        onChange={(next) => {
-          setFilter(next);
+        onChange={(value) => {
+          setFilter(value);
           setPage(1);
         }}
         ariaLabel="Filter meters by status"
       />
-      <div className="data-table-container">
+      <label className="zone-meters__search">
+        <span>Search meters or customers</span>
         <input
           type="search"
           aria-label="Search zone meters"
-          placeholder="Search by meter number or customer..."
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
+          placeholder="Search by meter number or customer..."
         />
-        {isLoading ? (
-          <p role="status">Loading meters...</p>
-        ) : loadError ? (
-          <p role="alert">{loadError}</p>
-        ) : meters.length === 0 ? (
-          <p>No meters matched the selected filter.</p>
-        ) : (
-          <>
+      </label>
+      {isLoading ? (
+        <p role="status">Loading meters...</p>
+      ) : loadError ? (
+        <div role="alert">
+          <span>{loadError}</span>
+          {zoneId && (
+            <button type="button" onClick={() => setRefreshKey((value) => value + 1)}>
+              Try again
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="zone-meters__table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th scope="col" aria-sort={sortBy === "meterNumber" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
                     <button type="button" className="data-table__sort-button" onClick={() => handleSort("meterNumber")}>
-                      Meter ID {sortBy === "meterNumber" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                      Meter {sortBy === "meterNumber" ? (sortDir === "asc" ? "↑" : "↓") : ""}
                     </button>
                   </th>
                   <th scope="col" aria-sort={sortBy === "ownerName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
@@ -243,62 +277,67 @@ export default function MetersPage() {
                       Reading (kWh) {sortBy === "lastReading" ? (sortDir === "asc" ? "↑" : "↓") : ""}
                     </button>
                   </th>
-                  <th scope="col">Last Updated</th>
+                  <th scope="col">Last updated</th>
                 </tr>
               </thead>
               <tbody>
-                {meters.map((meter) => (
-                  <tr key={meter.id}>
-                    <td>
-                      <Link to={`/zone/meters/${encodeURIComponent(meter.id)}`}>
-                        {meter.meterNumber ?? meter.id}
-                      </Link>
-                    </td>
-                    <td>{meter.ownerName}</td>
-                    <td>{meter.zone}</td>
-                    <td>
-                      <StatusBadge
-                        label={meter.status}
-                        tone={statusTones[meter.status]}
-                      />
-                    </td>
-                    <td>{meter.readingKwh}</td>
-                    <td>{meter.lastUpdated}</td>
+                {result?.items.length ? (
+                  result.items.map((meter) => (
+                    <tr key={meter.id}>
+                      <td>
+                        <Link to={`/zone/meters/${encodeURIComponent(meter.id)}`}>
+                          {meter.meterNumber}
+                        </Link>
+                      </td>
+                      <td>{meter.ownerName}</td>
+                      <td>{meter.zoneName}</td>
+                      <td>
+                        <StatusBadge
+                          label={statusLabels[meter.status]}
+                          tone={statusTones[meter.status]}
+                        />
+                      </td>
+                      <td>{meter.lastReading.toLocaleString("en-IN")}</td>
+                      <td>{formatLastUpdated(meter.lastReadingAt)}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={6}>No meters found.</td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
-
-            {totalCount > 0 && (
-              <nav className="data-table__pagination" aria-label="Zone meters pagination">
-                <span>
-                  Showing {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, totalCount)} of {totalCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {page} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page >= totalPages}
-                >
-                  Next
-                </button>
-              </nav>
-            )}
-          </>
-        )}
-      </div>
-      {isAddMeterOpen && (
+          </div>
+          {result && result.totalPages > 1 && (
+            <nav className="data-table__pagination" aria-label="Meter pagination">
+              <span>
+                Showing {(page - 1) * PAGE_SIZE + 1}-
+                {Math.min(page * PAGE_SIZE, result.totalCount)} of {result.totalCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((current) => current - 1)}
+                disabled={page <= 1 || isLoading}
+              >
+                Previous
+              </button>
+              <span>Page {page} of {result.totalPages}</span>
+              <button
+                type="button"
+                onClick={() => setPage((current) => current + 1)}
+                disabled={page >= result.totalPages || isLoading}
+              >
+                Next
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+      {isAddMeterOpen && zoneId && (
         <AddMeterDialog
           isOpen
+          zoneId={zoneId}
           onClose={() => setIsAddMeterOpen(false)}
           onCreated={() => {
             setIsAddMeterOpen(false);

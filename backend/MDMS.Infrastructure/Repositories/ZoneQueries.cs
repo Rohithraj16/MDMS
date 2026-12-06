@@ -52,8 +52,11 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
             .ApplyAccessScope(currentUser, zone => (Guid?)zone.Id, zone => (Guid?)zone.Id);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var search = query.Search.Trim();
-            zones = zones.Where(zone => zone.Name.Contains(search) || zone.Location.Contains(search));
+            var search = query.Search.Trim().ToLower();
+            zones = zones.Where(zone =>
+                zone.Name.ToLower().Contains(search)
+                || zone.Location.ToLower().Contains(search)
+                || (zone.AdminUser != null && zone.AdminUser.Name.ToLower().Contains(search)));
         }
 
         if (status.HasValue)
@@ -86,13 +89,14 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Name,
                 zone.Location,
                 zone.Pincode,
+                zone.Latitude,
+                zone.Longitude,
                 zone.Description,
-                zone.AdminUser!.Name,
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
-                zone.AdminUserId,
-                zone.Latitude,
-                zone.Longitude))
+                zone.Version,
+                zone.AdminUserId))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ZoneDto>(items, totalCount, page, pageSize);
@@ -122,12 +126,13 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Name,
                 zone.Location,
                 zone.Pincode,
+                zone.Latitude,
+                zone.Longitude,
                 zone.Description,
-                zone.AdminUser!.Name,
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
-                zone.AdminUserId,
-                zone.Latitude,
-                zone.Longitude))
+                zone.Version,
+                zone.AdminUserId))
             .SingleOrDefaultAsync(cancellationToken);
 }

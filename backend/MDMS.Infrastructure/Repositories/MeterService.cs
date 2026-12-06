@@ -180,7 +180,7 @@ public sealed class MeterService(
                 meterNumber, null, null);
         }
 
-        var customer = await dbContext.Users.AsNoTracking()
+        var customer = await dbContext.DomainUsers.AsNoTracking()
             .SingleOrDefaultAsync(u => u.Id == customerId, cancellationToken);
         if (customer is null || !customer.IsActive || customer.Role != Role.EndUser)
         {

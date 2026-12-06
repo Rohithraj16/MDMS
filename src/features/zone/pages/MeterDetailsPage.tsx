@@ -5,29 +5,51 @@ import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, {
 	type StatusBadgeTone,
 } from "../../../shared/components/StatusBadge";
-import { getMeterDetails, type MeterDetails } from "../services/zoneApi";
-import type { MeterStatus } from "../types/Meter";
+import { getMeterDetails } from "../services/metersApi";
+import { useActiveZoneId } from "../hooks/useActiveZoneId";
+import type { MeterDetailsDto, MeterStatus, TariffCategory } from "../types/Meter";
 import "./MeterDetailsPage.css";
 
 const statusTones: Record<MeterStatus, StatusBadgeTone> = {
-	Active: "active",
-	Inactive: "inactive",
-	Maintenance: "maintenance",
+	0: "active",
+	1: "inactive",
+	2: "danger",
+	3: "neutral",
+};
+
+const statusLabels: Record<MeterStatus, string> = {
+	0: "Active",
+	1: "Inactive",
+	2: "Faulty",
+	3: "Retired",
+};
+
+const tariffLabels: Record<TariffCategory, string> = {
+	0: "Residential",
+	1: "Commercial",
+	2: "Industrial",
+	3: "Agricultural",
 };
 
 export default function MeterDetailsPage() {
+	const zoneId = useActiveZoneId();
 	const { meterId } = useParams();
 	const [result, setResult] = useState<{
 		key: string;
-		data?: MeterDetails;
+		data?: MeterDetailsDto;
 		error?: string;
 	}>({ key: "" });
-	const meter = result.key === meterId ? (result.data ?? null) : null;
-	const error = result.key === meterId ? (result.error ?? null) : null;
-	const isLoading = Boolean(meterId) && result.key !== meterId;
+	const requestKey = `${zoneId ?? ""}:${meterId ?? ""}`;
+	const meter = result.key === requestKey ? (result.data ?? null) : null;
+	const error = zoneId
+		? result.key === requestKey
+			? (result.error ?? null)
+			: null
+		: "A signed-in zone-admin account is required to load meter details.";
+	const isLoading = Boolean(zoneId && meterId) && result.key !== requestKey;
 
 	useEffect(() => {
-		if (!meterId) {
+		if (!zoneId || !meterId) {
 			return;
 		}
 
@@ -35,20 +57,23 @@ export default function MeterDetailsPage() {
 		getMeterDetails(meterId, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
-					setResult({ key: meterId, data });
+					if (data.zoneId !== zoneId) {
+						throw new Error("This meter is not in your assigned zone.");
+					}
+					setResult({ key: requestKey, data });
 				}
 			})
 			.catch((requestError: unknown) => {
 				if (!controller.signal.aborted) {
 					setResult({
-						key: meterId,
+						key: requestKey,
 						error: getErrorMessage(requestError),
 					});
 				}
 			});
 
 		return () => controller.abort();
-	}, [meterId]);
+	}, [meterId, requestKey, zoneId]);
 
 	return (
 		<section className="meter-details">
@@ -76,38 +101,32 @@ export default function MeterDetailsPage() {
 						<h2 id="meter-info-title">Meter information</h2>
 						<dl>
 							<div>
-								<dt>Meter Number</dt>
+								<dt>Meter ID</dt>
 								<dd>{meter.meterNumber}</dd>
-							</div>
-							<div>
-								<dt>Tariff Category</dt>
-								<dd>{meter.tariffCategory}</dd>
-							</div>
-							<div>
-								<dt>Installed Date</dt>
-								<dd>{meter.installedDate}</dd>
 							</div>
 							<div>
 								<dt>Status</dt>
 								<dd>
 									<StatusBadge
-										label={meter.status}
+										label={statusLabels[meter.status]}
 										tone={statusTones[meter.status]}
 									/>
 								</dd>
 							</div>
 							<div>
 								<dt>Zone</dt>
-								<dd>{meter.zone}</dd>
+							<dd>{meter.zoneName}</dd>
 							</div>
 							<div>
 								<dt>Current reading</dt>
-								<dd>{meter.readingKwh.toLocaleString("en-IN")} kWh</dd>
+							<dd>{meter.lastReading.toLocaleString("en-IN")} kWh</dd>
 							</div>
 							<div>
 								<dt>Last updated</dt>
-								<dd>{meter.lastUpdated}</dd>
+							<dd>{meter.lastReadingAt ? new Date(meter.lastReadingAt).toLocaleString("en-IN") : "—"}</dd>
 							</div>
+						<div><dt>Installed</dt><dd>{new Date(meter.installedDate).toLocaleDateString("en-IN")}</dd></div>
+						<div><dt>Address</dt><dd>{meter.address ?? "—"}</dd></div>
 						</dl>
 					</section>
 
@@ -119,8 +138,9 @@ export default function MeterDetailsPage() {
 						<dl>
 							<div>
 								<dt>Customer</dt>
-								<dd>{meter.customerName}</dd>
+								<dd>{meter.ownerName}</dd>
 							</div>
+							<div><dt>Tariff category</dt><dd>{tariffLabels[meter.tariffCategory] ?? meter.tariffCategory}</dd></div>
 						</dl>
 						<Link className="meter-details__customers-link" to="/zone/users">
 							View customer directory

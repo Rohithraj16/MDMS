@@ -1,36 +1,37 @@
 import { useEffect, useState } from "react";
 import { useToast } from "../../../components/common/ToastContext";
-import { useAuth } from "../../../context";
 import { getErrorMessage } from "../../../services/http";
+import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
-import { useDevSession } from "../../../shared/session/DevSession";
 import {
 	downloadMeterReportCsv,
 	downloadMeterReportPdf,
-	getMeterData,
+	getMeterReadings,
+	getMeters,
 } from "../services/billingApi";
-import type { MeterData, MeterDataPeriod, MeterUsagePoint } from "../types/billing";
+import type {
+	MeterListItemDto,
+	MeterReadingDto,
+	MeterReadingRange,
+} from "../types/billing";
+import type { PagedResultDto } from "../types/common";
+import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
 import "./MeterDataPage.css";
 
-const periods: { value: MeterDataPeriod; label: string }[] = [
+interface MeterReadingsData {
+	meter: MeterListItemDto;
+	meters: MeterListItemDto[];
+	readings: PagedResultDto<MeterReadingDto>;
+}
+
+const periods: { value: MeterReadingRange; label: string }[] = [
 	{ value: "day", label: "Day" },
 	{ value: "week", label: "Week" },
 	{ value: "month", label: "Month" },
 	{ value: "year", label: "Year" },
 ];
 
-function getLine(points: MeterUsagePoint[], max: number) {
-	if (points.length === 0) return "";
-	return points
-		.map((point, index) => {
-			const x = points.length === 1 ? 400 : 24 + (index / (points.length - 1)) * 752;
-			const y = 220 - (point.consumptionKwh / max) * 190;
-			return `${x},${y}`;
-		})
-		.join(" ");
-}
-
-function getPeriodRange(period: MeterDataPeriod): { from: string; to: string } {
+function getPeriodRange(period: MeterReadingRange): { from: string; to: string } {
 	const toDate = new Date();
 	const fromDate = new Date(toDate);
 	if (period === "week") fromDate.setDate(toDate.getDate() - 6);
@@ -42,52 +43,99 @@ function getPeriodRange(period: MeterDataPeriod): { from: string; to: string } {
 	};
 }
 
-export default function MeterDataPage() {
-	const { user } = useAuth();
-	const { session: devSession } = useDevSession();
-	const { error: toastError, success: toastSuccess } = useToast();
-	const userId = devSession?.role === "end-user" ? devSession.userId : user?.id ?? null;
+function formatTimestamp(value: string, range: MeterReadingRange) {
+	const date = new Date(value);
+	return range === "day"
+		? date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
+		: date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+}
 
-	const [period, setPeriod] = useState<MeterDataPeriod>("week");
-	const [meters, setMeters] = useState<{ id: string; meterNumber: string }[]>([]);
-	const [selectedMeterId, setSelectedMeterId] = useState<string>("");
-	const [data, setData] = useState<MeterData | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState("");
+function formatReadingTimestamp(value: string) {
+	return new Date(value).toLocaleString("en-IN", {
+		day: "numeric",
+		month: "short",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+}
+
+export default function MeterDataPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
+	const userId = useActiveCustomerId();
+	const [period, setPeriod] = useState<MeterReadingRange>("week");
+	const [selectedMeterId, setSelectedMeterId] = useState("");
 	const [downloading, setDownloading] = useState(false);
+	const [requestState, setRequestState] = useState<{
+		key: string;
+		data: MeterReadingsData | null;
+		error: string;
+		loading: boolean;
+	}>({ key: "", data: null, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
+	const requestKey = `${userId ?? ""}:${period}:${selectedMeterId}:${attempt}`;
+	const isCurrentRequest = requestState.key === requestKey;
+	const data = isCurrentRequest ? requestState.data : null;
+	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
+	const error = userId
+		? isCurrentRequest
+			? requestState.error
+			: ""
+		: "A signed-in end-user account is required to load meter data.";
 
 	useEffect(() => {
+		const controller = new AbortController();
 		if (!userId) {
-			setLoading(false);
-			setError("A signed-in customer account is required to load meter data.");
-			return;
+			return () => controller.abort();
 		}
 
-		const controller = new AbortController();
-		setLoading(true);
-		setError("");
-		getMeterData(userId, period, selectedMeterId || undefined, controller.signal)
+		getMeters(1, 100, controller.signal)
+			.then(async (metersResult) => {
+				const metersList = metersResult.items;
+				const meter =
+					(selectedMeterId
+						? metersList.find((item) => item.id === selectedMeterId)
+						: undefined) ??
+					metersList.find((item) => item.lastReadingAt !== null) ??
+					metersList[0];
+				if (!meter) return null;
+
+				const readings = await getMeterReadings(
+					meter.id,
+					period,
+					controller.signal,
+				);
+				return { meter, meters: metersList, readings };
+			})
 			.then((result) => {
-				setMeters(result.meters);
-				if (result.meterId && !selectedMeterId) {
-					setSelectedMeterId(result.meterId);
+				if (!controller.signal.aborted) {
+					setRequestState({
+						key: requestKey,
+						data: result,
+						error: "",
+						loading: false,
+					});
 				}
-				setData(result.data);
 			})
 			.catch((err: unknown) => {
-				if (!controller.signal.aborted) setError(getErrorMessage(err));
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) setLoading(false);
+				if (!controller.signal.aborted) {
+					setRequestState({
+						key: requestKey,
+						data: null,
+						error: getErrorMessage(err),
+						loading: false,
+					});
+				}
 			});
 		return () => controller.abort();
-	}, [period, attempt, userId, selectedMeterId]);
+	}, [attempt, period, requestKey, selectedMeterId, userId]);
 
-	const activeMeterId = selectedMeterId || meters[0]?.id || "";
-	const max = data
-		? Math.max(1, ...data.current.map((point) => point.consumptionKwh))
-		: 1;
+	const activeMeterId = data?.meter.id ?? "";
+	const meters = data?.meters ?? [];
+	const readings = data?.readings.items ?? [];
+	const chartReadings = readings.filter(
+		(reading): reading is MeterReadingDto & { difference: number } =>
+			reading.difference !== null,
+	);
 
 	async function handleExport(kind: "csv" | "pdf") {
 		if (!activeMeterId) return;
@@ -114,8 +162,8 @@ export default function MeterDataPage() {
 				title="Meter data"
 				subtitle={
 					data
-						? `Detailed consumption for meter ${data.meterNumber}.`
-						: "View your energy consumption and recorded readings."
+						? `Detailed consumption for meter ${data.meter.meterNumber}.`
+						: "Review readings recorded for your meter."
 				}
 				actions={
 					activeMeterId ? (
@@ -151,12 +199,11 @@ export default function MeterDataPage() {
 					) : undefined
 				}
 			/>
-
-			<section className="meter-chart-card" aria-label="Consumption overview">
+			<section className="meter-chart-card" aria-label="Meter consumption">
 				<div className="meter-chart-head">
 					<div>
-						<h2>Consumption trend</h2>
-						<p>Aggregated consumption for the selected period</p>
+						<h2>Consumption history</h2>
+						<p>Consumption per reading interval for the selected period</p>
 					</div>
 					<div className="meter-periods" role="group" aria-label="Select meter data period">
 						{periods.map((item) => (
@@ -173,9 +220,7 @@ export default function MeterDataPage() {
 					</div>
 				</div>
 				{loading ? (
-					<p className="meter-data-state" role="status">
-						Loading meter data…
-					</p>
+					<p className="meter-data-state" role="status">Loading meter data…</p>
 				) : error ? (
 					<div className="meter-data-error" role="alert">
 						<span>{error}</span>
@@ -183,59 +228,42 @@ export default function MeterDataPage() {
 							Try again
 						</button>
 					</div>
-				) : data && data.current.length > 0 ? (
-					<>
-						<div className="meter-chart-wrap">
-							<svg
-								className="meter-chart"
-								viewBox="0 0 800 260"
-								role="img"
-								aria-label={`Line chart showing consumption over ${period}`}
-								preserveAspectRatio="none"
-							>
-								{[30, 90, 150, 210].map((y) => (
-									<line key={y} x1="24" x2="776" y1={y} y2={y} className="meter-chart-grid" />
-								))}
-								<polyline
-									points={getLine(data.current, max)}
-									className="meter-chart-line meter-chart-line--current"
-								/>
-								{data.current.map((point, index) => {
-									const x =
-										data.current.length === 1
-											? 400
-											: 24 + (index / (data.current.length - 1)) * 752;
-									const y = 220 - (point.consumptionKwh / max) * 190;
-									return (
-										<circle key={point.label} cx={x} cy={y} r="3.5" className="meter-chart-point">
-											<title>{`${point.label}: ${point.consumptionKwh} kWh`}</title>
-										</circle>
-									);
-								})}
-							</svg>
-						</div>
-						<div className="meter-chart-axis">
-							<span>{data.current[0]?.label}</span>
-							<span>{data.current[Math.floor(data.current.length / 2)]?.label}</span>
-							<span>{data.current.at(-1)?.label}</span>
-							<span>kWh</span>
-						</div>
-					</>
+				) : !data ? (
+					<p className="meter-data-state">No meter is associated with this customer.</p>
+				) : chartReadings.length === 0 ? (
+					<p className="meter-data-state">No readings are available for this period.</p>
 				) : (
-					<p className="meter-data-state">No consumption readings recorded for this period.</p>
+					<>
+						<div className="meter-chart-legend">
+							<span><i className="legend-current" /> Consumption (kWh)</span>
+						</div>
+						<AnalyticsLineChart
+							title={`Meter ${data.meter.meterNumber} consumption`}
+							labels={chartReadings.map((reading) => formatTimestamp(reading.timestamp, period))}
+							datasets={[
+								{
+									label: "Consumption",
+									values: chartReadings.map((reading) => reading.difference),
+									color: "#2563eb",
+								},
+							]}
+							unit="kWh"
+						/>
+					</>
 				)}
 			</section>
-
 			<section className="meter-reading-card">
 				<div className="meter-reading-head">
 					<h2>Reading history</h2>
-					<span>{data?.previous.length ?? 0} records</span>
+					<span>
+						Showing {readings.length} of {data?.readings.totalCount ?? 0} records
+					</span>
 				</div>
 				<div className="meter-reading-table-wrap">
 					<table className="meter-reading-table">
 						<thead>
 							<tr>
-								<th>Timestamp</th>
+								<th>Date / time</th>
 								<th>Meter reading (kWh)</th>
 								<th>Consumption (kWh)</th>
 								<th>Notes</th>
@@ -243,22 +271,20 @@ export default function MeterDataPage() {
 						</thead>
 						<tbody>
 							{loading ? (
-								<tr>
-									<td colSpan={4}>Loading readings…</td>
-								</tr>
-							) : data && data.previous.length > 0 ? (
-								data.previous.map((point, idx) => (
-									<tr key={`${point.label}-${idx}`}>
-										<td>{point.label}</td>
-										<td>{point.readingKwh.toLocaleString("en-IN", { maximumFractionDigits: 3 })}</td>
-										<td>{point.consumptionKwh.toFixed(3)}</td>
-										<td>{point.notes}</td>
+								<tr><td colSpan={4}>Loading readings…</td></tr>
+							) : error ? (
+								<tr><td colSpan={4}>Unable to load meter readings.</td></tr>
+							) : readings.length > 0 ? (
+								readings.map((reading) => (
+									<tr key={reading.timestamp}>
+										<td>{formatReadingTimestamp(reading.timestamp)}</td>
+										<td>{reading.value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
+										<td>{reading.difference?.toFixed(2) ?? "—"}</td>
+										<td>{reading.notes ?? "—"}</td>
 									</tr>
 								))
 							) : (
-								<tr>
-									<td colSpan={4}>No individual meter readings found for this period.</td>
-								</tr>
+								<tr><td colSpan={4}>No readings found for this period.</td></tr>
 							)}
 						</tbody>
 					</table>

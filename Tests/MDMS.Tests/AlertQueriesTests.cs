@@ -24,7 +24,7 @@ public sealed class AlertQueriesTests
 
         var admin = NewUser("Zone Admin", Role.ZoneAdmin);
         var owner = NewUser("Meter Owner", Role.EndUser);
-        dbContext.Users.AddRange(admin, owner);
+        dbContext.DomainUsers.AddRange(admin, owner);
         await dbContext.SaveChangesAsync();
 
         var targetZone = NewZone("Target", admin.Id);

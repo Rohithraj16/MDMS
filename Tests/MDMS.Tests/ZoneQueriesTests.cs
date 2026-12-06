@@ -1,4 +1,4 @@
-﻿using MDMS.Application.Common;
+using MDMS.Application.Common;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
@@ -26,7 +26,7 @@ public sealed class ZoneQueriesTests
         var coastalAdmin = NewUser("Coastal Admin", Role.ZoneAdmin);
         var inlandAdmin = NewUser("Inland Admin", Role.ZoneAdmin);
         var inactiveAdmin = NewUser("Inactive Admin", Role.ZoneAdmin);
-        dbContext.Users.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
+        dbContext.DomainUsers.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
         await dbContext.SaveChangesAsync();
 
         var coastalZone = NewZone("Coastal", "South Coast", coastalAdmin.Id, ZoneStatus.Active);
@@ -38,7 +38,7 @@ public sealed class ZoneQueriesTests
         var coastalCustomer = NewUser("Coastal Customer", Role.EndUser, coastalZone.Id);
         var inlandCustomer = NewUser("Inland Customer", Role.EndUser, inlandZone.Id);
         var inactiveCustomer = NewUser("Inactive Customer", Role.EndUser, inactiveZone.Id);
-        dbContext.Users.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
+        dbContext.DomainUsers.AddRange(coastalCustomer, inlandCustomer, inactiveCustomer);
         dbContext.Meters.AddRange(
             NewMeter("COAST-001", coastalCustomer.Id, coastalZone.Id),
             NewMeter("COAST-002", coastalCustomer.Id, coastalZone.Id),
@@ -76,6 +76,15 @@ public sealed class ZoneQueriesTests
         Assert.Equal(3, sortedResult.TotalCount);
         Assert.Equal("Coastal", Assert.Single(sortedResult.Items).Name);
 
+        var adminSearchResult = await queries.GetPagedAsync(new PagedQuery
+        {
+            Search = "inland admin"
+        });
+        var matchedByAdmin = Assert.Single(adminSearchResult.Items);
+        Assert.Equal(inlandZone.Id, matchedByAdmin.Id);
+        Assert.Equal(12.9141m, matchedByAdmin.Latitude);
+        Assert.Equal(74.8560m, matchedByAdmin.Longitude);
+
         var byId = await queries.GetByIdAsync(coastalZone.Id);
         Assert.NotNull(byId);
         Assert.Equal("Coastal Admin", byId.AdminName);
@@ -107,6 +116,8 @@ public sealed class ZoneQueriesTests
         Name = name,
         Location = location,
         Pincode = "575001",
+        Latitude = 12.9141m,
+        Longitude = 74.8560m,
         Description = null,
         AdminUserId = adminUserId,
         Status = status

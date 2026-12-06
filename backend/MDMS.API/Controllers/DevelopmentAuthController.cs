@@ -1,4 +1,4 @@
-using MDMS.API.Security;
+using MDMS.Application.Authentication;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
@@ -42,7 +42,7 @@ public sealed class DevelopmentAuthController(
                 "Unsupported development role.",
                 "role must be end-user, zone, or enterprise."));
 
-        var user = await dbContext.Users.AsNoTracking()
+        var user = await dbContext.DomainUsers.AsNoTracking()
             .SingleOrDefaultAsync(
                 candidate => candidate.Email == email &&
                     candidate.Role == role.Value &&
@@ -56,8 +56,9 @@ public sealed class DevelopmentAuthController(
                 "The seeded account for this role is not available."));
         }
 
-        var (token, expiresAt) = tokenService.CreateToken(user, TokenLifetime);
-        return Ok(new DevelopmentBootstrapResponse(token, expiresAt));
+        var roleName = role.Value == Role.Enterprise ? "EnterpriseAdmin" : role.Value.ToString();
+        var issuedToken = tokenService.CreateToken(user.Id, roleName, user.ZoneId, TokenLifetime);
+        return Ok(new DevelopmentBootstrapResponse(issuedToken.Token, issuedToken.ExpiresAtUtc));
     }
 
     private ProblemDetails CreateProblem(int status, string title, string detail)

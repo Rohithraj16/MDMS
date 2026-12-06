@@ -10,8 +10,12 @@ using MDMS.Application.Settings;
 using MDMS.Application.Dashboards;
 using MDMS.Application.Reports;
 using MDMS.Application.Accounts;
+using MDMS.Application.Authentication;
+using MDMS.Application.Access;
 using MDMS.Application.Email;
 using MDMS.Application.Imports;
+using MDMS.Infrastructure.Authentication;
+using MDMS.Infrastructure.Authorization;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Email;
 using MDMS.Infrastructure.Imports;
@@ -40,7 +44,6 @@ public static class DependencyInjection
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(connectionString));
         services.AddScoped<IZoneQueries, ZoneQueries>();
-        services.AddScoped<IZoneService, ZoneService>();
         services.AddScoped<IMeterQueries, MeterQueries>();
         services.AddScoped<IMeterService, MeterService>();
         services.AddScoped<ICustomerQueries, CustomerQueries>();
@@ -53,9 +56,13 @@ public static class DependencyInjection
         services.AddScoped<IDashboardQueries, DashboardQueries>();
         services.AddScoped<IReportQueries, ReportQueries>();
         services.AddScoped<IAccountService, AccountService>();
-        services.AddScoped<IEmailService, MailKitEmailService>();
         services.AddScoped<ICsvImportService, CsvImportService>();
         services.AddScoped<IUserBulkService, UserBulkService>();
+        services.AddScoped<IZoneManagementService, ZoneManagementService>();
+        services.AddScoped<IPasswordWorkflowService, IdentityPasswordWorkflowService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IEmailSender, MailKitEmailSender>();
+        services.AddScoped<IResourceAccessService, ResourceAccessService>();
 
         return services;
     }

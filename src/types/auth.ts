@@ -11,6 +11,7 @@ export interface AuthUser {
 export interface AuthSession {
   user: AuthUser;
   token: string;
+  expiresAt: string;
 }
 
 export interface LoginResponse {
@@ -21,13 +22,6 @@ export interface LoginResponse {
 
 export interface ForgotPasswordResponse {
   message: string;
-}
-
-export type ResetTokenStatus = "valid" | "expired" | "used" | "invalid";
-
-export interface ResetTokenValidation {
-  isValid: boolean;
-  status: ResetTokenStatus;
 }
 
 export interface PasswordActionResponse {

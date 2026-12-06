@@ -1,3 +1,5 @@
+using MDMS.API.Security;
+using MDMS.Application.Access;
 using MDMS.Application.Common;
 using MDMS.Application.Imports;
 using MDMS.Application.Meters;
@@ -8,12 +10,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/meters")]
 public sealed class MetersController(
     IMeterQueries meterQueries,
     IMeterService meterService,
-    ICsvImportService csvImportService) : ControllerBase
+    ICsvImportService csvImportService,
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<MeterListItemDto>), StatusCodes.Status200OK)]
@@ -38,7 +41,7 @@ public sealed class MetersController(
     }
 
     [HttpPost]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(MeterDetailsDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -52,7 +55,7 @@ public sealed class MetersController(
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(MeterDetailsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -68,7 +71,7 @@ public sealed class MetersController(
     }
 
     [HttpPatch("{id:guid}/status")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(MeterDetailsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -96,7 +99,7 @@ public sealed class MetersController(
     }
 
     [HttpPost("import/preview")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [RequestSizeLimit(2 * 1024 * 1024)]
     [ProducesResponseType(typeof(MeterImportPreviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -115,7 +118,7 @@ public sealed class MetersController(
     }
 
     [HttpPost("import/confirm")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(CsvImportCommitResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(CsvImportCommitResultDto), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CsvImportCommitResultDto>> ConfirmImport(
@@ -128,9 +131,14 @@ public sealed class MetersController(
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(MeterDetailsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MeterDetailsDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
+        var access = await resourceAccessService.CheckMeterAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var meter = await meterQueries.GetByIdAsync(id, cancellationToken);
         if (meter is null) return NotFound(CreateNotFoundProblem(id));
         return Ok(meter);
@@ -139,6 +147,7 @@ public sealed class MetersController(
     [HttpGet("{id:guid}/readings")]
     [ProducesResponseType(typeof(PagedResult<MeterReadingDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PagedResult<MeterReadingDto>>> GetReadings(
         Guid id,
@@ -149,6 +158,10 @@ public sealed class MetersController(
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        var access = await resourceAccessService.CheckMeterAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var readings = await meterQueries.GetReadingsAsync(id, from, to, range, page, pageSize, cancellationToken);
         if (readings is null) return NotFound(CreateNotFoundProblem(id));
         return Ok(readings);

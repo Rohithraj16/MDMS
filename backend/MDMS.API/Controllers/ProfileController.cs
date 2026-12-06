@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using MDMS.API.Validation;
+using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Accounts;
 using Microsoft.AspNetCore.Authorization;
@@ -8,10 +8,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/profile")]
 public sealed class ProfileController(
     IAccountService accountService,
+    IPasswordWorkflowService passwordWorkflowService,
     ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
@@ -75,30 +76,16 @@ public sealed class ProfileController(
             return Unauthorized(new AuthErrorResponse("AUTH_INVALID_TOKEN", "The access token is invalid."));
         }
 
-        var result = await accountService.ChangePasswordAsync(
+        var result = await passwordWorkflowService.ChangePasswordAsync(
             userId,
             request.CurrentPassword,
             request.NewPassword,
             cancellationToken);
-        return result.Code switch
-        {
-            AccountOperationCode.Success => Ok(new { message = "Password changed successfully." }),
-            AccountOperationCode.CurrentPasswordIncorrect => BadRequest(new AuthErrorResponse(
-                "PROFILE_CURRENT_PASSWORD_INCORRECT", "The current password is incorrect.")),
-            AccountOperationCode.InvalidPassword => BadRequest(new AuthErrorResponse(
-                "AUTH_PASSWORD_INVALID", "Password must be at least 8 characters and no more than 72 UTF-8 bytes.")),
-            AccountOperationCode.InactiveUser => Unauthorized(new AuthErrorResponse(
-                "AUTH_ACCOUNT_DEACTIVATED", "This account has been deactivated.")),
-            _ => NotFound(new AuthErrorResponse("AUTH_USER_NOT_FOUND", "The account could not be found."))
-        };
+        return this.ToActionResult(result, "Password changed successfully.");
     }
 }
 
 public sealed record UpdateProfileRequest(
-    [property: Required, MinLength(1), MaxLength(200)] string Name,
-    [property: Required, EmailAddress, MaxLength(320)] string Email,
-    [property: Required, MaxLength(32)] string Phone);
-
-public sealed record ChangePasswordRequest(
-    [property: Required] string CurrentPassword,
-    [property: Required, PasswordRequirements] string NewPassword);
+    [Required, MinLength(1), MaxLength(200)] string Name,
+    [Required, EmailAddress, MaxLength(320)] string Email,
+    [Required, MaxLength(32)] string Phone);

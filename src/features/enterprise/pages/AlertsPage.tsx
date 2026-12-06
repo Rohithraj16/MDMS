@@ -1,289 +1,309 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
-import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
-import StatusBadge from "../../../shared/components/StatusBadge";
-import {
-	getEnterpriseAlerts,
-	getEnterpriseAlertSummary,
-	getEnterpriseZones,
-	updateEnterpriseAlertStatus,
-	type AlertSummaryDto,
-	type EnterpriseAlertItem,
-} from "../services/enterpriseApi";
+import StatusBadge, {
+  type StatusBadgeTone,
+} from "../../../shared/components/StatusBadge";
+import EnterpriseDataTable, {
+  type EnterpriseDataTableColumn,
+} from "../components/EnterpriseDataTable";
+import { useApiRequest } from "../hooks/useApiRequest";
+import { getAlerts, getAlertSummary } from "../services/alertsApi";
+import { updateEnterpriseAlertStatus } from "../services/enterpriseApi";
+import type {
+  AlertDto,
+  AlertSeverity,
+  AlertSeverityFilter,
+  AlertStatus,
+  AlertStatusFilter,
+} from "../types/Enterprise";
 import "./AlertsPage.css";
 
-const severityTone = {
-	Critical: "danger",
-	Warning: "warning",
-	Info: "neutral",
-} as const;
+const PAGE_SIZE = 10;
 
-const statusTone = {
-	Open: "warning",
-	Acknowledged: "neutral",
-	Resolved: "success",
-} as const;
+const severityLabel: Record<AlertSeverity, string> = {
+  0: "Info",
+  1: "Warning",
+  2: "Critical",
+};
+
+const statusLabel: Record<AlertStatus, string> = {
+  0: "Open",
+  1: "Acknowledged",
+  2: "Resolved",
+};
+
+const severityTone: Record<AlertSeverity, StatusBadgeTone> = {
+  0: "neutral",
+  1: "warning",
+  2: "danger",
+};
 
 export default function AlertsPage() {
-	const { error: toastError, success: toastSuccess } = useToast();
-	const [severityFilter, setSeverityFilter] = useState("All");
-	const [statusFilter, setStatusFilter] = useState("All");
-	const [zoneFilter, setZoneFilter] = useState("All");
-	const [zones, setZones] = useState<{ id: string; name: string }[]>([]);
-	const [alerts, setAlerts] = useState<EnterpriseAlertItem[]>([]);
-	const [totalCount, setTotalCount] = useState(0);
-	const [summary, setSummary] = useState<AlertSummaryDto>({ pendingCount: 0, criticalCount: 0 });
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState("");
-	const [busyId, setBusyId] = useState<string | null>(null);
-	const [refreshKey, setRefreshKey] = useState(0);
+  const { error: toastError, success: toastSuccess } = useToast();
+  const [severity, setSeverity] = useState<"" | AlertSeverityFilter>("");
+  const [status, setStatus] = useState<"" | AlertStatusFilter>("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState("createdAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-	useEffect(() => {
-		const controller = new AbortController();
-		getEnterpriseZones(controller.signal)
-			.then((items) => {
-				if (!controller.signal.aborted) setZones(items);
-			})
-			.catch(() => {
-				// handled by main load error if needed
-			});
-		return () => controller.abort();
-	}, []);
+  const requestKey = JSON.stringify([
+    severity,
+    status,
+    search,
+    page,
+    sortBy,
+    sortDir,
+  ]);
+  const alertsRequest = useApiRequest(requestKey, (signal) =>
+    getAlerts(
+      {
+        page,
+        pageSize: PAGE_SIZE,
+        severity: severity || undefined,
+        status: status || undefined,
+        search: search.trim() || undefined,
+        sortBy,
+        sortDir,
+      },
+      signal,
+    ),
+  );
+  const summaryRequest = useApiRequest("alert-summary", (signal) =>
+    getAlertSummary(undefined, signal),
+  );
 
-	useEffect(() => {
-		const controller = new AbortController();
-		setLoading(true);
-		setError("");
-		const zoneId = zoneFilter === "All" ? undefined : zoneFilter;
-		Promise.all([
-			getEnterpriseAlerts(
-				{
-					zoneId,
-					severity: severityFilter === "All" ? undefined : severityFilter,
-					status: statusFilter === "All" ? undefined : statusFilter,
-					page: 1,
-					pageSize: 100,
-				},
-				controller.signal,
-			),
-			getEnterpriseAlertSummary(zoneId, controller.signal),
-		])
-			.then(([alertsPage, summaryData]) => {
-				if (!controller.signal.aborted) {
-					setAlerts(alertsPage.items);
-					setTotalCount(alertsPage.totalCount);
-					setSummary(summaryData);
-				}
-			})
-			.catch((err: unknown) => {
-				if (!controller.signal.aborted) setError(getErrorMessage(err));
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) setLoading(false);
-			});
+  async function handleStatusChange(
+    alert: AlertDto,
+    nextStatus: AlertStatusFilter,
+  ) {
+    setBusyId(alert.id);
+    try {
+      await updateEnterpriseAlertStatus(alert.id, nextStatus);
+      toastSuccess(`Alert ${alert.meterNumber} marked as ${nextStatus}.`);
+      alertsRequest.retry();
+      summaryRequest.retry();
+    } catch (err: unknown) {
+      toastError(getErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
-		return () => controller.abort();
-	}, [severityFilter, statusFilter, zoneFilter, refreshKey]);
+  const columns: EnterpriseDataTableColumn<AlertDto>[] = [
+    { key: "id", header: "Alert ID" },
+    { key: "meterNumber", header: "Meter ID" },
+    { key: "zoneName", header: "Zone", sortBy: "zoneName" },
+    { key: "title", header: "Alert" },
+    {
+      key: "severity",
+      header: "Severity",
+      sortBy: "severity",
+      render: (alert) => (
+        <StatusBadge
+          label={severityLabel[alert.severity]}
+          tone={severityTone[alert.severity]}
+        />
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortBy: "status",
+      render: (alert) => (
+        <StatusBadge
+          label={statusLabel[alert.status]}
+          tone={alert.status === 2 ? "success" : "warning"}
+        />
+      ),
+    },
+    {
+      key: "createdAt",
+      header: "Reported At",
+      sortBy: "createdAt",
+      render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
+    },
+    {
+      key: "id",
+      id: "actions",
+      header: "Action",
+      render: (alert) => {
+        const disabled = busyId === alert.id;
+        return (
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {alert.status !== 1 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Acknowledged")}
+              >
+                Acknowledge
+              </button>
+            )}
+            {alert.status !== 2 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Resolved")}
+              >
+                Resolve
+              </button>
+            )}
+            {alert.status === 2 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Open")}
+              >
+                Reopen
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
 
-	const handleStatusChange = useCallback(
-		async (
-			alert: EnterpriseAlertItem,
-			nextStatus: "Open" | "Acknowledged" | "Resolved",
-		) => {
-			setBusyId(alert.id);
-			try {
-				await updateEnterpriseAlertStatus(alert.id, nextStatus);
-				setRefreshKey((k) => k + 1);
-				toastSuccess(`Alert marked as ${nextStatus}.`);
-			} catch (err: unknown) {
-				toastError(getErrorMessage(err));
-			} finally {
-				setBusyId(null);
-			}
-		},
-		[toastError, toastSuccess],
-	);
+  return (
+    <div className="alerts-page">
+      <PageHeader
+        title="Enterprise Alerts"
+        subtitle="Monitor and update alerts reported across enterprise zones."
+      />
 
-	const columns = useMemo<DataTableColumn<EnterpriseAlertItem>[]>(
-		() => [
-			{ key: "title", header: "Alert Type", sortable: true },
-			{ key: "meterNumber", header: "Meter", sortable: true },
-			{ key: "zoneName", header: "Zone", sortable: true },
-			{
-				key: "severity",
-				header: "Severity",
-				render: (row) => (
-					<StatusBadge label={row.severity} tone={severityTone[row.severity]} />
-				),
-			},
-			{
-				key: "status",
-				header: "Status",
-				render: (row) => (
-					<StatusBadge label={row.status} tone={statusTone[row.status]} />
-				),
-			},
-			{
-				key: "createdAt",
-				header: "Reported At",
-				sortable: true,
-				render: (row) =>
-					new Date(row.createdAt).toLocaleString("en-IN", {
-						day: "numeric",
-						month: "short",
-						year: "numeric",
-						hour: "2-digit",
-						minute: "2-digit",
-					}),
-			},
-			{
-				key: "id",
-				header: "Action",
-				sortable: false,
-				render: (row) => (
-					<button
-						type="button"
-						className="alerts-reset-button"
-						disabled={busyId === row.id}
-						onClick={() =>
-							void handleStatusChange(
-								row,
-								row.status === "Resolved" ? "Open" : "Resolved",
-							)
-						}
-					>
-						{busyId === row.id
-							? "Saving…"
-							: row.status === "Resolved"
-								? "Reopen"
-								: "Resolve"}
-					</button>
-				),
-			},
-		],
-		[busyId, handleStatusChange],
-	);
+      <section className="alerts-stats-grid">
+        <StatCard
+          label="Alerts matching filters"
+          value={alertsRequest.data?.totalCount.toLocaleString("en-IN") ?? "…"}
+          description="Server-filtered alert records"
+          icon="🔔"
+          accent="blue"
+        />
+        <StatCard
+          label="Critical Alerts"
+          value={summaryRequest.data?.criticalCount.toLocaleString("en-IN") ?? "…"}
+          description="Unresolved critical alerts"
+          icon="🚨"
+          accent="red"
+        />
+        <StatCard
+          label="Pending Alerts"
+          value={summaryRequest.data?.pendingCount.toLocaleString("en-IN") ?? "…"}
+          description="Open alerts"
+          icon="⚠️"
+          accent="orange"
+        />
+      </section>
 
-	return (
-		<div className="alerts-page">
-			<PageHeader
-				title="Enterprise Alerts"
-				subtitle="Monitor and review alerts reported across all enterprise zones."
-			/>
+      {summaryRequest.error && (
+        <p role="alert">Alert summary could not be loaded: {summaryRequest.error}</p>
+      )}
 
-			<section className="alerts-stats-grid">
-				<StatCard
-					label="Matching Alerts"
-					value={totalCount}
-					description="Filtered records"
-					icon="🔔"
-					accent="blue"
-				/>
-				<StatCard
-					label="Critical Alerts"
-					value={summary.criticalCount}
-					description="Unresolved critical alerts"
-					icon="🚨"
-					accent="red"
-				/>
-				<StatCard
-					label="Open Alerts"
-					value={summary.pendingCount}
-					description="Awaiting resolution"
-					icon="⚠️"
-					accent="orange"
-				/>
-			</section>
+      <section className="alerts-content-card">
+        <div className="alerts-content-header">
+          <div>
+            <h2>Alert Records</h2>
+            <p>Filter severity and status; sorting and paging are server-side.</p>
+          </div>
+          {alertsRequest.data && (
+            <span className="alerts-record-count">
+              {alertsRequest.data.totalCount.toLocaleString("en-IN")} alerts
+            </span>
+          )}
+        </div>
 
-			<section className="alerts-content-card">
-				<div className="alerts-content-header">
-					<div>
-						<h2>Alert Records</h2>
-						<p>Review alerts, their severity and current resolution status.</p>
-					</div>
-					<span className="alerts-record-count">
-						{alerts.length} of {totalCount} alerts
-					</span>
-				</div>
+        <div className="alerts-filters">
+          <div className="alerts-filter-field">
+            <label htmlFor="alert-severity">Severity</label>
+            <select
+              id="alert-severity"
+              value={severity}
+              onChange={(event) => {
+                setSeverity(event.target.value as "" | AlertSeverityFilter);
+                setPage(1);
+              }}
+            >
+              <option value="">All severities</option>
+              <option value="Info">Info</option>
+              <option value="Warning">Warning</option>
+              <option value="Critical">Critical</option>
+            </select>
+          </div>
+          <div className="alerts-filter-field">
+            <label htmlFor="alert-status">Status</label>
+            <select
+              id="alert-status"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as "" | AlertStatusFilter);
+                setPage(1);
+              }}
+            >
+              <option value="">All statuses</option>
+              <option value="Open">Open</option>
+              <option value="Acknowledged">Acknowledged</option>
+              <option value="Resolved">Resolved</option>
+            </select>
+          </div>
+          <div className="alerts-filter-field">
+            <label htmlFor="alert-search">Search</label>
+            <input
+              id="alert-search"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="alerts-reset-button"
+            onClick={() => {
+              setSeverity("");
+              setStatus("");
+              setSearch("");
+              setPage(1);
+            }}
+          >
+            Reset Filters
+          </button>
+        </div>
 
-				<div className="alerts-filters">
-					<div className="alerts-filter-field">
-						<label htmlFor="alert-severity">Severity</label>
-						<select
-							id="alert-severity"
-							value={severityFilter}
-							onChange={(event) => setSeverityFilter(event.target.value)}
-						>
-							<option value="All">All Severities</option>
-							<option value="Critical">Critical</option>
-							<option value="Warning">Warning</option>
-							<option value="Info">Info</option>
-						</select>
-					</div>
-
-					<div className="alerts-filter-field">
-						<label htmlFor="alert-status">Status</label>
-						<select
-							id="alert-status"
-							value={statusFilter}
-							onChange={(event) => setStatusFilter(event.target.value)}
-						>
-							<option value="All">All Statuses</option>
-							<option value="Open">Open</option>
-							<option value="Acknowledged">Acknowledged</option>
-							<option value="Resolved">Resolved</option>
-						</select>
-					</div>
-
-					<div className="alerts-filter-field">
-						<label htmlFor="alert-zone">Zone</label>
-						<select
-							id="alert-zone"
-							value={zoneFilter}
-							onChange={(event) => setZoneFilter(event.target.value)}
-						>
-							<option value="All">All Zones</option>
-							{zones.map((zone) => (
-								<option key={zone.id} value={zone.id}>
-									{zone.name}
-								</option>
-							))}
-						</select>
-					</div>
-
-					<button
-						type="button"
-						className="alerts-reset-button"
-						onClick={() => {
-							setSeverityFilter("All");
-							setStatusFilter("All");
-							setZoneFilter("All");
-						}}
-					>
-						Reset Filters
-					</button>
-				</div>
-
-				{error && (
-					<p role="alert" style={{ color: "var(--danger-text, #b91c1c)" }}>
-						{error}
-					</p>
-				)}
-
-				{loading ? (
-					<p role="status">Loading alerts…</p>
-				) : (
-					<DataTable
-						data={alerts}
-						columns={columns}
-						getRowKey={(row) => row.id}
-						pageSize={10}
-					/>
-				)}
-			</section>
-		</div>
-	);
+        {alertsRequest.isLoading ? (
+          <p role="status">Loading alerts…</p>
+        ) : alertsRequest.error ? (
+          <div role="alert">
+            <p>{alertsRequest.error}</p>
+            <button type="button" onClick={alertsRequest.retry}>Try again</button>
+          </div>
+        ) : alertsRequest.data ? (
+          <EnterpriseDataTable
+            data={alertsRequest.data.items}
+            columns={columns}
+            getRowKey={(alert) => alert.id}
+            page={page}
+            pageSize={PAGE_SIZE}
+            totalCount={alertsRequest.data.totalCount}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            isLoading={alertsRequest.isLoading}
+            onPageChange={setPage}
+            onSortChange={(nextSortBy, nextSortDir) => {
+              setSortBy(nextSortBy);
+              setSortDir(nextSortDir);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <p role="status">No alert data is available.</p>
+        )}
+      </section>
+    </div>
+  );
 }

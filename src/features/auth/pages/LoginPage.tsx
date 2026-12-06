@@ -91,19 +91,11 @@ function getLoginErrorMessage(error: unknown): string {
 	if (axios.isAxiosError(error)) {
 		const responseData: unknown = error.response?.data;
 		if (typeof responseData === "object" && responseData !== null) {
-			if ("errorCode" in responseData && typeof responseData.errorCode === "string") {
-				switch (responseData.errorCode) {
-					case "AUTH_UNKNOWN_EMAIL":
-						return "No account was found with that email address.";
-					case "AUTH_WRONG_PASSWORD":
-						return "The password is incorrect. Please try again.";
-					case "AUTH_ACCOUNT_DEACTIVATED":
-						return "This account has been deactivated. Contact your administrator.";
-				}
+			if ("detail" in responseData && typeof responseData.detail === "string") {
+				return responseData.detail;
 			}
-
-			if ("message" in responseData && typeof responseData.message === "string") {
-				return responseData.message;
+			if ("title" in responseData && typeof responseData.title === "string") {
+				return responseData.title;
 			}
 		}
 	}

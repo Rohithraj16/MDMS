@@ -1,7 +1,9 @@
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
 using MDMS.Infrastructure.Persistence.Seed;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +33,7 @@ public sealed class AuthenticationPersistenceTests
             Role = Role.EndUser,
             CreatedAt = createdAt
         };
-        dbContext.Users.Add(user);
+        dbContext.DomainUsers.Add(user);
         await dbContext.SaveChangesAsync();
 
         Assert.Equal("user@example.test", user.Email);
@@ -66,9 +68,9 @@ public sealed class AuthenticationPersistenceTests
         await using var dbContext = new ApplicationDbContext(options);
         await dbContext.Database.EnsureCreatedAsync();
 
-        dbContext.Users.Add(NewUser("duplicate@example.test"));
+        dbContext.DomainUsers.Add(NewUser("duplicate@example.test"));
         await dbContext.SaveChangesAsync();
-        dbContext.Users.Add(NewUser("DUPLICATE@EXAMPLE.TEST"));
+        dbContext.DomainUsers.Add(NewUser("DUPLICATE@EXAMPLE.TEST"));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => dbContext.SaveChangesAsync());
     }
@@ -78,24 +80,27 @@ public sealed class AuthenticationPersistenceTests
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var demoPassword = Guid.NewGuid().ToString("N");
+        var demoPassword = $"SafeDemo!A1{Guid.NewGuid():N}";
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Authentication:DemoSeedPassword"] = demoPassword
+                ["Seed:DefaultPassword"] = demoPassword
             })
             .Build();
-        await using var services = new ServiceCollection()
-            .AddSingleton<IConfiguration>(configuration)
-            .AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection))
-            .BuildServiceProvider();
+        var serviceCollection = new ServiceCollection();
+        serviceCollection.AddSingleton<IConfiguration>(configuration);
+        serviceCollection.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        serviceCollection.AddIdentityCore<ApplicationUser>()
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<ApplicationDbContext>();
+        await using var services = serviceCollection.BuildServiceProvider();
 
         await using (var scope = services.CreateAsyncScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             await dbContext.Database.EnsureCreatedAsync();
             var admin = NewUser("zone.admin@example.test", Role.ZoneAdmin);
-            dbContext.Users.Add(admin);
+            dbContext.DomainUsers.Add(admin);
             await dbContext.SaveChangesAsync();
             dbContext.Zones.AddRange(
                 NewZone("Alpha", admin.Id),
@@ -108,24 +113,75 @@ public sealed class AuthenticationPersistenceTests
 
         await using var resultScope = services.CreateAsyncScope();
         var resultContext = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var demoUsers = await resultContext.Users
+        var userManager = resultScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var demoUsers = await resultContext.DomainUsers
             .Where(user => user.Email.EndsWith("@mdms.example.test"))
             .ToListAsync();
 
         Assert.Equal(1, demoUsers.Count(user => user.Role == Role.Enterprise));
         Assert.Equal(2, demoUsers.Count(user => user.Role == Role.ZoneAdmin));
         Assert.Equal(4, demoUsers.Count(user => user.Role == Role.EndUser));
+        Assert.Equal(7, await resultContext.Users.CountAsync());
+
+        var identityEnterprise = await userManager.FindByEmailAsync("enterprise.demo@mdms.example.test");
+        Assert.NotNull(identityEnterprise);
+        Assert.True(await userManager.CheckPasswordAsync(identityEnterprise, demoPassword));
+        Assert.True(await userManager.IsInRoleAsync(identityEnterprise, "EnterpriseAdmin"));
+        Assert.Single(await userManager.GetUsersInRoleAsync("EnterpriseAdmin"));
+        Assert.Collection(
+            await userManager.GetUsersInRoleAsync("ZoneAdmin"),
+            _ => { },
+            _ => { });
+        Assert.Collection(
+            await userManager.GetUsersInRoleAsync("EndUser"),
+            _ => { },
+            _ => { },
+            _ => { },
+            _ => { });
         Assert.All(demoUsers, user =>
         {
             Assert.StartsWith("$2", user.PasswordHash);
-            Assert.True(BCrypt.Net.BCrypt.Verify(demoPassword, user.PasswordHash));
         });
+        Assert.True(await resultContext.Zones.AnyAsync(zone => zone.Name == "Alpha"));
+        Assert.True(await resultContext.Zones.AnyAsync(zone => zone.Name == "Beta"));
+        Assert.Single(await resultContext.Zones.Where(zone => zone.Name == "Mangalore").ToListAsync());
+        Assert.Single(await resultContext.Zones.Where(zone => zone.Name == "Udupi").ToListAsync());
 
         var demoZoneAdmins = demoUsers.Where(user => user.Role == Role.ZoneAdmin).ToArray();
         Assert.Equal(2, demoZoneAdmins.Select(user => user.ZoneId).Distinct().Count());
         var deactivated = Assert.Single(demoUsers, user => !user.IsActive);
         Assert.NotNull(deactivated.DeactivatedAt);
         Assert.Equal(TimeSpan.Zero, deactivated.DeactivatedAt!.Value.Offset);
+        var deactivatedIdentity = await userManager.FindByIdAsync(deactivated.Id.ToString());
+        Assert.NotNull(deactivatedIdentity);
+        Assert.False(deactivatedIdentity.IsActive);
+        Assert.True(deactivatedIdentity.LockoutEnabled);
+
+        var activeCustomerIds = demoUsers
+            .Where(user => user.Role == Role.EndUser && user.IsActive)
+            .Select(user => user.Id)
+            .ToArray();
+        var demoMeters = await resultContext.Meters
+            .Include(meter => meter.Readings)
+            .Where(meter => activeCustomerIds.Contains(meter.OwnerUserId))
+            .ToListAsync();
+        Assert.Equal(6, demoMeters.Count);
+        Assert.All(demoMeters, meter =>
+        {
+            Assert.Equal(MeterStatus.Active, meter.Status);
+            Assert.Equal(36, meter.Readings.Count);
+            Assert.All(meter.Readings, reading =>
+                Assert.Equal(MeterReadingSource.Automatic, reading.Source));
+        });
+        var allCustomerIds = demoUsers
+            .Where(user => user.Role == Role.EndUser)
+            .Select(user => user.Id)
+            .ToArray();
+        foreach (var customerId in allCustomerIds)
+        {
+            var meterCount = await resultContext.Meters.CountAsync(meter => meter.OwnerUserId == customerId);
+            Assert.True(meterCount >= 2);
+        }
     }
 
     private static User NewUser(string email, Role role = Role.EndUser) => new()

@@ -116,6 +116,23 @@
   overflow-wrap: anywhere;
 }
 
+.zone-overview-map {
+  grid-column: 1 / -1;
+}
+
+.zone-overview-map__empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed var(--control-border, var(--border-color, #cbd5e1));
+  border-radius: 10px;
+  background: var(--surface-subtle, #f8fafc);
+  color: var(--text-secondary, #64748b);
+  font-size: 13px;
+}
+
 .zone-details-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

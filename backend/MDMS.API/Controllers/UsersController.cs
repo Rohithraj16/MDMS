@@ -1,3 +1,4 @@
+using MDMS.API.Security;
 using MDMS.Application.Common;
 using MDMS.Application.Users;
 using MDMS.Domain.Enums;
@@ -7,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,Enterprise")]
+[Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
 [Route("api/users")]
 public sealed class UsersController(
     IUserQueries userQueries,
@@ -28,7 +29,7 @@ public sealed class UsersController(
     }
 
     [HttpGet("status-summary")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(UserStatusSummaryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<UserStatusSummaryDto>> GetStatusSummary(
