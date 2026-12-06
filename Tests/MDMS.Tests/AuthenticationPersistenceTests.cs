@@ -31,7 +31,7 @@ public sealed class AuthenticationPersistenceTests
             Role = Role.EndUser,
             CreatedAt = createdAt
         };
-        dbContext.Users.Add(user);
+        dbContext.DomainUsers.Add(user);
         await dbContext.SaveChangesAsync();
 
         Assert.Equal("user@example.test", user.Email);
@@ -66,9 +66,9 @@ public sealed class AuthenticationPersistenceTests
         await using var dbContext = new ApplicationDbContext(options);
         await dbContext.Database.EnsureCreatedAsync();
 
-        dbContext.Users.Add(NewUser("duplicate@example.test"));
+        dbContext.DomainUsers.Add(NewUser("duplicate@example.test"));
         await dbContext.SaveChangesAsync();
-        dbContext.Users.Add(NewUser("DUPLICATE@EXAMPLE.TEST"));
+        dbContext.DomainUsers.Add(NewUser("DUPLICATE@EXAMPLE.TEST"));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => dbContext.SaveChangesAsync());
     }
@@ -95,7 +95,7 @@ public sealed class AuthenticationPersistenceTests
             var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             await dbContext.Database.EnsureCreatedAsync();
             var admin = NewUser("zone.admin@example.test", Role.ZoneAdmin);
-            dbContext.Users.Add(admin);
+            dbContext.DomainUsers.Add(admin);
             await dbContext.SaveChangesAsync();
             dbContext.Zones.AddRange(
                 NewZone("Alpha", admin.Id),
@@ -108,7 +108,7 @@ public sealed class AuthenticationPersistenceTests
 
         await using var resultScope = services.CreateAsyncScope();
         var resultContext = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var demoUsers = await resultContext.Users
+        var demoUsers = await resultContext.DomainUsers
             .Where(user => user.Email.EndsWith("@mdms.example.test"))
             .ToListAsync();
 

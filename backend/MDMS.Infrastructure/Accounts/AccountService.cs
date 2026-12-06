@@ -25,7 +25,7 @@ public sealed class AccountService(
     public async Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = User.NormalizeEmail(email);
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .SingleOrDefaultAsync(candidate => candidate.Email == normalizedEmail, cancellationToken);
         if (user is null || !user.IsActive)
         {
@@ -157,7 +157,7 @@ public sealed class AccountService(
             return new AccountOperationResult(ToOperationCode(status));
         }
 
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .SingleOrDefaultAsync(candidate => candidate.Id == resetToken.UserId, cancellationToken);
         if (user is null)
         {
@@ -182,7 +182,7 @@ public sealed class AccountService(
         string phone,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
         if (user is null)
         {
@@ -195,7 +195,7 @@ public sealed class AccountService(
         }
 
         var normalizedEmail = User.NormalizeEmail(email);
-        var emailInUse = await dbContext.Users.AnyAsync(
+        var emailInUse = await dbContext.DomainUsers.AnyAsync(
             candidate => candidate.Id != userId && candidate.Email == normalizedEmail,
             cancellationToken);
         if (emailInUse)
@@ -216,7 +216,7 @@ public sealed class AccountService(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .AsNoTracking()
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
         if (user is null)
@@ -245,7 +245,7 @@ public sealed class AccountService(
             return new AccountOperationResult(AccountOperationCode.InvalidPassword);
         }
 
-        var user = await dbContext.Users
+        var user = await dbContext.DomainUsers
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
         if (user is null)
         {

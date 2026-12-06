@@ -32,7 +32,7 @@ public sealed class DashboardQueriesTests
         await dbContext.Database.UseTransactionAsync(transaction);
 
         var zoneAdmin = NewUser("Zone Admin", null);
-        dbContext.Users.Add(zoneAdmin);
+        dbContext.DomainUsers.Add(zoneAdmin);
         await dbContext.SaveChangesAsync();
 
         var zone = new Zone
@@ -56,7 +56,7 @@ public sealed class DashboardQueriesTests
             InstalledDate = DateTimeOffset.UtcNow,
             TariffCategory = TariffCategory.Residential
         };
-        dbContext.Users.Add(customer);
+        dbContext.DomainUsers.Add(customer);
         dbContext.Meters.Add(meter);
         await dbContext.SaveChangesAsync();
 

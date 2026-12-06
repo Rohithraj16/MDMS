@@ -44,7 +44,7 @@ public static class DataSeeder
                 $"admin.{definition.Slug}@mdms.example.test"))
             .ToList();
         allUsers.AddRange(zoneAdmins);
-        dbContext.Users.AddRange(allUsers);
+        dbContext.DomainUsers.AddRange(allUsers);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var zones = zoneDefinitions.Select((definition, index) => new Zone
@@ -81,7 +81,7 @@ public static class DataSeeder
             customersByZone.Add(customersForZone);
         }
 
-        dbContext.Users.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
+        dbContext.DomainUsers.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var customers = customersByZone.SelectMany(zoneCustomers => zoneCustomers).ToList();

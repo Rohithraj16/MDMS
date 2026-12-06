@@ -28,7 +28,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<User> customers = dbContext.Users.AsNoTracking()
+        IQueryable<User> customers = dbContext.DomainUsers.AsNoTracking()
             .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id)
             .Where(user => user.Role == Role.EndUser);
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -64,7 +64,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
 
     public async Task<CustomerDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var customer = await dbContext.Users.AsNoTracking()
+        var customer = await dbContext.DomainUsers.AsNoTracking()
             .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id)
             .Where(user => user.Id == id && user.Role == Role.EndUser)
             .Select(user => new

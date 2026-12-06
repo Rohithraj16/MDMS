@@ -40,6 +40,8 @@ The API fails during startup if any JWT setting is missing or invalid. User Secr
 
 The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login returns distinct error codes for unknown email, incorrect password, and deactivated accounts.
 
+ASP.NET Core Identity stores its accounts and roles in the `AspNet*` tables. The existing Phase 1 `Users` table and seeded records are retained and are not automatically converted to Identity accounts. The Identity migration adds the three standard roles and the nullable `ApplicationUser.ZoneId` relationship to `Zones`.
+
 ## Development email
 
 Create a free test mailbox at [Ethereal Email](https://ethereal.email/create), then save its SMTP credentials locally:

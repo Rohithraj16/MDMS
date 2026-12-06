@@ -279,7 +279,7 @@ public static class AuthenticationSeeder
         CancellationToken cancellationToken)
     {
         var normalizedEmail = User.NormalizeEmail(email);
-        var existing = await dbContext.Users
+        var existing = await dbContext.DomainUsers
             .SingleOrDefaultAsync(user => user.Email == normalizedEmail, cancellationToken);
         if (existing is not null)
         {
@@ -298,7 +298,7 @@ public static class AuthenticationSeeder
             CreatedAt = now,
             DeactivatedAt = isActive ? null : now
         };
-        dbContext.Users.Add(user);
+        dbContext.DomainUsers.Add(user);
         return user;
     }
 }

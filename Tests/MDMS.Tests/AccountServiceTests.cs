@@ -20,7 +20,7 @@ public sealed class AccountServiceTests
     {
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("reset@example.test");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
 
         await fixture.Service.RequestPasswordResetAsync("RESET@example.test");
@@ -49,7 +49,7 @@ public sealed class AccountServiceTests
     {
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("reset@example.test");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
         await fixture.Service.RequestPasswordResetAsync(user.Email);
         var token = fixture.Email.GetResetToken();
@@ -57,7 +57,7 @@ public sealed class AccountServiceTests
         var reset = await fixture.Service.ResetPasswordAsync(token, "new-password-123");
         var invalidPassword = await fixture.Service.ResetPasswordAsync(token, "short");
         var reuse = await fixture.Service.ResetPasswordAsync(token, "another-password-123");
-        var refreshedUser = await fixture.DbContext.Users.SingleAsync();
+        var refreshedUser = await fixture.DbContext.DomainUsers.SingleAsync();
 
         Assert.Equal(AccountOperationCode.Success, reset.Code);
         Assert.Equal(AccountOperationCode.InvalidPassword, invalidPassword.Code);
@@ -80,13 +80,13 @@ public sealed class AccountServiceTests
     {
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("profile@example.test");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
 
         var profile = await fixture.Service.UpdateProfileAsync(
             user.Id, " Updated Name ", " NEW@Example.Test ", " +123456789 ");
         var otherUser = NewUser("existing@example.test");
-        fixture.DbContext.Users.Add(otherUser);
+        fixture.DbContext.DomainUsers.Add(otherUser);
         await fixture.DbContext.SaveChangesAsync();
         var duplicateEmail = await fixture.Service.UpdateProfileAsync(
             user.Id, "Updated Name", otherUser.Email, "+123456789");
@@ -101,7 +101,7 @@ public sealed class AccountServiceTests
         Assert.Equal(AccountOperationCode.EmailAlreadyInUse, duplicateEmail.Code);
         Assert.Equal(AccountOperationCode.CurrentPasswordIncorrect, incorrectPassword.Code);
         Assert.Equal(AccountOperationCode.Success, changedPassword.Code);
-        var savedUser = await fixture.DbContext.Users.SingleAsync(candidate => candidate.Id == user.Id);
+        var savedUser = await fixture.DbContext.DomainUsers.SingleAsync(candidate => candidate.Id == user.Id);
         Assert.True(BCrypt.Net.BCrypt.Verify("new-password-123", savedUser.PasswordHash));
     }
 
@@ -110,7 +110,7 @@ public sealed class AccountServiceTests
     {
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("profile@example.test");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
 
         var result = await fixture.Service.GetProfileAsync(user.Id);

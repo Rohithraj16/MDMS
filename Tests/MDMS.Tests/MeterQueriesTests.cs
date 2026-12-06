@@ -21,7 +21,7 @@ public sealed class MeterQueriesTests
         await dbContext.Database.EnsureCreatedAsync();
 
         var admin = NewUser("Admin", Role.ZoneAdmin);
-        dbContext.Users.Add(admin);
+        dbContext.DomainUsers.Add(admin);
         await dbContext.SaveChangesAsync();
         var targetZone = NewZone("Target", admin.Id);
         var otherZone = NewZone("Other", admin.Id);
@@ -29,7 +29,7 @@ public sealed class MeterQueriesTests
         await dbContext.SaveChangesAsync();
         var targetOwner = NewUser("Target Owner", Role.EndUser, targetZone.Id);
         var otherOwner = NewUser("Other Owner", Role.EndUser, otherZone.Id);
-        dbContext.Users.AddRange(targetOwner, otherOwner);
+        dbContext.DomainUsers.AddRange(targetOwner, otherOwner);
         var otherMeter = NewMeter("OTHER-1", otherOwner.Id, otherZone.Id);
         dbContext.Meters.AddRange(NewMeter("TARGET-1", targetOwner.Id, targetZone.Id),
             NewMeter("TARGET-2", targetOwner.Id, targetZone.Id), otherMeter);
