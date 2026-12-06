@@ -1,4 +1,5 @@
 import http from "../../../services/http";
+import { getScopedConsumption } from "../../../services/consumptionService";
 import type {
 	ConsumptionPointDto,
 	EndUserDashboardDto,
@@ -21,9 +22,5 @@ export async function getConsumption(
 	range: Period,
 	signal?: AbortSignal,
 ): Promise<ConsumptionPointDto[]> {
-	const { data } = await http.get<ConsumptionPointDto[]>(
-		"/api/dashboard/consumption",
-		{ params: { scope: "user", id: userId, range }, signal },
-	);
-	return data;
+	return getScopedConsumption("user", userId, range, signal);
 }

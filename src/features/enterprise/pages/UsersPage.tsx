@@ -3,6 +3,7 @@ import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import Tabs from "../../../shared/components/Tabs";
+import { AnalyticsDoughnutChart } from "../../../shared/components/AnalyticsCharts";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
@@ -117,14 +118,6 @@ export default function UsersPage() {
   );
 
   const summary = summaryRequest.data;
-  const totalStatusCount =
-    (summary?.active ?? 0) + (summary?.deactivated ?? 0);
-  const activePercentage =
-    totalStatusCount > 0 ? ((summary?.active ?? 0) / totalStatusCount) * 100 : 0;
-  const donutBackground =
-    totalStatusCount === 0
-      ? "var(--surface-bg, #e5e7eb)"
-      : `conic-gradient(#2563eb 0% ${activePercentage}%, #f59e0b ${activePercentage}% 100%)`;
 
   const tabs = [
     { value: "admins" as const, label: "Admins" },
@@ -190,40 +183,12 @@ export default function UsersPage() {
           </div>
         ) : summary ? (
           <div className="users-chart-content">
-            <div className="users-donut-wrapper">
-              <div
-                className="users-donut"
-                style={{ background: donutBackground }}
-                role="img"
-                aria-label={`${summary.active} active and ${summary.deactivated} inactive users in ${summary.year}`}
-              >
-                <div className="users-donut-center">
-                  <strong>{totalStatusCount.toLocaleString("en-IN")}</strong>
-                  <span>Total Users</span>
-                </div>
-              </div>
-            </div>
-            <div className="users-chart-legend">
-              <div className="users-legend-item">
-                <span className="users-legend-dot active" />
-                <div>
-                  <span>Active Users</span>
-                  <strong>{summary.active.toLocaleString("en-IN")}</strong>
-                </div>
-                <b>{activePercentage.toFixed(1)}%</b>
-              </div>
-              <div className="users-legend-item">
-                <span className="users-legend-dot deactivated" />
-                <div>
-                  <span>Inactive Users</span>
-                  <strong>{summary.deactivated.toLocaleString("en-IN")}</strong>
-                </div>
-                <b>{(100 - activePercentage).toFixed(1)}%</b>
-              </div>
-              <div className="users-chart-footnote">
-                Account distribution for {summary.year}
-              </div>
-            </div>
+            <AnalyticsDoughnutChart
+              title={`Account status for ${summary.year}`}
+              labels={["Active users", "Inactive users"]}
+              values={[summary.active, summary.deactivated]}
+              colors={["#2563eb", "#f59e0b"]}
+            />
           </div>
         ) : (
           <p role="status">No account summary is available.</p>

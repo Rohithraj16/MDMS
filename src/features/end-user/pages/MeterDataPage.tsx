@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getErrorMessage } from "../../../services/http";
+import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
 import { getMeterReadings, getMeters } from "../services/billingApi";
 import type {
@@ -20,16 +21,8 @@ const periods: { value: MeterReadingRange; label: string }[] = [
 	{ value: "day", label: "Day" },
 	{ value: "week", label: "Week" },
 	{ value: "month", label: "Month" },
+	{ value: "year", label: "Year" },
 ];
-
-function getLine(points: MeterReadingDto[], max: number) {
-	return points.map((point, index) => {
-		const x = points.length === 1 ? 400 : 24 + (index / (points.length - 1)) * 752;
-		const consumption = point.difference ?? 0;
-		const y = 220 - (consumption / max) * 190;
-		return `${x},${y}`;
-	}).join(" ");
-}
 
 function formatTimestamp(value: string, range: MeterReadingRange) {
 	const date = new Date(value);
@@ -111,9 +104,9 @@ export default function MeterDataPage() {
 	}, [attempt, period, requestKey, userId]);
 
 	const readings = data?.readings.items ?? [];
-	const max = Math.max(
-		1,
-		...readings.map((reading) => reading.difference ?? 0),
+	const chartReadings = readings.filter(
+		(reading): reading is MeterReadingDto & { difference: number } =>
+			reading.difference !== null,
 	);
 
 	return (
@@ -157,48 +150,34 @@ export default function MeterDataPage() {
 					</div>
 				) : !data ? (
 					<p className="meter-data-state">No meter is associated with this customer.</p>
-				) : readings.length === 0 ? (
+				) : chartReadings.length === 0 ? (
 					<p className="meter-data-state">No readings are available for this period.</p>
 				) : (
 					<>
 						<div className="meter-chart-legend">
 							<span><i className="legend-current" /> Consumption (kWh)</span>
 						</div>
-						<div className="meter-chart-wrap">
-							<svg
-								className="meter-chart"
-								viewBox="0 0 800 260"
-								role="img"
-								aria-label={`Meter consumption over ${period}`}
-								preserveAspectRatio="none"
-							>
-								{[30, 90, 150, 210].map((y) => (
-									<line key={y} x1="24" x2="776" y1={y} y2={y} className="meter-chart-grid" />
-								))}
-								<polyline
-									points={getLine(readings, max)}
-									className="meter-chart-line meter-chart-line--current"
-								/>
-								{readings.map((reading, index) => {
-									const x = readings.length === 1 ? 400 : 24 + (index / (readings.length - 1)) * 752;
-									const y = 220 - ((reading.difference ?? 0) / max) * 190;
-									return <circle key={reading.timestamp} cx={x} cy={y} r="3.5" className="meter-chart-point" />;
-								})}
-							</svg>
-						</div>
-						<div className="meter-chart-axis">
-							<span>{formatTimestamp(readings[0].timestamp, period)}</span>
-							<span>{formatTimestamp(readings[Math.floor(readings.length / 2)].timestamp, period)}</span>
-							<span>{formatTimestamp(readings[readings.length - 1].timestamp, period)}</span>
-							<span>kWh</span>
-						</div>
+						<AnalyticsLineChart
+							title={`Meter ${data.meter.meterNumber} consumption`}
+							labels={chartReadings.map((reading) => formatTimestamp(reading.timestamp, period))}
+							datasets={[
+								{
+									label: "Consumption",
+									values: chartReadings.map((reading) => reading.difference),
+									color: "#2563eb",
+								},
+							]}
+							unit="kWh"
+						/>
 					</>
 				)}
 			</section>
 			<section className="meter-reading-card">
 				<div className="meter-reading-head">
 					<h2>Reading history</h2>
-					<span>{data?.readings.totalCount ?? 0} records</span>
+					<span>
+						Showing {readings.length} of {data?.readings.totalCount ?? 0} records
+					</span>
 				</div>
 				<div className="meter-reading-table-wrap">
 					<table className="meter-reading-table">
