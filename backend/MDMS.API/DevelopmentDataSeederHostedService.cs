@@ -5,10 +5,15 @@ using Microsoft.Extensions.Hosting;
 
 namespace MDMS.API;
 
-internal sealed class DevelopmentDataSeederHostedService(IServiceProvider services) : IHostedService
+internal sealed class DevelopmentDataSeederHostedService(
+    IServiceProvider services,
+    IHostEnvironment environment) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        if (!environment.IsDevelopment())
+            return;
+
         await using (var scope = services.CreateAsyncScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

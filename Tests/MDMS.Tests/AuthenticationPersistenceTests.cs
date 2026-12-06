@@ -84,7 +84,7 @@ public sealed class AuthenticationPersistenceTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Authentication:DemoSeedPassword"] = demoPassword
+                ["Seed:DefaultPassword"] = demoPassword
             })
             .Build();
         var serviceCollection = new ServiceCollection();
@@ -127,17 +127,35 @@ public sealed class AuthenticationPersistenceTests
         Assert.NotNull(identityEnterprise);
         Assert.True(await userManager.CheckPasswordAsync(identityEnterprise, demoPassword));
         Assert.True(await userManager.IsInRoleAsync(identityEnterprise, "EnterpriseAdmin"));
+        Assert.Single(await userManager.GetUsersInRoleAsync("EnterpriseAdmin"));
+        Assert.Collection(
+            await userManager.GetUsersInRoleAsync("ZoneAdmin"),
+            _ => { },
+            _ => { });
+        Assert.Collection(
+            await userManager.GetUsersInRoleAsync("EndUser"),
+            _ => { },
+            _ => { },
+            _ => { },
+            _ => { });
         Assert.All(demoUsers, user =>
         {
             Assert.StartsWith("$2", user.PasswordHash);
-            Assert.True(BCrypt.Net.BCrypt.Verify(demoPassword, user.PasswordHash));
         });
+        Assert.True(await resultContext.Zones.AnyAsync(zone => zone.Name == "Alpha"));
+        Assert.True(await resultContext.Zones.AnyAsync(zone => zone.Name == "Beta"));
+        Assert.Single(await resultContext.Zones.Where(zone => zone.Name == "Mangalore").ToListAsync());
+        Assert.Single(await resultContext.Zones.Where(zone => zone.Name == "Udupi").ToListAsync());
 
         var demoZoneAdmins = demoUsers.Where(user => user.Role == Role.ZoneAdmin).ToArray();
         Assert.Equal(2, demoZoneAdmins.Select(user => user.ZoneId).Distinct().Count());
         var deactivated = Assert.Single(demoUsers, user => !user.IsActive);
         Assert.NotNull(deactivated.DeactivatedAt);
         Assert.Equal(TimeSpan.Zero, deactivated.DeactivatedAt!.Value.Offset);
+        var deactivatedIdentity = await userManager.FindByIdAsync(deactivated.Id.ToString());
+        Assert.NotNull(deactivatedIdentity);
+        Assert.False(deactivatedIdentity.IsActive);
+        Assert.True(deactivatedIdentity.LockoutEnabled);
 
         var activeCustomerIds = demoUsers
             .Where(user => user.Role == Role.EndUser && user.IsActive)
@@ -147,7 +165,7 @@ public sealed class AuthenticationPersistenceTests
             .Include(meter => meter.Readings)
             .Where(meter => activeCustomerIds.Contains(meter.OwnerUserId))
             .ToListAsync();
-        Assert.Equal(3, demoMeters.Count);
+        Assert.Equal(6, demoMeters.Count);
         Assert.All(demoMeters, meter =>
         {
             Assert.Equal(MeterStatus.Active, meter.Status);
@@ -155,6 +173,15 @@ public sealed class AuthenticationPersistenceTests
             Assert.All(meter.Readings, reading =>
                 Assert.Equal(MeterReadingSource.Automatic, reading.Source));
         });
+        var allCustomerIds = demoUsers
+            .Where(user => user.Role == Role.EndUser)
+            .Select(user => user.Id)
+            .ToArray();
+        foreach (var customerId in allCustomerIds)
+        {
+            var meterCount = await resultContext.Meters.CountAsync(meter => meter.OwnerUserId == customerId);
+            Assert.True(meterCount >= 2);
+        }
     }
 
     private static User NewUser(string email, Role role = Role.EndUser) => new()

@@ -22,7 +22,7 @@ Then configure .NET User Secrets with your local PostgreSQL credentials, a demo 
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend/MDMS.API/MDMS.API.csproj
-dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Seed:DefaultPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend/MDMS.API/MDMS.API.csproj
 $secretBytes = New-Object byte[] 48
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($secretBytes)
@@ -34,7 +34,7 @@ dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project 
 dotnet user-secrets set "Authentication:Jwt:AccessTokenMinutes" "60" --project backend/MDMS.API/MDMS.API.csproj
 ```
 
-The API project already has a User Secrets ID. For backend environment-variable configuration, use double underscores for nested keys, for example `ConnectionStrings__DefaultConnection`, `Authentication__DemoSeedPassword`, and `Authentication__Jwt__Key`. Keep the signing key in User Secrets or an environment secret; the API refuses to start without a key of at least 32 characters and valid JWT settings.
+The API project already has a User Secrets ID. For backend environment-variable configuration, use double underscores for nested keys, for example `ConnectionStrings__DefaultConnection`, `Seed__DefaultPassword`, and `Authentication__Jwt__Key`. Keep the signing key in User Secrets or an environment secret; the API refuses to start without a key of at least 32 characters and valid JWT settings.
 
 Install the EF CLI tool if `dotnet ef` is not available:
 
@@ -48,7 +48,7 @@ Apply the existing PostgreSQL migrations:
 dotnet ef database update --project backend/MDMS.Infrastructure/MDMS.Infrastructure.csproj --startup-project backend/MDMS.API/MDMS.API.csproj
 ```
 
-In Development, starting the API runs any pending migrations and seeds the sample zones, meters, readings, bills, alerts, notifications, and authentication demo accounts when the database is empty. The hosted seeder is restricted to the `mdms_db` database.
+In Development, starting the API runs pending migrations and idempotently ensures two demo zones, their administrators and customers, and sample meters. Existing Phase 1 data is retained. The hosted seeder only runs in Development and is restricted to the `mdms_db` database.
 
 ```powershell
 dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5247
@@ -74,7 +74,7 @@ The checked-in `.env.example` contains the frontend setting:
 | --- | --- | --- |
 | `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5247` |
 | `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
-| `Authentication__DemoSeedPassword` | API | Password assigned to seeded demo accounts |
+| `Seed__DefaultPassword` | API | Password assigned to seeded demo accounts |
 | `Authentication__Jwt__Key` | API | JWT signing key; at least 32 characters |
 | `Authentication__Jwt__Issuer` | API | JWT issuer |
 | `Authentication__Jwt__Audience` | API | JWT audience |
@@ -116,17 +116,17 @@ Operational zone and enterprise screens are read-only. Add, edit, and activate c
 
 ## Demo accounts
 
-The Development seeder uses the same password for all listed accounts: the local value configured as `Authentication:DemoSeedPassword`. Set it before the first API startup and use that value to sign in; no demo password is committed to this repository. Existing seeded accounts are not automatically assigned a new password if you later change the setting.
+The Development seeder uses the same password for all listed accounts: the local value configured as `Seed:DefaultPassword`. Set it before the first API startup and use that value to sign in; no demo password is committed to this repository. Existing seeded accounts are not automatically assigned a new password if you later change the setting.
 
 | Email | Role | Account state | Password |
 | --- | --- | --- | --- |
-| `enterprise.demo@mdms.example.test` | Enterprise | Active | Your configured `Authentication:DemoSeedPassword` |
-| `zone.admin.one@mdms.example.test` | ZoneAdmin | Active | Your configured `Authentication:DemoSeedPassword` |
-| `zone.admin.two@mdms.example.test` | ZoneAdmin | Active | Your configured `Authentication:DemoSeedPassword` |
-| `end.user.one@mdms.example.test` | EndUser | Active | Your configured `Authentication:DemoSeedPassword` |
-| `end.user.two@mdms.example.test` | EndUser | Active | Your configured `Authentication:DemoSeedPassword` |
-| `end.user.three@mdms.example.test` | EndUser | Active | Your configured `Authentication:DemoSeedPassword` |
-| `deactivated.user@mdms.example.test` | EndUser | Deactivated; login is denied | Same configured value; account cannot log in |
+| `enterprise.demo@mdms.example.test` | EnterpriseAdmin | Active | Your configured `Seed:DefaultPassword` |
+| `zone.admin.one@mdms.example.test` | ZoneAdmin (Mangalore) | Active | Your configured `Seed:DefaultPassword` |
+| `zone.admin.two@mdms.example.test` | ZoneAdmin (Udupi) | Active | Your configured `Seed:DefaultPassword` |
+| `end.user.one@mdms.example.test` | EndUser (Mangalore) | Active | Your configured `Seed:DefaultPassword` |
+| `end.user.three@mdms.example.test` | EndUser (Mangalore) | Active | Your configured `Seed:DefaultPassword` |
+| `end.user.two@mdms.example.test` | EndUser (Udupi) | Active | Your configured `Seed:DefaultPassword` |
+| `deactivated.user@mdms.example.test` | EndUser (Udupi) | Deactivated; login is denied | Your configured `Seed:DefaultPassword`; account cannot log in |
 
 ## Authentication and access
 

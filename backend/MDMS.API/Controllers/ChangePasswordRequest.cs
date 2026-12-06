@@ -4,5 +4,5 @@ using MDMS.API.Validation;
 namespace MDMS.API.Controllers;
 
 public sealed record ChangePasswordRequest(
-    [property: Required] string CurrentPassword,
-    [property: Required, PasswordRequirements] string NewPassword);
+    [param: Required] string CurrentPassword,
+    [param: Required, PasswordRequirements] string NewPassword);
