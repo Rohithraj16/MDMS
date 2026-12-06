@@ -26,15 +26,15 @@ dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSW
 $secretBytes = New-Object byte[] 48
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($secretBytes)
-$jwtSecret = [Convert]::ToBase64String($secretBytes)
+$jwtKey = [Convert]::ToBase64String($secretBytes)
 $rng.Dispose()
-dotnet user-secrets set "Authentication:Jwt:Secret" $jwtSecret --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:Jwt:Key" $jwtKey --project backend/MDMS.API/MDMS.API.csproj
 dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend/MDMS.API/MDMS.API.csproj
 dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project backend/MDMS.API/MDMS.API.csproj
-dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend/MDMS.API/MDMS.API.csproj
+dotnet user-secrets set "Authentication:Jwt:AccessTokenMinutes" "60" --project backend/MDMS.API/MDMS.API.csproj
 ```
 
-The API project already has a User Secrets ID. For backend environment-variable configuration, use double underscores for nested keys, for example `ConnectionStrings__DefaultConnection`, `Authentication__DemoSeedPassword`, and `Authentication__Jwt__Secret`. Generate a random JWT secret with at least 32 UTF-8 bytes; the API refuses to start without valid JWT settings.
+The API project already has a User Secrets ID. For backend environment-variable configuration, use double underscores for nested keys, for example `ConnectionStrings__DefaultConnection`, `Authentication__DemoSeedPassword`, and `Authentication__Jwt__Key`. Keep the signing key in User Secrets or an environment secret; the API refuses to start without a key of at least 32 characters and valid JWT settings.
 
 Install the EF CLI tool if `dotnet ef` is not available:
 
@@ -75,10 +75,10 @@ The checked-in `.env.example` contains the frontend setting:
 | `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5247` |
 | `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
 | `Authentication__DemoSeedPassword` | API | Password assigned to seeded demo accounts |
-| `Authentication__Jwt__Secret` | API | JWT signing secret; at least 32 UTF-8 bytes |
+| `Authentication__Jwt__Key` | API | JWT signing key; at least 32 characters |
 | `Authentication__Jwt__Issuer` | API | JWT issuer |
 | `Authentication__Jwt__Audience` | API | JWT audience |
-| `Authentication__Jwt__ExpiryMinutes` | API | Positive JWT lifetime in minutes |
+| `Authentication__Jwt__AccessTokenMinutes` | API | Positive access-token lifetime in minutes |
 
 Use the colon-separated equivalents with `dotnet user-secrets`. Optional SMTP configuration uses `Email__Smtp__Host`, `Email__Smtp__Port`, `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__Smtp__Sender`.
 

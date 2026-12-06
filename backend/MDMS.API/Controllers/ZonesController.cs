@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,Enterprise")]
+[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
 [Route("api/[controller]")]
 public sealed class ZonesController(
     IZoneQueries zoneQueries,

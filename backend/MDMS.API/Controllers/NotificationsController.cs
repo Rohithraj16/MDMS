@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
 [Route("api/notifications")]
 public sealed class NotificationsController(
     INotificationQueries notificationQueries,

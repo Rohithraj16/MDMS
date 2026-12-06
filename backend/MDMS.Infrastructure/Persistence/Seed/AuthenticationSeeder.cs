@@ -1,6 +1,8 @@
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,7 +81,98 @@ public static class AuthenticationSeeder
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        var userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+        foreach (var demoUser in demoUsers)
+        {
+            await EnsureIdentityUserAsync(
+                userManager,
+                roleManager,
+                demoUser,
+                demoPassword,
+                cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task EnsureIdentityUserAsync(
+        UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole<Guid>> roleManager,
+        User domainUser,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var role = domainUser.Role switch
+        {
+            Role.Enterprise => "EnterpriseAdmin",
+            _ => domainUser.Role.ToString()
+        };
+        if (!await roleManager.RoleExistsAsync(role))
+        {
+            throw new InvalidOperationException(
+                $"The required Identity role '{role}' has not been seeded.");
+        }
+
+        var identityUser = await userManager.FindByIdAsync(domainUser.Id.ToString());
+        if (identityUser is null)
+        {
+            identityUser = new ApplicationUser
+            {
+                Id = domainUser.Id,
+                UserName = domainUser.Email,
+                Email = domainUser.Email,
+                PhoneNumber = domainUser.Phone,
+                FullName = domainUser.Name,
+                ZoneId = domainUser.ZoneId,
+                IsActive = domainUser.IsActive,
+                CreatedAtUtc = domainUser.CreatedAt.ToUniversalTime(),
+                DeactivatedAtUtc = domainUser.DeactivatedAt?.ToUniversalTime(),
+                LockoutEnabled = true
+            };
+            var createResult = await userManager.CreateAsync(identityUser, password);
+            EnsureIdentityResult(createResult, "create");
+        }
+        else
+        {
+            identityUser.UserName = domainUser.Email;
+            identityUser.Email = domainUser.Email;
+            identityUser.PhoneNumber = domainUser.Phone;
+            identityUser.FullName = domainUser.Name;
+            identityUser.ZoneId = domainUser.ZoneId;
+            identityUser.IsActive = domainUser.IsActive;
+            identityUser.CreatedAtUtc = domainUser.CreatedAt.ToUniversalTime();
+            identityUser.DeactivatedAtUtc = domainUser.DeactivatedAt?.ToUniversalTime();
+            identityUser.LockoutEnabled = true;
+            var updateResult = await userManager.UpdateAsync(identityUser);
+            EnsureIdentityResult(updateResult, "update");
+        }
+
+        var currentRoles = await userManager.GetRolesAsync(identityUser);
+        var rolesToRemove = currentRoles.Where(existingRole => existingRole != role).ToArray();
+        if (rolesToRemove.Length > 0)
+        {
+            var removeResult = await userManager.RemoveFromRolesAsync(identityUser, rolesToRemove);
+            EnsureIdentityResult(removeResult, "update role assignments for");
+        }
+
+        if (!currentRoles.Contains(role, StringComparer.Ordinal))
+        {
+            var addResult = await userManager.AddToRoleAsync(identityUser, role);
+            EnsureIdentityResult(addResult, "assign a role to");
+        }
+    }
+
+    private static void EnsureIdentityResult(IdentityResult result, string operation)
+    {
+        if (!result.Succeeded)
+        {
+            var errorCodes = string.Join(", ", result.Errors.Select(error => error.Code));
+            throw new InvalidOperationException(
+                $"Could not {operation} a development Identity account: {errorCodes}");
+        }
     }
 
     private static async Task EnsureNotificationPreferencesAsync(

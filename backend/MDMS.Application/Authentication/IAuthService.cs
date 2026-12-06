@@ -1,0 +1,13 @@
+namespace MDMS.Application.Authentication;
+
+public interface IAuthService
+{
+    Task<LoginResult> LoginAsync(
+        string email,
+        string password,
+        CancellationToken cancellationToken = default);
+
+    Task<AuthUserDto?> GetCurrentUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+}

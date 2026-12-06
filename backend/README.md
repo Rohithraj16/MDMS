@@ -11,7 +11,7 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Po
 dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
 ```
 
-The development seeder uses `Authentication:DemoSeedPassword` for its demo accounts and stores only BCrypt hashes. Alternatively, set `ConnectionStrings__DefaultConnection` and `Authentication__DemoSeedPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
+The development seeder uses `Authentication:DemoSeedPassword` for its demo accounts; it must meet the configured Identity policy (at least 8 characters with uppercase, lowercase, digit, and symbol). Legacy Phase 1 records store BCrypt hashes, while the parallel Identity accounts use the ASP.NET Core Identity password hasher. Alternatively, set `ConnectionStrings__DefaultConnection` and `Authentication__DemoSeedPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
 
 Configure JWT settings locally in User Secrets before starting the API:
 
@@ -19,28 +19,28 @@ Configure JWT settings locally in User Secrets before starting the API:
 $bytes = New-Object byte[] 48
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($bytes)
-$jwtSecret = [Convert]::ToBase64String($bytes)
+$jwtKey = [Convert]::ToBase64String($bytes)
 $rng.Dispose()
-dotnet user-secrets set "Authentication:Jwt:Secret" $jwtSecret --project backend\MDMS.API
+dotnet user-secrets set "Authentication:Jwt:Key" $jwtKey --project backend\MDMS.API
 dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend\MDMS.API
 dotnet user-secrets set "Authentication:Jwt:Audience" "MDMS-frontend" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:Jwt:ExpiryMinutes" "60" --project backend\MDMS.API
+dotnet user-secrets set "Authentication:Jwt:AccessTokenMinutes" "60" --project backend\MDMS.API
 ```
 
 For production, provide these settings through the deployment platform's environment or secret manager:
 
 - `ConnectionStrings__DefaultConnection`: PostgreSQL connection string.
-- `Authentication__Jwt__Secret`: private signing key with at least 32 UTF-8 bytes.
+- `Authentication__Jwt__Key`: private signing key with at least 32 characters.
 - `Authentication__Jwt__Issuer`: expected token issuer.
 - `Authentication__Jwt__Audience`: expected token audience.
-- `Authentication__Jwt__ExpiryMinutes`: positive token lifetime in minutes.
+- `Authentication__Jwt__AccessTokenMinutes`: positive access-token lifetime in minutes.
 - `ASPNETCORE_ENVIRONMENT`: set to `Production`.
 
 The API fails during startup if any JWT setting is missing or invalid. User Secrets are intended for local development and are not a production configuration source. Never commit the signing key or place it in tracked settings files. The development bootstrap endpoint is only discovered in the Development environment.
 
-The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login returns distinct error codes for unknown email, incorrect password, and deactivated accounts.
+The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login uses ASP.NET Core Identity, returns a generic `Invalid email or password` response for unknown emails, incorrect passwords, and locked accounts, and returns `403` for a deactivated account after valid credentials are supplied.
 
-ASP.NET Core Identity stores its accounts and roles in the `AspNet*` tables. The existing Phase 1 `Users` table and seeded records are retained and are not automatically converted to Identity accounts. The Identity migration adds the three standard roles and the nullable `ApplicationUser.ZoneId` relationship to `Zones`.
+ASP.NET Core Identity stores its accounts and roles in the `AspNet*` tables. The existing Phase 1 `Users` table and records are retained; production records are not automatically converted. In Development, the seeder creates parallel Identity demo accounts from `Authentication:DemoSeedPassword`, keeping their user IDs aligned with the sample records. The Identity migration adds the three standard roles and the nullable `ApplicationUser.ZoneId` relationship to `Zones`.
 
 ## Development email
 

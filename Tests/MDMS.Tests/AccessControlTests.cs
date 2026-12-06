@@ -18,9 +18,9 @@ public sealed class AccessControlTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("userId", userId.ToString()),
+                new Claim("sub", userId.ToString()),
                 new Claim("role", nameof(Role.ZoneAdmin)),
-                new Claim("zoneId", zoneId.ToString())
+                new Claim("zone_id", zoneId.ToString())
             ], "Bearer"))
         };
         var currentUser = new HttpCurrentUser(new HttpContextAccessor { HttpContext = context });

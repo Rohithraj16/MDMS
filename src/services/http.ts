@@ -27,6 +27,7 @@ const http = axios.create({
 });
 
 http.interceptors.request.use((config) => {
+	if (config.url === "/api/auth/login") return config;
 	if (config.headers.has("Authorization")) return config;
 
 	const devSession = getStoredDevSession();
@@ -103,7 +104,7 @@ http.interceptors.response.use(
 				redirectForAuthorization("/login");
 			}
 		}
-		if (error.response?.status === 403) {
+		if (error.response?.status === 403 && error.config?.url !== "/api/auth/login") {
 			redirectForAuthorization("/access-denied");
 		}
 
