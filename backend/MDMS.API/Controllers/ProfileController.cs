@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MDMS.API.Security;
 using MDMS.API.Validation;
 using MDMS.Application.Access;
 using MDMS.Application.Accounts;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/profile")]
 public sealed class ProfileController(
     IAccountService accountService,

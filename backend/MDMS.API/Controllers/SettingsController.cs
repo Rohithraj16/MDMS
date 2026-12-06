@@ -2,21 +2,20 @@ using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Notifications;
 using MDMS.Application.Settings;
-using MDMS.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/settings")]
 public sealed class SettingsController(
     ISettingsQueries settingsQueries,
-    ICurrentUser currentUser) : ControllerBase
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet("zone")]
-    [Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
+    [Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
     [ProducesResponseType(typeof(ZoneSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -27,16 +26,19 @@ public sealed class SettingsController(
     {
         if (!zoneId.HasValue)
             return BadRequestProblem("zoneId is required.");
-        if (currentUser.Role == Role.ZoneAdmin && currentUser.ZoneId != zoneId.Value)
+        var access = await resourceAccessService.CheckZoneAsync(zoneId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
                 StatusCodes.Status403Forbidden, "Forbidden", "You can only view settings for your zone."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundSetting("No settings exist for the requested zone.");
 
         var settings = await settingsQueries.GetZoneSettingsAsync(zoneId.Value, cancellationToken);
         return settings is null ? NotFoundSetting("No settings exist for the requested zone.") : Ok(settings);
     }
 
     [HttpGet("enterprise")]
-    [Authorize(Roles = "EnterpriseAdmin")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EnterpriseSettingsDto>> GetEnterprise(CancellationToken cancellationToken)
@@ -46,7 +48,7 @@ public sealed class SettingsController(
     }
 
     [HttpGet("notification-preferences")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
+    [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [ProducesResponseType(typeof(NotificationPreferencesDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -57,9 +59,12 @@ public sealed class SettingsController(
     {
         if (!userId.HasValue)
             return BadRequestProblem("userId is required.");
-        if (currentUser.Role == Role.EndUser && currentUser.UserId != userId.Value)
+        var access = await resourceAccessService.CheckUserAsync(userId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
-                StatusCodes.Status403Forbidden, "Forbidden", "You can only view your own notification preferences."));
+                StatusCodes.Status403Forbidden, "Forbidden", "You are not allowed to view these notification preferences."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFoundSetting($"No notification preferences exist for user '{userId.Value}'.");
 
         var preferences = await settingsQueries.GetNotificationPreferencesAsync(userId.Value, cancellationToken);
         return preferences is null

@@ -1,4 +1,5 @@
 ﻿using MDMS.Application.Common;
+using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
 using MDMS.Application.Zones;
@@ -9,12 +10,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
 [Route("api/[controller]")]
 public sealed class ZonesController(
     IZoneQueries zoneQueries,
     IDashboardQueries dashboardQueries,
-    ICurrentUser currentUser) : ControllerBase
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ZoneDto>), StatusCodes.Status200OK)]
@@ -30,22 +31,16 @@ public sealed class ZonesController(
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ZoneDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
+        var access = await resourceAccessService.CheckZoneAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var zone = await zoneQueries.GetByIdAsync(id, cancellationToken);
-        if (zone is null)
-        {
-            var problem = new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "Zone not found",
-                Detail = $"No zone exists with id '{id}'.",
-                Instance = HttpContext.Request.Path
-            };
-            problem.Extensions["traceId"] = HttpContext.TraceIdentifier;
-            return NotFound(problem);
-        }
+        if (zone is null) return NotFound(CreateNotFoundProblem(id));
 
         return Ok(zone);
     }
@@ -53,6 +48,7 @@ public sealed class ZonesController(
     [HttpGet("{id:guid}/dashboard")]
     [ProducesResponseType(typeof(ZoneDashboardResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ZoneDashboardResponseDto>> GetDashboard(
         Guid id,
@@ -68,15 +64,12 @@ public sealed class ZonesController(
                 "period must be either 'weekly' or 'monthly'."));
         }
 
+        var access = await resourceAccessService.CheckZoneAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
         var zone = await zoneQueries.GetByIdAsync(id, cancellationToken);
-        if (zone is null || (currentUser.Role == Role.ZoneAdmin && currentUser.ZoneId != id))
-        {
-            var problem = CreateProblem(
-                StatusCodes.Status404NotFound,
-                "Zone not found",
-                $"No accessible zone exists with id '{id}'.");
-            return NotFound(problem);
-        }
+        if (zone is null) return NotFound(CreateNotFoundProblem(id));
 
         var dashboard = await dashboardQueries.GetZoneAsync(id, cancellationToken);
         var range = parsedPeriod == "weekly" ? ConsumptionRange.Week : ConsumptionRange.Month;
@@ -117,4 +110,10 @@ public sealed class ZonesController(
         problem.Extensions["traceId"] = HttpContext.TraceIdentifier;
         return problem;
     }
+
+    private NotFoundObjectResult CreateNotFoundProblem(Guid id) =>
+        NotFound(CreateProblem(
+            StatusCodes.Status404NotFound,
+            "Zone not found",
+            $"No zone exists with id '{id}'."));
 }

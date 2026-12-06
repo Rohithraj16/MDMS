@@ -1,10 +1,5 @@
-using MDMS.Domain.Enums;
-
 namespace MDMS.Application.Access;
 
-public interface ICurrentUser
+public interface ICurrentUser : ICurrentUserService
 {
-    Guid? UserId { get; }
-    Role? Role { get; }
-    Guid? ZoneId { get; }
 }

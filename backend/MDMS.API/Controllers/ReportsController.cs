@@ -1,3 +1,4 @@
+using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Reports;
 using MDMS.Domain.Enums;
@@ -7,14 +8,14 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
+[Authorize(Policy = AuthorizationPolicies.ZoneAdminOrAbove)]
 [Route("api/reports")]
 public sealed class ReportsController(
     IReportQueries reportQueries,
-    ICurrentUser currentUser) : ControllerBase
+    IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet("zone-comparison")]
-    [Authorize(Roles = "EnterpriseAdmin")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(IReadOnlyList<ZoneComparisonDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<ZoneComparisonDto>>> GetZoneComparison(
@@ -47,11 +48,17 @@ public sealed class ReportsController(
             return BadRequestProblem("to is required.");
         if (from.Value > to.Value)
             return BadRequestProblem("from must be on or before to.");
-        if (currentUser.Role == Role.ZoneAdmin && currentUser.ZoneId != zoneId.Value)
+        var access = await resourceAccessService.CheckZoneAsync(zoneId.Value, cancellationToken);
+        if (access == ResourceAccessResult.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
                 StatusCodes.Status403Forbidden,
                 "Forbidden",
                 "You can only view reports for your zone."));
+        if (access == ResourceAccessResult.NotFound)
+            return NotFound(CreateProblem(
+                StatusCodes.Status404NotFound,
+                "Zone not found",
+                $"No zone exists with id '{zoneId.Value}'."));
 
         var trend = await reportQueries.GetZoneTrendAsync(
             zoneId.Value,
