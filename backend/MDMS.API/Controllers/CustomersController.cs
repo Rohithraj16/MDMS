@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
 [Route("api/customers")]
 public sealed class CustomersController(ICustomerQueries customerQueries) : ControllerBase
 {

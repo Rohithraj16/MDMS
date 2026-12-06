@@ -7,14 +7,14 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,Enterprise")]
+[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
 [Route("api/reports")]
 public sealed class ReportsController(
     IReportQueries reportQueries,
     ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet("zone-comparison")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Roles = "EnterpriseAdmin")]
     [ProducesResponseType(typeof(IReadOnlyList<ZoneComparisonDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<ZoneComparisonDto>>> GetZoneComparison(

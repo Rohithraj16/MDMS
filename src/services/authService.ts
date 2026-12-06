@@ -14,9 +14,22 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+interface ApiLoginResponse {
+  token: string;
+  expiresAtUtc: string;
+  role: string;
+  zoneId: string | null;
+  displayName: string;
+}
+
 export async function login(email: string, password: string): Promise<LoginResponse> {
-  const { data } = await http.post<LoginResponse>("/api/auth/login", { email, password });
-  return data;
+  const { data } = await http.post<ApiLoginResponse>("/api/auth/login", { email, password });
+  const user = await getMe(data.token);
+  return {
+    token: data.token,
+    expiresAt: data.expiresAtUtc,
+    user,
+  };
 }
 
 export async function forgotPassword(email: string): Promise<ForgotPasswordResponse> {

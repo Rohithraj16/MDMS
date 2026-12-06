@@ -3,7 +3,9 @@ using MDMS.API;
 using MDMS.API.Middleware;
 using MDMS.API.Security;
 using MDMS.Application.Access;
+using MDMS.Application.Authentication;
 using MDMS.Infrastructure;
+using MDMS.Infrastructure.Authentication;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -35,9 +37,11 @@ builder.Services
             ValidateAudience = true,
             ValidAudience = jwtSettings.Audience,
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Key)),
             ValidateLifetime = true,
-            NameClaimType = "userId",
+            RequireExpirationTime = true,
+            ClockSkew = TimeSpan.Zero,
+            NameClaimType = "sub",
             RoleClaimType = "role"
         };
     });
@@ -49,7 +53,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         var problem = new ValidationProblemDetails(context.ModelState)
         {
             Status = StatusCodes.Status400BadRequest,
-            Title = "One or more query parameters are invalid.",
+            Title = "One or more request values are invalid.",
             Instance = context.HttpContext.Request.Path
         };
         problem.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
@@ -84,10 +88,14 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
         options.Password.RequireDigit = true;
         options.Password.RequireNonAlphanumeric = true;
         options.User.RequireUniqueEmail = true;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     })
     .AddRoles<IdentityRole<Guid>>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddSignInManager();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy => policy

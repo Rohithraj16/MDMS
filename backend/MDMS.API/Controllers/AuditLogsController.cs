@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ZoneAdmin,Enterprise")]
+[Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
 [Route("api/audit-logs")]
 public sealed class AuditLogsController(IAuditLogQueries auditLogQueries) : ControllerBase
 {

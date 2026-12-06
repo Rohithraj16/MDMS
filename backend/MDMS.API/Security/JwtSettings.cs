@@ -4,20 +4,19 @@ public sealed class JwtSettings
 {
     public const string SectionName = "Authentication:Jwt";
 
-    public string Secret { get; init; } = string.Empty;
+    public string Key { get; init; } = string.Empty;
     public string Issuer { get; init; } = string.Empty;
     public string Audience { get; init; } = string.Empty;
-    public int ExpiryMinutes { get; init; }
+    public int AccessTokenMinutes { get; init; }
 
     public static JwtSettings Load(IConfiguration configuration)
     {
         var settings = configuration.GetSection(SectionName).Get<JwtSettings>()
             ?? throw new InvalidOperationException($"{SectionName} configuration is required.");
 
-        if (string.IsNullOrWhiteSpace(settings.Secret)
-            || System.Text.Encoding.UTF8.GetByteCount(settings.Secret) < 32)
+        if (string.IsNullOrWhiteSpace(settings.Key) || settings.Key.Length < 32)
         {
-            throw new InvalidOperationException($"{SectionName}:Secret must be configured with at least 32 UTF-8 bytes.");
+            throw new InvalidOperationException($"{SectionName}:Key must be configured with at least 32 characters.");
         }
 
         if (string.IsNullOrWhiteSpace(settings.Issuer))
@@ -30,9 +29,9 @@ public sealed class JwtSettings
             throw new InvalidOperationException($"{SectionName}:Audience must be configured.");
         }
 
-        if (settings.ExpiryMinutes <= 0)
+        if (settings.AccessTokenMinutes <= 0)
         {
-            throw new InvalidOperationException($"{SectionName}:ExpiryMinutes must be greater than zero.");
+            throw new InvalidOperationException($"{SectionName}:AccessTokenMinutes must be greater than zero.");
         }
 
         return settings;

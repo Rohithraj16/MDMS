@@ -16,7 +16,7 @@ public sealed class SettingsController(
     ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet("zone")]
-    [Authorize(Roles = "ZoneAdmin,Enterprise")]
+    [Authorize(Roles = "ZoneAdmin,EnterpriseAdmin")]
     [ProducesResponseType(typeof(ZoneSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -36,7 +36,7 @@ public sealed class SettingsController(
     }
 
     [HttpGet("enterprise")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Roles = "EnterpriseAdmin")]
     [ProducesResponseType(typeof(EnterpriseSettingsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EnterpriseSettingsDto>> GetEnterprise(CancellationToken cancellationToken)
@@ -46,7 +46,7 @@ public sealed class SettingsController(
     }
 
     [HttpGet("notification-preferences")]
-    [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+    [Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
     [ProducesResponseType(typeof(NotificationPreferencesDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

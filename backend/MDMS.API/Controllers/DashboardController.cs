@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MDMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
+[Authorize(Roles = "EndUser,ZoneAdmin,EnterpriseAdmin")]
 [Route("api/dashboard")]
 public sealed class DashboardController(
     IDashboardQueries dashboardQueries,
@@ -41,7 +41,7 @@ public sealed class DashboardController(
     }
 
     [HttpGet("enterprise")]
-    [Authorize(Roles = "Enterprise")]
+    [Authorize(Roles = "EnterpriseAdmin")]
     [ProducesResponseType(typeof(EnterpriseDashboardDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<EnterpriseDashboardDto>> GetEnterprise(
         CancellationToken cancellationToken)

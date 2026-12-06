@@ -1,7 +1,9 @@
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
 using MDMS.Infrastructure.Persistence.Seed;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -78,17 +80,20 @@ public sealed class AuthenticationPersistenceTests
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var demoPassword = Guid.NewGuid().ToString("N");
+        var demoPassword = $"SafeDemo!A1{Guid.NewGuid():N}";
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Authentication:DemoSeedPassword"] = demoPassword
             })
             .Build();
-        await using var services = new ServiceCollection()
-            .AddSingleton<IConfiguration>(configuration)
-            .AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection))
-            .BuildServiceProvider();
+        var serviceCollection = new ServiceCollection();
+        serviceCollection.AddSingleton<IConfiguration>(configuration);
+        serviceCollection.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        serviceCollection.AddIdentityCore<ApplicationUser>()
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<ApplicationDbContext>();
+        await using var services = serviceCollection.BuildServiceProvider();
 
         await using (var scope = services.CreateAsyncScope())
         {
@@ -108,6 +113,7 @@ public sealed class AuthenticationPersistenceTests
 
         await using var resultScope = services.CreateAsyncScope();
         var resultContext = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var userManager = resultScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var demoUsers = await resultContext.DomainUsers
             .Where(user => user.Email.EndsWith("@mdms.example.test"))
             .ToListAsync();
@@ -115,6 +121,12 @@ public sealed class AuthenticationPersistenceTests
         Assert.Equal(1, demoUsers.Count(user => user.Role == Role.Enterprise));
         Assert.Equal(2, demoUsers.Count(user => user.Role == Role.ZoneAdmin));
         Assert.Equal(4, demoUsers.Count(user => user.Role == Role.EndUser));
+        Assert.Equal(7, await resultContext.Users.CountAsync());
+
+        var identityEnterprise = await userManager.FindByEmailAsync("enterprise.demo@mdms.example.test");
+        Assert.NotNull(identityEnterprise);
+        Assert.True(await userManager.CheckPasswordAsync(identityEnterprise, demoPassword));
+        Assert.True(await userManager.IsInRoleAsync(identityEnterprise, "EnterpriseAdmin"));
         Assert.All(demoUsers, user =>
         {
             Assert.StartsWith("$2", user.PasswordHash);
