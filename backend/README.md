@@ -7,7 +7,7 @@ The API targets ASP.NET Core 10 and uses Entity Framework Core with the Npgsql P
 Run commands from the repository root. Start a PostgreSQL server on `localhost:5432`, then store the connection string with .NET User Secrets:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=MDMS_Development;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
 dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
 ```
 
@@ -64,7 +64,7 @@ Run the API on the frontend's default development URL:
 dotnet run --project backend\MDMS.API --urls http://localhost:5247
 ```
 
-In Development, the API seeds sample data on startup when the database has no zones. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
+In Development, the API applies migrations and seeds sample data on startup when the database has no zones. The seeder is restricted to a database named `MDMS_Development` to avoid changing other databases. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
 
 ## Endpoints
 

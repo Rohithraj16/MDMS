@@ -11,7 +11,7 @@ Requirements: .NET 10 SDK, Node.js/npm, and PostgreSQL listening on `localhost:5
 Run these commands from the repository root in PowerShell. Use your own local database credentials and a strong demo password:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=MDMS_Development;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
 dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
 dotnet user-secrets set "Authentication:Jwt:Secret" "YOUR_RANDOM_SECRET_OF_AT_LEAST_32_BYTES" --project backend\MDMS.API
 dotnet user-secrets set "Authentication:Jwt:Issuer" "MDMS-local" --project backend\MDMS.API
@@ -33,7 +33,7 @@ Apply the existing PostgreSQL migrations:
 dotnet ef database update --project backend\MDMS.Infrastructure --startup-project backend\MDMS.API
 ```
 
-In Development, starting the API seeds sample zones and records when needed, then creates the authentication demo accounts. The database must be migrated first.
+In Development, starting the API applies migrations, seeds sample zones and records when needed, then creates the authentication demo accounts. The seeder is deliberately restricted to a database named `MDMS_Development` so it cannot seed other databases.
 
 ```powershell
 dotnet run --project backend\MDMS.API --urls http://localhost:5247
