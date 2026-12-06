@@ -1,5 +1,6 @@
 using MDMS.Application.Common;
 using MDMS.Application.Customers;
+using MDMS.Application.Imports;
 using MDMS.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +10,9 @@ namespace MDMS.API.Controllers;
 [ApiController]
 [Authorize(Roles = "EndUser,ZoneAdmin,Enterprise")]
 [Route("api/customers")]
-public sealed class CustomersController(ICustomerQueries customerQueries) : ControllerBase
+public sealed class CustomersController(
+    ICustomerQueries customerQueries,
+    ICsvImportService csvImportService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<CustomerListItemDto>), StatusCodes.Status200OK)]
@@ -34,13 +37,49 @@ public sealed class CustomersController(ICustomerQueries customerQueries) : Cont
         return Ok(customer);
     }
 
-    private ProblemDetails CreateNotFoundProblem(Guid id)
+    [HttpPost("import/preview")]
+    [Authorize(Roles = "ZoneAdmin")]
+    [RequestSizeLimit(2 * 1024 * 1024)]
+    [ProducesResponseType(typeof(CustomerImportPreviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CustomerImportPreviewDto>> PreviewImport(
+        IFormFile? file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null)
+        {
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing CSV file", "A CSV file must be uploaded."));
+        }
+
+        await using var stream = file.OpenReadStream();
+        var preview = await csvImportService.PreviewCustomersAsync(file.FileName, file.Length, stream, cancellationToken);
+        return Ok(preview);
+    }
+
+    [HttpPost("import/confirm")]
+    [Authorize(Roles = "ZoneAdmin")]
+    [ProducesResponseType(typeof(CsvImportCommitResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(CsvImportCommitResultDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CsvImportCommitResultDto>> ConfirmImport(
+        [FromBody] CustomerImportConfirmRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await csvImportService.ConfirmCustomersAsync(request, cancellationToken);
+        return result.Succeeded ? Ok(result) : BadRequest(result);
+    }
+
+    private ProblemDetails CreateNotFoundProblem(Guid id) =>
+        CreateProblem(StatusCodes.Status404NotFound, "Customer not found", $"No customer exists with id '{id}'.");
+
+    private ProblemDetails CreateProblem(int status, string title, string detail)
     {
         var problem = new ProblemDetails
         {
-            Status = StatusCodes.Status404NotFound,
-            Title = "Customer not found",
-            Detail = $"No customer exists with id '{id}'.",
+            Status = status,
+            Title = title,
+            Detail = detail,
             Instance = HttpContext.Request.Path
         };
         problem.Extensions["traceId"] = HttpContext.TraceIdentifier;

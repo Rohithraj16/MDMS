@@ -126,9 +126,10 @@
   font-weight: 600;
 }
 
-.meters-filters select {
+.meters-filters select,
+.meters-filters input {
   min-height: 39px;
-  padding: 0 30px 0 11px;
+  padding: 0 12px;
   border: 1px solid var(--border-color, #dbe1ea);
   border-radius: 8px;
   background: var(--card-bg, #fff);
@@ -136,9 +137,21 @@
   font: inherit;
 }
 
-.meters-filters select:focus {
+.meters-filters select {
+  padding: 0 30px 0 11px;
+}
+
+.meters-filters select:focus,
+.meters-filters input:focus {
   outline: 2px solid rgb(59 130 246 / 25%);
   border-color: #3b82f6;
+}
+
+.meters-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .meters-reset-button {

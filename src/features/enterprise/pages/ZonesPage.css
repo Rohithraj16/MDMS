@@ -204,6 +204,7 @@
 }
 
 .zones-form input,
+.zones-form select,
 .zones-form textarea {
   width: 100%;
   box-sizing: border-box;
@@ -226,9 +227,92 @@
 }
 
 .zones-form input:focus,
+.zones-form select:focus,
 .zones-form textarea:focus {
   border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgb(59 130 246 / 12%);
+}
+
+.zones-field-error {
+  color: var(--danger-text, #b91c1c);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.zones-form-error {
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--danger-border, #fecaca);
+  border-radius: 9px;
+  background: var(--danger-background, #fef2f2);
+  color: var(--danger-text, #b91c1c);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.zones-filter-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.zones-search-input {
+  min-height: 38px;
+  min-width: 220px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color, #dbe1ea);
+  border-radius: 8px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary, #172033);
+  font: inherit;
+  font-size: 13px;
+}
+
+.zones-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.zones-inline-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-color, #dbe1ea);
+  border-radius: 7px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary, #334155);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.zones-inline-btn:hover:not(:disabled) {
+  background: var(--surface-bg, #f1f5f9);
+}
+
+.zones-inline-btn:disabled,
+.zones-submit-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.zones-state-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 10px;
+  background: var(--surface-bg, #f8fafc);
+  color: var(--text-secondary, #64748b);
+  font-size: 14px;
+}
+
+.zones-state-box--error {
+  border: 1px solid var(--danger-border, #fecaca);
+  background: var(--danger-background, #fef2f2);
+  color: var(--danger-text, #b91c1c);
 }
 
 .zones-form-full,

@@ -45,11 +45,12 @@
 }
 
 .dash-card {
-	padding: 20px;
+	padding: 22px;
 	margin-bottom: 20px;
-	border: 1px solid var(--border, #e5e7eb);
-	border-radius: 12px;
-	background: var(--surface, #fff);
+	border: 1px solid var(--border-color);
+	border-radius: var(--radius-lg, 12px);
+	background: var(--surface-background);
+	box-shadow: var(--shadow-xs);
 }
 .dash-card h2 {
 	margin: 0 0 12px;

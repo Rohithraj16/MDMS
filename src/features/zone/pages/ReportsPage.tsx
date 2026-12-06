@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import {
+	exportZoneReportCsv,
+	exportZoneReportPdf,
 	getZoneMeters,
 	getZoneReport,
 	getZones,
@@ -29,8 +32,6 @@ function formatKwh(value: number | null): string {
 
 const meterColumns: DataTableColumn<MeterUsageSummary>[] = [
 	{ key: "meterNumber", header: "Meter number" },
-	{ key: "customerName", header: "Customer" },
-	{ key: "status", header: "Status" },
 	{
 		key: "totalUsageKwh",
 		header: "Total usage",
@@ -42,13 +43,14 @@ const meterColumns: DataTableColumn<MeterUsageSummary>[] = [
 		render: (meter) => formatKwh(meter.averageDailyUsageKwh),
 	},
 	{
-		key: "latestReadingKwh",
-		header: "Latest reading",
-		render: (meter) => formatKwh(meter.latestReadingKwh),
+		key: "peakDailyKwh",
+		header: "Peak day",
+		render: (meter) => formatKwh(meter.peakDailyKwh),
 	},
 ];
 
 export default function ReportsPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [zonesError, setZonesError] = useState("");
 	const [isLoadingZones, setIsLoadingZones] = useState(true);
@@ -58,7 +60,7 @@ export default function ReportsPage() {
 		meters: Meter[];
 		error?: string;
 	} | null>(null);
-	const [meterNumber, setMeterNumber] = useState("");
+	const [meterId, setMeterId] = useState("");
 	const [toDate, setToDate] = useState(() => localDate(new Date()));
 	const [fromDate, setFromDate] = useState(() => {
 		const date = new Date();
@@ -70,6 +72,7 @@ export default function ReportsPage() {
 		data?: ZoneReport;
 		error?: string;
 	}>({ key: "" });
+	const [downloading, setDownloading] = useState(false);
 
 	useEffect(() => {
 		const controller = new AbortController();
@@ -109,7 +112,7 @@ export default function ReportsPage() {
 			: "";
 	const reportKey =
 		zoneId !== null && fromDate && toDate && !rangeError
-			? `${zoneId}-${fromDate}-${toDate}-${meterNumber}`
+			? `${zoneId}-${fromDate}-${toDate}-${meterId}`
 			: "";
 	const report =
 		reportResult.key === reportKey ? (reportResult.data ?? null) : null;
@@ -127,7 +130,7 @@ export default function ReportsPage() {
 	useEffect(() => {
 		if (!reportKey || zoneId === null) return;
 		const controller = new AbortController();
-		getZoneReport(zoneId, fromDate, toDate, meterNumber, controller.signal)
+		getZoneReport(zoneId, fromDate, toDate, meterId, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
 					setReportResult({ key: reportKey, data });
@@ -139,18 +142,54 @@ export default function ReportsPage() {
 				}
 			});
 		return () => controller.abort();
-	}, [fromDate, meterNumber, reportKey, toDate, zoneId]);
+	}, [fromDate, meterId, reportKey, toDate, zoneId]);
 
 	const zoneOptions = useMemo(
 		() => zones.map((zone) => ({ id: zone.id, name: zone.name })),
 		[zones],
 	);
 
+	async function handleExport(format: "csv" | "pdf") {
+		if (!zoneId || !fromDate || !toDate || rangeError) return;
+		setDownloading(true);
+		try {
+			if (format === "csv") {
+				await exportZoneReportCsv(zoneId, fromDate, toDate, meterId);
+				toastSuccess("Zone consumption CSV downloaded.");
+			} else {
+				await exportZoneReportPdf(zoneId, fromDate, toDate, meterId);
+				toastSuccess("Zone consumption PDF downloaded.");
+			}
+		} catch (err: unknown) {
+			toastError(getErrorMessage(err));
+		} finally {
+			setDownloading(false);
+		}
+	}
+
 	return (
 		<section className="zone-reports">
 			<PageHeader
 				title="Zone Reports & Analytics"
 				subtitle="Explore meter consumption and usage trends for a selected period."
+				actions={
+					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+						<button
+							type="button"
+							disabled={!report || isLoadingReport || downloading}
+							onClick={() => void handleExport("csv")}
+						>
+							Export CSV
+						</button>
+						<button
+							type="button"
+							disabled={!report || isLoadingReport || downloading}
+							onClick={() => void handleExport("pdf")}
+						>
+							Download PDF
+						</button>
+					</div>
+				}
 			/>
 
 			{zonesError && <p className="zone-reports__error" role="alert">{zonesError}</p>}
@@ -163,7 +202,7 @@ export default function ReportsPage() {
 						value={zoneId ?? ""}
 						onChange={(event) => {
 							setSelectedZoneId(event.target.value || null);
-							setMeterNumber("");
+							setMeterId("");
 						}}
 						disabled={isLoadingZones || zoneOptions.length === 0}
 					>
@@ -196,13 +235,13 @@ export default function ReportsPage() {
 					<span>Meter</span>
 					<select
 						aria-label="Filter by meter"
-						value={meterNumber}
-						onChange={(event) => setMeterNumber(event.target.value)}
+						value={meterId}
+						onChange={(event) => setMeterId(event.target.value)}
 						disabled={meters.length === 0}
 					>
 						<option value="">All meters</option>
 						{meters.map((meter) => (
-							<option key={meter.id} value={meter.id}>{meter.id}</option>
+							<option key={meter.id} value={meter.id}>{meter.meterNumber ?? meter.id}</option>
 						))}
 					</select>
 				</label>
@@ -280,7 +319,7 @@ export default function ReportsPage() {
 						<DataTable
 							data={report.meters}
 							columns={meterColumns}
-							getRowKey={(meter) => meter.meterNumber}
+							getRowKey={(meter) => meter.meterId}
 							pageSize={10}
 						/>
 					</section>

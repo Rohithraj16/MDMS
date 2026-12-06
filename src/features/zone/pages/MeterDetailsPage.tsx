@@ -53,7 +53,7 @@ export default function MeterDetailsPage() {
 	return (
 		<section className="meter-details">
 			<PageHeader
-				title={meter ? `Meter ${meter.id}` : "Meter Details"}
+				title={meter ? `Meter ${meter.meterNumber}` : "Meter Details"}
 				subtitle="Meter status, reading, and registered customer."
 				actions={
 					<Link className="meter-details__back-link" to="/zone/meters">
@@ -76,8 +76,16 @@ export default function MeterDetailsPage() {
 						<h2 id="meter-info-title">Meter information</h2>
 						<dl>
 							<div>
-								<dt>Meter ID</dt>
-								<dd>{meter.id}</dd>
+								<dt>Meter Number</dt>
+								<dd>{meter.meterNumber}</dd>
+							</div>
+							<div>
+								<dt>Tariff Category</dt>
+								<dd>{meter.tariffCategory}</dd>
+							</div>
+							<div>
+								<dt>Installed Date</dt>
+								<dd>{meter.installedDate}</dd>
 							</div>
 							<div>
 								<dt>Status</dt>
@@ -112,14 +120,6 @@ export default function MeterDetailsPage() {
 							<div>
 								<dt>Customer</dt>
 								<dd>{meter.customerName}</dd>
-							</div>
-							<div>
-								<dt>Account number</dt>
-								<dd>{meter.accountNumber}</dd>
-							</div>
-							<div>
-								<dt>Customer ID</dt>
-								<dd>{meter.customerId}</dd>
 							</div>
 						</dl>
 						<Link className="meter-details__customers-link" to="/zone/users">

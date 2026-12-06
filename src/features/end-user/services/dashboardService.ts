@@ -5,6 +5,8 @@ interface EndUserDashboardResponse {
 	userName: string;
 	currentConsumptionKwh: number | null;
 	thisMonthBillAmount: number | null;
+	activeMeterCount?: number;
+	unreadAlertCount?: number;
 }
 
 interface ConsumptionPointResponse {
@@ -33,15 +35,15 @@ export async function getDashboard(
 		period === "day"
 			? dashboardResponse.data.currentConsumptionKwh
 			: consumption.length > 0
-				? consumption.reduce((total, point) => total + point.value, 0)
+				? Number(consumption.reduce((total, point) => total + point.value, 0).toFixed(3))
 				: null;
 
 	return {
 		userName: dashboardResponse.data.userName,
 		currentConsumption,
 		currentBill: dashboardResponse.data.thisMonthBillAmount,
-		activeMeters: null,
-		unreadAlerts: null,
+		activeMeters: dashboardResponse.data.activeMeterCount ?? 0,
+		unreadAlerts: dashboardResponse.data.unreadAlertCount ?? 0,
 		consumption,
 	};
 }

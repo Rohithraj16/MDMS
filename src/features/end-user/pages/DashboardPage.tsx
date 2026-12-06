@@ -103,7 +103,7 @@ export default function DashboardPage() {
 				<h2>Quick actions</h2>
 				<div className="quick-actions">
 					<Link to="/user/bills" className="quick-actions__btn">
-						Pay bill
+						View bills
 					</Link>
 					<Link to="/user/meter-data" className="quick-actions__btn">
 						View meter data

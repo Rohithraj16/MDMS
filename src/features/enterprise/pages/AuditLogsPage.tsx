@@ -1,298 +1,302 @@
-
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
+import { getErrorMessage } from "../../../services/http";
+import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
-import DataTable, {
-  type DataTableColumn,
-} from "../../../shared/components/DataTable";
+import {
+	exportAuditLogsCsv,
+	exportAuditLogsPdf,
+	getAuditLogs,
+	type AuditLogItem,
+} from "../services/enterpriseApi";
 import "./AuditLogsPage.css";
 
-type AuditStatus = "Success" | "Failed" | "Warning";
-
-type AuditLog = {
-  id: string;
-  timestamp: string;
-  user: string;
-  action: string;
-  resource: string;
-  status: AuditStatus;
-};
-
-const sampleLogs: AuditLog[] = [
-  {
-    id: "LOG-1001",
-    timestamp: "2026-11-27T10:42:00",
-    user: "admin@mdms.com",
-    action: "Created",
-    resource: "Zone - Kadapa",
-    status: "Success",
-  },
-  {
-    id: "LOG-1002",
-    timestamp: "2026-11-27T09:35:00",
-    user: "rohit@mdms.com",
-    action: "Updated",
-    resource: "Meter - MTR-2041",
-    status: "Success",
-  },
-  {
-    id: "LOG-1003",
-    timestamp: "2026-11-27T09:12:00",
-    user: "saiganesh@mdms.com",
-    action: "Login Failed",
-    resource: "Authentication",
-    status: "Failed",
-  },
-  {
-    id: "LOG-1004",
-    timestamp: "2026-11-26T16:45:00",
-    user: "admin@mdms.com",
-    action: "Deleted",
-    resource: "User - USR-104",
-    status: "Success",
-  },
-  {
-    id: "LOG-1005",
-    timestamp: "2026-11-26T14:20:00",
-    user: "zoneadmin@mdms.com",
-    action: "Exported",
-    resource: "Consumption Report",
-    status: "Warning",
-  },
-  {
-    id: "LOG-1006",
-    timestamp: "2026-11-26T11:05:00",
-    user: "admin@mdms.com",
-    action: "Updated",
-    resource: "Enterprise Settings",
-    status: "Success",
-  },
-  {
-    id: "LOG-1007",
-    timestamp: "2026-11-25T17:30:00",
-    user: "zoneadmin@mdms.com",
-    action: "Login Failed",
-    resource: "Authentication",
-    status: "Failed",
-  },
-  {
-    id: "LOG-1008",
-    timestamp: "2026-11-25T12:15:00",
-    user: "rohit@mdms.com",
-    action: "Viewed",
-    resource: "Audit Logs",
-    status: "Success",
-  },
-];
-
 const formatTimestamp = (timestamp: string) =>
-  new Date(timestamp).toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+	new Date(timestamp).toLocaleString("en-IN", {
+		day: "2-digit",
+		month: "short",
+		year: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
 
 export default function AuditLogsPage() {
-  const [userFilter, setUserFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [dateFilter, setDateFilter] = useState("");
+	const { error: toastError, success: toastSuccess } = useToast();
+	const [statusFilter, setStatusFilter] = useState("All");
+	const [fromDate, setFromDate] = useState("");
+	const [toDate, setToDate] = useState("");
+	const [search, setSearch] = useState("");
+	const [page, setPage] = useState(1);
+	const [logs, setLogs] = useState<AuditLogItem[]>([]);
+	const [totalCount, setTotalCount] = useState(0);
+	const [totalPages, setTotalPages] = useState(1);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState("");
+	const [exporting, setExporting] = useState(false);
 
-  const users = useMemo(
-    () => [...new Set(sampleLogs.map((log) => log.user))],
-    []
-  );
+	useEffect(() => {
+		if (fromDate && toDate && fromDate > toDate) {
+			setError("From date must be on or before To date.");
+			setLoading(false);
+			return;
+		}
 
-  const filteredLogs = useMemo(() => {
-    return sampleLogs.filter((log) => {
-      const matchesUser =
-        userFilter === "All" || log.user === userFilter;
+		const controller = new AbortController();
+		setLoading(true);
+		setError("");
+		getAuditLogs(
+			{
+				status: statusFilter === "All" ? undefined : statusFilter,
+				from: fromDate || undefined,
+				to: toDate || undefined,
+				search: search.trim() || undefined,
+				page,
+				pageSize: 20,
+			},
+			controller.signal,
+		)
+			.then((res) => {
+				if (!controller.signal.aborted) {
+					setLogs(res.items);
+					setTotalCount(res.totalCount);
+					setTotalPages(Math.max(1, res.totalPages));
+				}
+			})
+			.catch((err: unknown) => {
+				if (!controller.signal.aborted) setError(getErrorMessage(err));
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setLoading(false);
+			});
 
-      const matchesStatus =
-        statusFilter === "All" || log.status === statusFilter;
+		return () => controller.abort();
+	}, [statusFilter, fromDate, toDate, search, page]);
 
-      const matchesDate =
-        !dateFilter || log.timestamp.startsWith(dateFilter);
+	const columns = useMemo<DataTableColumn<AuditLogItem>[]>(
+		() => [
+			{
+				key: "timestamp",
+				header: "Timestamp",
+				sortable: true,
+				render: (row) => formatTimestamp(row.timestamp),
+			},
+			{ key: "userName", header: "User", sortable: true },
+			{ key: "action", header: "Action", sortable: true },
+			{ key: "resource", header: "Resource", sortable: true },
+			{ key: "status", header: "Status", sortable: true },
+		],
+		[],
+	);
 
-      return matchesUser && matchesStatus && matchesDate;
-    });
-  }, [userFilter, statusFilter, dateFilter]);
+	const successCount = logs.filter((l) => l.status === "Success").length;
+	const failedCount = logs.filter((l) => l.status === "Failure").length;
 
-  const columns = useMemo<DataTableColumn<AuditLog>[]>(
-    () => [
-      {
-        key: "id",
-        header: "Log ID",
-        sortable: true,
-      },
-      {
-        key: "timestamp",
-        header: "Timestamp",
-        sortable: true,
-        render: (value) => formatTimestamp(String(value)),
-      },
-      {
-        key: "user",
-        header: "User",
-        sortable: true,
-      },
-      {
-        key: "action",
-        header: "Action",
-        sortable: true,
-      },
-      {
-        key: "resource",
-        header: "Resource",
-        sortable: true,
-      },
-      {
-        key: "status",
-        header: "Status",
-       
-      },
-    ],
-    []
-  );
+	async function handleExport(kind: "csv" | "pdf") {
+		if (fromDate && toDate && fromDate > toDate) return;
+		setExporting(true);
+		const params = {
+			status: statusFilter === "All" ? undefined : statusFilter,
+			from: fromDate || undefined,
+			to: toDate || undefined,
+			search: search.trim() || undefined,
+		};
+		try {
+			if (kind === "csv") {
+				await exportAuditLogsCsv(params);
+				toastSuccess("Audit logs CSV exported.");
+			} else {
+				await exportAuditLogsPdf(params);
+				toastSuccess("Audit logs PDF exported.");
+			}
+		} catch (err: unknown) {
+			toastError(getErrorMessage(err));
+		} finally {
+			setExporting(false);
+		}
+	}
 
-  const successCount = sampleLogs.filter(
-    (log) => log.status === "Success"
-  ).length;
+	return (
+		<div className="audit-page">
+			<PageHeader
+				title="Audit Logs"
+				subtitle="Track user activities and monitor important actions across the MDMS platform."
+				actions={
+					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+						<button
+							type="button"
+							className="audit-reset-button"
+							disabled={exporting || loading}
+							onClick={() => void handleExport("csv")}
+						>
+							Export CSV
+						</button>
+						<button
+							type="button"
+							className="audit-reset-button"
+							disabled={exporting || loading}
+							onClick={() => void handleExport("pdf")}
+						>
+							Download PDF
+						</button>
+					</div>
+				}
+			/>
 
-  const failedCount = sampleLogs.filter(
-    (log) => log.status === "Failed"
-  ).length;
+			<section className="audit-stats-grid">
+				<StatCard
+					label="Matching Records"
+					value={totalCount}
+					description="Server-side filtered count"
+					icon="📋"
+					accent="blue"
+				/>
+				<StatCard
+					label="Page Success"
+					value={successCount}
+					description="Succeeded on this page"
+					icon="✓"
+					accent="green"
+				/>
+				<StatCard
+					label="Page Failures"
+					value={failedCount}
+					description="Failed on this page"
+					icon="⚠️"
+					accent="red"
+				/>
+			</section>
 
-  const warningCount = sampleLogs.filter(
-    (log) => log.status === "Warning"
-  ).length;
+			<section className="audit-content-card">
+				<div className="audit-content-header">
+					<div>
+						<h2>Activity History</h2>
+						<p>
+							Review who performed an action, what resource was affected, and when it happened.
+						</p>
+					</div>
+					<span className="audit-record-count">
+						Page {page} of {totalPages} ({totalCount} total)
+					</span>
+				</div>
 
-  const resetFilters = () => {
-    setUserFilter("All");
-    setStatusFilter("All");
-    setDateFilter("");
-  };
+				<div className="audit-filters">
+					<div className="audit-filter-field">
+						<label htmlFor="audit-search">Search</label>
+						<input
+							id="audit-search"
+							type="search"
+							placeholder="Action, resource, or user…"
+							value={search}
+							onChange={(e) => {
+								setSearch(e.target.value);
+								setPage(1);
+							}}
+						/>
+					</div>
 
-  return (
-    <div className="audit-page">
-      <PageHeader
-        title="Audit Logs"
-        subtitle="Track user activities and monitor important actions across the MDMS platform."
-      />
+					<div className="audit-filter-field">
+						<label htmlFor="audit-status">Status</label>
+						<select
+							id="audit-status"
+							value={statusFilter}
+							onChange={(event) => {
+								setStatusFilter(event.target.value);
+								setPage(1);
+							}}
+						>
+							<option value="All">All Statuses</option>
+							<option value="Success">Success</option>
+							<option value="Failure">Failure</option>
+						</select>
+					</div>
 
-      <section className="audit-stats-grid">
-        <StatCard
-          label="Total Activities"
-          value={sampleLogs.length}
-          description="Recorded audit events"
-          icon="📋"
-          accent="blue"
-        />
+					<div className="audit-filter-field">
+						<label htmlFor="audit-from">From Date</label>
+						<input
+							id="audit-from"
+							type="date"
+							value={fromDate}
+							max={toDate || undefined}
+							onChange={(event) => {
+								setFromDate(event.target.value);
+								setPage(1);
+							}}
+						/>
+					</div>
 
-        <StatCard
-          label="Successful Actions"
-          value={successCount}
-          description="Completed successfully"
-          icon="✓"
-          accent="green"
-        />
+					<div className="audit-filter-field">
+						<label htmlFor="audit-to">To Date</label>
+						<input
+							id="audit-to"
+							type="date"
+							value={toDate}
+							min={fromDate || undefined}
+							onChange={(event) => {
+								setToDate(event.target.value);
+								setPage(1);
+							}}
+						/>
+					</div>
 
-        <StatCard
-          label="Failed Actions"
-          value={failedCount}
-          description="Failed operations"
-          icon="⚠️"
-          accent="red"
-        />
+					<button
+						type="button"
+						className="audit-reset-button"
+						onClick={() => {
+							setSearch("");
+							setStatusFilter("All");
+							setFromDate("");
+							setToDate("");
+							setPage(1);
+						}}
+					>
+						Reset Filters
+					</button>
+				</div>
 
-        <StatCard
-          label="Warnings"
-          value={warningCount}
-          description="Require review"
-          icon="🔔"
-          accent="orange"
-        />
-      </section>
+				{error && (
+					<p role="alert" style={{ color: "var(--danger-text, #b91c1c)" }}>
+						{error}
+					</p>
+				)}
 
-      <section className="audit-content-card">
-        <div className="audit-content-header">
-          <div>
-            <h2>Activity History</h2>
-            <p>
-              Review who performed an action, what resource was affected,
-              and when it happened.
-            </p>
-          </div>
+				{loading ? (
+					<p role="status">Loading audit logs…</p>
+				) : (
+					<>
+						<DataTable
+							data={logs}
+							columns={columns}
+							getRowKey={(row) => row.id}
+							pageSize={20}
+						/>
+						{totalPages > 1 && (
+							<div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
+								<button
+									type="button"
+									className="audit-reset-button"
+									disabled={page <= 1}
+									onClick={() => setPage((p) => Math.max(1, p - 1))}
+								>
+									Previous Page
+								</button>
+								<button
+									type="button"
+									className="audit-reset-button"
+									disabled={page >= totalPages}
+									onClick={() => setPage((p) => p + 1)}
+								>
+									Next Page
+								</button>
+							</div>
+						)}
+					</>
+				)}
+			</section>
 
-          <span className="audit-record-count">
-            {filteredLogs.length} of {sampleLogs.length} records
-          </span>
-        </div>
-
-        <div className="audit-filters">
-          <div className="audit-filter-field">
-            <label htmlFor="audit-user">User</label>
-            <select
-              id="audit-user"
-              value={userFilter}
-              onChange={(event) => setUserFilter(event.target.value)}
-            >
-              <option value="All">All Users</option>
-              {users.map((user) => (
-                <option key={user} value={user}>
-                  {user}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="audit-filter-field">
-            <label htmlFor="audit-status">Status</label>
-            <select
-              id="audit-status"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="All">All Statuses</option>
-              <option value="Success">Success</option>
-              <option value="Failed">Failed</option>
-              <option value="Warning">Warning</option>
-            </select>
-          </div>
-
-          <div className="audit-filter-field">
-            <label htmlFor="audit-date">Date</label>
-            <input
-              id="audit-date"
-              type="date"
-              value={dateFilter}
-              onChange={(event) => setDateFilter(event.target.value)}
-            />
-          </div>
-
-          <button
-            type="button"
-            className="audit-reset-button"
-            onClick={resetFilters}
-          >
-            Reset Filters
-          </button>
-        </div>
-
-        <DataTable
-          data={filteredLogs}
-          columns={columns}
-          getRowKey={(row) => row.id}
-          pageSize={5}
-        />
-      </section>
-
-      <p className="audit-note">
-        Audit records are displayed in read-only mode. Entries cannot be
-        edited or deleted from this screen.
-      </p>
-    </div>
-  );
+			<p className="audit-note">
+				Audit records are displayed in read-only mode. Entries cannot be edited or deleted from this screen.
+			</p>
+		</div>
+	);
 }
-

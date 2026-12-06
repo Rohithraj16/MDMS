@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import AddMeterDialog from "../components/AddMeterDialog";
 import {
+	exportZoneReportCsv,
 	getZoneDashboard,
 	getZones,
 	type DashboardPeriod,
@@ -16,11 +18,15 @@ const numberFormatter = new Intl.NumberFormat("en-IN", {
 	maximumFractionDigits: 2,
 });
 
-function quoteCsv(value: string | number): string {
-	return `"${String(value).replaceAll('"', '""')}"`;
+function formatIsoDate(date: Date): string {
+	const year = date.getUTCFullYear();
+	const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+	const day = String(date.getUTCDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
 }
 
 export default function DashboardPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
 	const [period, setPeriod] = useState<DashboardPeriod>("weekly");
@@ -33,6 +39,7 @@ export default function DashboardPage() {
 	const [zonesError, setZonesError] = useState<string | null>(null);
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
+	const [isExporting, setIsExporting] = useState(false);
 
 	const selectedZone = useMemo(
 		() => zones.find((zone) => zone.id === selectedZoneId) ?? null,
@@ -98,38 +105,28 @@ export default function DashboardPage() {
 		return () => controller.abort();
 	}, [period, refreshKey, selectedZoneId]);
 
-	function generateReport() {
+	async function generateReport() {
 		if (!dashboard) {
 			return;
 		}
 
-		const rows: (string | number)[][] = [
-			["Zone", dashboard.zoneName],
-			["Period", dashboard.period],
-			["Data through", dashboard.dataThrough ?? "No reading data"],
-			["Active meters", dashboard.activeMeters],
-			[
-				"Average daily usage (kWh per meter)",
-				dashboard.averageDailyUsageKwh ?? "Unavailable",
-			],
-			["Pending alerts", dashboard.pendingAlerts],
-			[],
-			["Period", "Consumption (kWh)"],
-			...dashboard.consumption.map((bucket) => [
-				bucket.label,
-				bucket.usageKwh,
-			]),
-		];
-		const csv = rows.map((row) => row.map(quoteCsv).join(",")).join("\r\n");
-		const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-		const downloadUrl = URL.createObjectURL(blob);
-		const anchor = document.createElement("a");
-		anchor.href = downloadUrl;
-		anchor.download = `${dashboard.zoneName.toLowerCase()}-${dashboard.period}-report.csv`;
-		document.body.append(anchor);
-		anchor.click();
-		anchor.remove();
-		window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+		setIsExporting(true);
+		try {
+			const now = new Date();
+			const to = formatIsoDate(now);
+			const fromDate = new Date(now);
+			if (period === "weekly") {
+				fromDate.setUTCDate(fromDate.getUTCDate() - 6);
+			} else {
+				fromDate.setUTCDate(1);
+			}
+			await exportZoneReportCsv(dashboard.zoneId, formatIsoDate(fromDate), to);
+			toastSuccess("Zone consumption report CSV downloaded.");
+		} catch (error: unknown) {
+			toastError(getErrorMessage(error));
+		} finally {
+			setIsExporting(false);
+		}
 	}
 
 	const maximumUsage = Math.max(
@@ -174,10 +171,10 @@ export default function DashboardPage() {
 						<button
 							className="zone-dashboard__button zone-dashboard__button--primary"
 							type="button"
-							onClick={generateReport}
-							disabled={!dashboard || isLoadingDashboard}
+							onClick={() => void generateReport()}
+							disabled={!dashboard || isLoadingDashboard || isExporting}
 						>
-							Generate Report
+							{isExporting ? "Exporting…" : "Generate Report"}
 						</button>
 					</div>
 				}

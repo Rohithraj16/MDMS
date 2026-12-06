@@ -1,3 +1,4 @@
+using System.Globalization;
 using MDMS.Application.Common;
 using MDMS.Application.Dashboards;
 using MDMS.Domain.Entities;
@@ -57,6 +58,10 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             .OrderByDescending(bill => bill.PaidOn)
             .Select(bill => new { bill.Amount, PaidOn = bill.PaidOn!.Value })
             .FirstOrDefaultAsync(cancellationToken);
+        var activeMeterCount = await dbContext.Meters.AsNoTracking()
+            .CountAsync(meter => meter.OwnerUserId == userId && meter.Status == MeterStatus.Active, cancellationToken);
+        var unreadAlertCount = await dbContext.Notifications.AsNoTracking()
+            .CountAsync(notification => notification.UserId == userId && !notification.IsRead, cancellationToken);
 
         return new EndUserDashboardDto(
             user.Name,
@@ -69,7 +74,9 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             currentBill?.DueDate,
             outstandingBalance,
             lastPayment?.Amount,
-            lastPayment?.PaidOn);
+            lastPayment?.PaidOn,
+            activeMeterCount,
+            unreadAlertCount);
     }
 
     public async Task<ZoneDashboardDto?> GetZoneAsync(
@@ -134,13 +141,20 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             pendingAlertCount);
     }
 
+    public Task<EnterpriseDashboardDto> GetEnterpriseAsync(
+        CancellationToken cancellationToken = default) =>
+        GetEnterpriseAsync(ConsumptionRange.Month, cancellationToken);
+
     public async Task<EnterpriseDashboardDto> GetEnterpriseAsync(
+        ConsumptionRange range,
         CancellationToken cancellationToken = default)
     {
+        if (!Enum.IsDefined(range))
+            throw new InvalidPagedQueryException("range", "range must be day, week, month, or year.");
+
         var now = timeProvider.GetUtcNow();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
-        var monthEnd = monthStart.AddMonths(1);
+        var (from, toExclusive) = GetConsumptionRange(range, today);
         var totalZones = await dbContext.Zones.AsNoTracking().CountAsync(cancellationToken);
         var totalMeters = await dbContext.Meters.AsNoTracking().CountAsync(cancellationToken);
         var criticalAlertCount = await dbContext.Alerts.AsNoTracking()
@@ -148,10 +162,10 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
                 alert.Severity == AlertSeverity.Critical && alert.Status != AlertStatus.Resolved,
                 cancellationToken);
 
-        var consumptionPerZone = await ReadingConsumptionQuery.Create(
+        var usageByZone = await ReadingConsumptionQuery.Create(
                 dbContext,
-                ReadingConsumptionQuery.UtcMidnight(monthStart),
-                ReadingConsumptionQuery.UtcMidnight(monthEnd),
+                ReadingConsumptionQuery.UtcMidnight(from),
+                ReadingConsumptionQuery.UtcMidnight(toExclusive),
                 (reading, previousValue) => new
                 {
                     ZoneId = reading.Meter!.ZoneId,
@@ -160,14 +174,20 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
                 now)
             .GroupBy(row => row.ZoneId)
             .Select(group => new { ZoneId = group.Key, TotalKwh = group.Sum(row => row.ConsumptionKwh) })
-            .Join(
-                dbContext.Zones.AsNoTracking(),
-                usage => usage.ZoneId,
-                zone => zone.Id,
-                (usage, zone) => new { usage.ZoneId, zone.Name, usage.TotalKwh })
-            .OrderBy(item => item.Name)
-            .Select(item => new ZoneConsumptionDto(item.ZoneId, item.Name, item.TotalKwh))
+            .ToDictionaryAsync(item => item.ZoneId, item => item.TotalKwh, cancellationToken);
+
+        var zones = await dbContext.Zones.AsNoTracking()
+            .OrderBy(zone => zone.Name)
+            .ThenBy(zone => zone.Id)
+            .Select(zone => new { zone.Id, zone.Name })
             .ToListAsync(cancellationToken);
+
+        var consumptionPerZone = zones
+            .Select(zone => new ZoneConsumptionDto(
+                zone.Id,
+                zone.Name,
+                usageByZone.GetValueOrDefault(zone.Id, 0m)))
+            .ToList();
 
         var recentCriticalAlerts = await dbContext.Alerts.AsNoTracking()
             .Where(alert => alert.Severity == AlertSeverity.Critical &&
@@ -190,6 +210,66 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             criticalAlertCount,
             consumptionPerZone,
             recentCriticalAlerts);
+    }
+
+    public async Task<IReadOnlyList<EnterpriseMapZoneDto>> GetEnterpriseMapAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var monthEnd = monthStart.AddMonths(1);
+
+        var usageByZone = await ReadingConsumptionQuery.Create(
+                dbContext,
+                ReadingConsumptionQuery.UtcMidnight(monthStart),
+                ReadingConsumptionQuery.UtcMidnight(monthEnd),
+                (reading, previousValue) => new
+                {
+                    ZoneId = reading.Meter!.ZoneId,
+                    ConsumptionKwh = reading.Value - previousValue!.Value
+                },
+                now)
+            .GroupBy(row => row.ZoneId)
+            .Select(group => new { ZoneId = group.Key, TotalKwh = group.Sum(row => row.ConsumptionKwh) })
+            .ToDictionaryAsync(item => item.ZoneId, item => item.TotalKwh, cancellationToken);
+
+        var zones = await dbContext.Zones.AsNoTracking()
+            .OrderBy(zone => zone.Name)
+            .ThenBy(zone => zone.Id)
+            .Select(zone => new
+            {
+                zone.Id,
+                zone.Name,
+                zone.Latitude,
+                zone.Longitude,
+                CustomerCount = zone.Users.Count(user => user.Role == Role.EndUser),
+                CriticalAlertCount = zone.Alerts.Count(alert =>
+                    alert.Severity == AlertSeverity.Critical && alert.Status != AlertStatus.Resolved)
+            })
+            .ToListAsync(cancellationToken);
+
+        return zones
+            .Select(zone => new EnterpriseMapZoneDto(
+                zone.Id,
+                zone.Name,
+                zone.Latitude,
+                zone.Longitude,
+                zone.CustomerCount,
+                usageByZone.GetValueOrDefault(zone.Id, 0m),
+                zone.CriticalAlertCount))
+            .ToList();
+    }
+
+    public async Task<DateOnly?> GetZoneDataThroughAsync(
+        Guid zoneId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        var latestTimestamp = await dbContext.MeterReadings.AsNoTracking()
+            .Where(reading => reading.Meter!.ZoneId == zoneId && reading.Timestamp <= now)
+            .MaxAsync(reading => (DateTimeOffset?)reading.Timestamp, cancellationToken);
+        return latestTimestamp.HasValue ? DateOnly.FromDateTime(latestTimestamp.Value.UtcDateTime) : null;
     }
 
     public async Task<IReadOnlyList<ConsumptionPointDto>?> GetConsumptionAsync(
@@ -219,63 +299,126 @@ public sealed class DashboardQueries(ApplicationDbContext dbContext, TimeProvide
             dbContext,
             ReadingConsumptionQuery.UtcMidnight(from),
             ReadingConsumptionQuery.UtcMidnight(toExclusive),
-            (reading, previousValue) => new
+            (reading, previousValue) => new ConsumptionUsageRow
             {
-                reading.Timestamp,
+                Timestamp = reading.Timestamp,
                 ConsumptionKwh = reading.Value - previousValue!.Value
             },
             now,
             userId: scope == ConsumptionScope.User ? id : null,
             zoneId: scope == ConsumptionScope.Zone ? id : null);
+
+        if (string.Equals(dbContext.Database.ProviderName, "Microsoft.EntityFrameworkCore.Sqlite", StringComparison.Ordinal))
+        {
+            var rows = await usage.ToListAsync(cancellationToken);
+            return BuildConsumptionSeries(range, from, today, rows);
+        }
+
         switch (range)
         {
             case ConsumptionRange.Day:
             {
                 var buckets = await usage
                     .GroupBy(row => row.Timestamp.Hour)
-                    .OrderBy(group => group.Key)
                     .Select(group => new { Hour = group.Key, ValueKwh = group.Sum(row => row.ConsumptionKwh) })
-                    .ToListAsync(cancellationToken);
-                return buckets.Select(group => new ConsumptionPointDto(
-                    group.Hour.ToString("00") + ":00",
-                    group.ValueKwh)).ToList();
+                    .ToDictionaryAsync(group => group.Hour, group => group.ValueKwh, cancellationToken);
+                return BuildDaySeries(buckets);
             }
             case ConsumptionRange.Week:
             {
                 var buckets = await usage
                     .GroupBy(row => row.Timestamp.Date)
-                    .OrderBy(group => group.Key)
                     .Select(group => new { Date = group.Key, ValueKwh = group.Sum(row => row.ConsumptionKwh) })
                     .ToListAsync(cancellationToken);
-                return buckets.Select(group => new ConsumptionPointDto(
-                    group.Date.ToString("yyyy-MM-dd"),
-                    group.ValueKwh)).ToList();
+                return BuildWeekSeries(from, buckets.ToDictionary(
+                    bucket => DateOnly.FromDateTime(bucket.Date),
+                    bucket => bucket.ValueKwh));
             }
             case ConsumptionRange.Month:
             {
                 var buckets = await usage
                     .GroupBy(row => ((row.Timestamp.Day - 1) / 7) + 1)
-                    .OrderBy(group => group.Key)
                     .Select(group => new { Week = group.Key, ValueKwh = group.Sum(row => row.ConsumptionKwh) })
-                    .ToListAsync(cancellationToken);
-                return buckets.Select(group => new ConsumptionPointDto(
-                    "Week " + group.Week,
-                    group.ValueKwh)).ToList();
+                    .ToDictionaryAsync(group => group.Week, group => group.ValueKwh, cancellationToken);
+                return BuildMonthSeries(today, buckets);
             }
             case ConsumptionRange.Year:
             {
                 var buckets = await usage
                     .GroupBy(row => row.Timestamp.Month)
-                    .OrderBy(group => group.Key)
                     .Select(group => new { Month = group.Key, ValueKwh = group.Sum(row => row.ConsumptionKwh) })
-                    .ToListAsync(cancellationToken);
-                return buckets.Select(group => new ConsumptionPointDto(
-                    group.Month.ToString(),
-                    group.ValueKwh)).ToList();
+                    .ToDictionaryAsync(group => group.Month, group => group.ValueKwh, cancellationToken);
+                return BuildYearSeries(buckets);
             }
             default:
                 throw new InvalidPagedQueryException("range", "The requested range is not supported.");
         }
+    }
+
+    private static IReadOnlyList<ConsumptionPointDto> BuildConsumptionSeries(
+        ConsumptionRange range,
+        DateOnly from,
+        DateOnly today,
+        IReadOnlyList<ConsumptionUsageRow> rows)
+    {
+        return range switch
+        {
+            ConsumptionRange.Day => BuildDaySeries(rows
+                .GroupBy(row => row.Timestamp.UtcDateTime.Hour)
+                .ToDictionary(group => group.Key, group => group.Sum(row => row.ConsumptionKwh))),
+            ConsumptionRange.Week => BuildWeekSeries(from, rows
+                .GroupBy(row => DateOnly.FromDateTime(row.Timestamp.UtcDateTime))
+                .ToDictionary(group => group.Key, group => group.Sum(row => row.ConsumptionKwh))),
+            ConsumptionRange.Month => BuildMonthSeries(today, rows
+                .GroupBy(row => ((row.Timestamp.UtcDateTime.Day - 1) / 7) + 1)
+                .ToDictionary(group => group.Key, group => group.Sum(row => row.ConsumptionKwh))),
+            ConsumptionRange.Year => BuildYearSeries(rows
+                .GroupBy(row => row.Timestamp.UtcDateTime.Month)
+                .ToDictionary(group => group.Key, group => group.Sum(row => row.ConsumptionKwh))),
+            _ => throw new InvalidPagedQueryException("range", "The requested range is not supported.")
+        };
+    }
+
+    private static IReadOnlyList<ConsumptionPointDto> BuildDaySeries(IReadOnlyDictionary<int, decimal> buckets) =>
+        Enumerable.Range(0, 24)
+            .Select(hour => new ConsumptionPointDto(
+                hour.ToString("00", CultureInfo.InvariantCulture) + ":00",
+                buckets.GetValueOrDefault(hour, 0m)))
+            .ToList();
+
+    private static IReadOnlyList<ConsumptionPointDto> BuildWeekSeries(
+        DateOnly from,
+        IReadOnlyDictionary<DateOnly, decimal> byDate) =>
+        Enumerable.Range(0, 7)
+            .Select(offset => from.AddDays(offset))
+            .Select(date => new ConsumptionPointDto(
+                date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                byDate.GetValueOrDefault(date, 0m)))
+            .ToList();
+
+    private static IReadOnlyList<ConsumptionPointDto> BuildMonthSeries(
+        DateOnly today,
+        IReadOnlyDictionary<int, decimal> buckets)
+    {
+        var weekCount = ((DateTime.DaysInMonth(today.Year, today.Month) - 1) / 7) + 1;
+        return Enumerable.Range(1, weekCount)
+            .Select(week => new ConsumptionPointDto(
+                "Week " + week.ToString(CultureInfo.InvariantCulture),
+                buckets.GetValueOrDefault(week, 0m)))
+            .ToList();
+    }
+
+    private static IReadOnlyList<ConsumptionPointDto> BuildYearSeries(IReadOnlyDictionary<int, decimal> buckets) =>
+        Enumerable.Range(1, 12)
+            .Select(month => new ConsumptionPointDto(
+                CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(month),
+                buckets.GetValueOrDefault(month, 0m)))
+            .ToList();
+
+    private sealed class ConsumptionUsageRow
+    {
+        public DateTimeOffset Timestamp { get; init; }
+        public decimal ConsumptionKwh { get; init; }
     }
 
     private static (DateOnly From, DateOnly ToExclusive) GetConsumptionRange(

@@ -8,8 +8,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class AlertQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IAlertQueries
+public sealed class AlertQueries(
+    ApplicationDbContext dbContext,
+    ICurrentUser currentUser,
+    TimeProvider timeProvider) : IAlertQueries
 {
+    public AlertQueries(ApplicationDbContext dbContext, ICurrentUser currentUser)
+        : this(dbContext, currentUser, TimeProvider.System)
+    {
+    }
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "createdAt", "severity", "status", "zoneName" };
 
@@ -106,5 +113,54 @@ public sealed class AlertQueries(ApplicationDbContext dbContext, ICurrentUser cu
             alert => alert.Severity == AlertSeverity.Critical && alert.Status != AlertStatus.Resolved,
             cancellationToken);
         return new AlertSummaryDto(pendingCount, criticalCount);
+    }
+
+    public async Task<AlertStatusUpdateResult> UpdateStatusAsync(
+        Guid alertId,
+        AlertStatus status,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined(status))
+            throw new InvalidPagedQueryException("status", "status is not a supported alert status.");
+
+        var alert = await dbContext.Alerts
+            .Include(a => a.Meter)
+            .Include(a => a.Zone)
+            .SingleOrDefaultAsync(a => a.Id == alertId, cancellationToken);
+        if (alert is null)
+            return new AlertStatusUpdateResult(AlertUpdateOutcome.NotFound);
+
+        if (currentUser.Role == Role.ZoneAdmin && (!currentUser.ZoneId.HasValue || alert.ZoneId != currentUser.ZoneId.Value))
+            return new AlertStatusUpdateResult(AlertUpdateOutcome.Forbidden);
+
+        if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise))
+            return new AlertStatusUpdateResult(AlertUpdateOutcome.Forbidden);
+
+        alert.Status = status;
+        if (currentUser.UserId is Guid actorId)
+        {
+            dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorId,
+                Action = "Updated",
+                Resource = $"Alert:{alert.Id}->{status}",
+                Status = AuditLogStatus.Success,
+                Timestamp = timeProvider.GetUtcNow()
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new AlertStatusUpdateResult(
+            AlertUpdateOutcome.Success,
+            new AlertDto(
+                alert.Id,
+                alert.Type.ToString(),
+                alert.Severity,
+                alert.Status,
+                alert.CreatedAt,
+                alert.Meter!.MeterNumber,
+                alert.ZoneId,
+                alert.Zone!.Name));
     }
 }

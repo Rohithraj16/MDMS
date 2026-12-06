@@ -1,4 +1,4 @@
-﻿using MDMS.Application.Common;
+using MDMS.Application.Common;
 using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
 using MDMS.Application.Zones;
@@ -13,6 +13,7 @@ namespace MDMS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class ZonesController(
     IZoneQueries zoneQueries,
+    IZoneService zoneService,
     IDashboardQueries dashboardQueries,
     ICurrentUser currentUser) : ControllerBase
 {
@@ -26,6 +27,58 @@ public sealed class ZonesController(
     {
         var result = await zoneQueries.GetPagedAsync(query, status, cancellationToken);
         return Ok(result);
+    }
+
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(ZoneSummaryDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ZoneSummaryDto>> GetSummary(CancellationToken cancellationToken)
+    {
+        return Ok(await zoneQueries.GetSummaryAsync(cancellationToken));
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Enterprise")]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ZoneDto>> Create(
+        [FromBody] CreateZoneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneService.CreateAsync(request, cancellationToken);
+        return ToMutationActionResult(result, created: true);
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Roles = "Enterprise")]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ZoneDto>> Update(
+        Guid id,
+        [FromBody] UpdateZoneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneService.UpdateAsync(id, request, cancellationToken);
+        return ToMutationActionResult(result, created: false);
+    }
+
+    [HttpPatch("{id:guid}/status")]
+    [Authorize(Roles = "Enterprise")]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ZoneDto>> UpdateStatus(
+        Guid id,
+        [FromBody] UpdateZoneStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneService.UpdateStatusAsync(id, request.Status, cancellationToken);
+        return ToMutationActionResult(result, created: false);
     }
 
     [HttpGet("{id:guid}")]
@@ -93,6 +146,8 @@ public sealed class ZonesController(
                 $"No dashboard data exists for zone '{id}'."));
         }
 
+        var dataThrough = await dashboardQueries.GetZoneDataThroughAsync(id, cancellationToken);
+
         return Ok(new ZoneDashboardResponseDto(
             zone.Id,
             zone.Name,
@@ -100,9 +155,41 @@ public sealed class ZonesController(
             dashboard.AverageDailyConsumptionPerActiveMeterKwh,
             dashboard.PendingAlertCount,
             parsedPeriod,
-            null,
+            dataThrough,
             consumption.Select(point =>
                 new ZoneDashboardConsumptionPointDto(point.Label, point.ValueKwh)).ToArray()));
+    }
+
+    private ActionResult<ZoneDto> ToMutationActionResult(ZoneMutationResult result, bool created)
+    {
+        switch (result.Outcome)
+        {
+            case ZoneMutationOutcome.Success:
+                return created
+                    ? CreatedAtAction(nameof(GetById), new { id = result.Zone!.Id }, result.Zone)
+                    : Ok(result.Zone);
+            case ZoneMutationOutcome.NotFound:
+                return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Zone not found", result.ErrorMessage ?? "Zone was not found."));
+            case ZoneMutationOutcome.Forbidden:
+                return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Forbidden", result.ErrorMessage ?? "Access denied."));
+            case ZoneMutationOutcome.Conflict:
+                return Conflict(CreateProblem(StatusCodes.Status409Conflict, "Conflict", result.ErrorMessage ?? "Zone already exists."));
+            default:
+            {
+                var fieldErrors = result.FieldErrors?.ToDictionary(pair => pair.Key, pair => pair.Value)
+                    ?? new Dictionary<string, string[]>();
+                var validationProblem = new ValidationProblemDetails(fieldErrors)
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Validation failed",
+                    Detail = result.ErrorMessage ?? "One or more zone fields are invalid.",
+                    Instance = HttpContext?.Request.Path
+                };
+                if (HttpContext is not null)
+                    validationProblem.Extensions["traceId"] = HttpContext.TraceIdentifier;
+                return BadRequest(validationProblem);
+            }
+        }
     }
 
     private ProblemDetails CreateProblem(int status, string title, string detail)

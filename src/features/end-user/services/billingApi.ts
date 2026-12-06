@@ -1,4 +1,5 @@
-import axios from "axios";
+import { downloadAuthenticatedFile } from "../../../services/download";
+import { mapBillStatus, type ApiEnum } from "../../../services/enumMappers";
 import http from "../../../services/http";
 import type { Bill, BillDay, BillDetails, DataSource, MeterData, MeterDataPeriod, MeterUsagePoint } from "../types/billing";
 
@@ -7,117 +8,183 @@ export interface ApiResult<T> {
 	source: DataSource;
 }
 
-function toIsoDate(date: Date): string {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, "0");
-	const day = String(date.getDate()).padStart(2, "0");
-	return `${year}-${month}-${day}`;
+interface PagedResultDto<T> {
+	items: T[];
+	totalCount: number;
+	page: number;
+	pageSize: number;
 }
 
-function createDemoBillDays(month: Date): BillDay[] {
-	const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-	let reading = 1200;
-	return Array.from({ length: count }, (_, index) => {
-		const consumption = Number((8 + ((index * 7) % 19) + (index % 3) * 0.35).toFixed(2));
-		reading += consumption;
-		return {
-			date: toIsoDate(new Date(month.getFullYear(), month.getMonth(), index + 1)),
-			readingKwh: reading,
-			consumptionKwh: consumption,
-			cost: Number((consumption * 7.5).toFixed(2)),
-		};
+interface BillListItemApiDto {
+	id: string;
+	billingMonth: string;
+	unitsKwh: number;
+	amount: number;
+	dueDate: string;
+	status: ApiEnum<"Pending" | "Paid" | "Overdue">;
+	paidOn: string | null;
+}
+
+interface BillDayApiDto {
+	date: string;
+	reading: number;
+	consumption: number;
+	cost: number;
+}
+
+interface BillDetailsApiDto {
+	id: string;
+	billingMonth: string;
+	unitsKwh: number;
+	amount: number;
+	dueDate: string;
+	status: ApiEnum<"Pending" | "Paid" | "Overdue">;
+	paidOn: string | null;
+	days: BillDayApiDto[];
+}
+
+interface MeterListItemApiDto {
+	id: string;
+	meterNumber: string;
+}
+
+interface MeterReadingApiDto {
+	timestamp: string;
+	value: number;
+	difference: number | null;
+	notes: string | null;
+}
+
+interface ConsumptionPointApiDto {
+	label: string;
+	valueKwh: number;
+}
+
+export async function getBills(customerId: string, signal?: AbortSignal): Promise<ApiResult<Bill[]>> {
+	const { data } = await http.get<PagedResultDto<BillListItemApiDto>>("/api/bills", {
+		params: { customerId, page: 1, pageSize: 100 },
+		signal,
 	});
-}
-
-function createDemoBills(): Bill[] {
-	const now = new Date();
-	return Array.from({ length: 12 }, (_, offset) => {
-		const month = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-		const monthIndex = month.getFullYear() * 12 + month.getMonth() + 1;
-		const status = monthIndex % 6 === 0 ? "Overdue" : monthIndex % 6 === 1 ? "Pending" : "Paid";
-		const id = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
-		const amount = createDemoBillDays(month).reduce((total, day) => total + day.cost, 0);
-		return {
-			id,
-			billingMonth: `${id}-01`,
-			amount,
-			dueDate: toIsoDate(new Date(month.getFullYear(), month.getMonth() + 1, 10)),
-			status,
-			paidOn: status === "Paid" ? toIsoDate(new Date(month.getFullYear(), month.getMonth() + 1, -1)) : null,
-		};
-	});
-}
-
-function createDemoBillDetails(billId: string): BillDetails {
-	const bill = createDemoBills().find((item) => item.id === billId);
-	if (!bill) throw new Error("Bill not found");
-	const month = new Date(`${bill.billingMonth}T00:00:00`);
-	return { bill, meterNumber: "MTR-1001", days: createDemoBillDays(month) };
-}
-
-function createDemoMeterData(period: MeterDataPeriod): MeterData {
-	const today = new Date();
-	const count = period === "day" ? 24 : period === "week" ? 7 : 30;
-	const makeSeries = (previousOffset: number): MeterUsagePoint[] => {
-		let reading = 1000 + previousOffset * 220;
-		return Array.from({ length: count }, (_, index) => {
-			const date = period === "day"
-				? today
-				: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (count - index - 1) - previousOffset * count);
-			const consumption = Number(((period === "day" ? 0.45 : 5.2) + ((index * 11 + previousOffset * 3) % 17) * 0.42).toFixed(2));
-			reading += consumption;
-			return {
-				label: period === "day" ? `${String(index).padStart(2, "0")}:00` : date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }),
-				date: toIsoDate(date),
-				readingKwh: reading,
-				consumptionKwh: consumption,
-				notes: index % 9 === 0 ? "Peak usage" : "Normal",
-			};
-		});
-	};
-	return { meterNumber: "MTR-1001", current: makeSeries(0), previous: makeSeries(1) };
-}
-
-async function useDemoIfApiUnavailable<T>(request: () => Promise<T>, demo: () => T, signal?: AbortSignal): Promise<ApiResult<T>> {
-	try {
-		return { data: await request(), source: "api" };
-	} catch (error) {
-		if (!signal?.aborted && !axios.isCancel(error) && axios.isAxiosError(error) && !error.response) {
-			return { data: demo(), source: "demo" };
-		}
-		throw error;
-	}
-}
-
-export async function getBills(signal?: AbortSignal): Promise<ApiResult<Bill[]>> {
-	return useDemoIfApiUnavailable(async () => {
-		const { data } = await http.get<Bill[]>("/api/enduser/bills", { signal });
-		return data;
-	}, createDemoBills, signal);
+	const bills: Bill[] = data.items.map((item) => ({
+		id: item.id,
+		billingMonth: item.billingMonth,
+		amount: item.amount,
+		dueDate: item.dueDate,
+		status: mapBillStatus(item.status),
+		paidOn: item.paidOn,
+	}));
+	return { data: bills, source: "api" };
 }
 
 export async function getBillDetails(
 	billId: string,
 	signal?: AbortSignal,
 ): Promise<ApiResult<BillDetails>> {
-	return useDemoIfApiUnavailable(async () => {
-		const { data } = await http.get<BillDetails>(
-			`/api/enduser/bills/${encodeURIComponent(billId)}`,
-			{ signal },
-		);
-		return data;
-	}, () => createDemoBillDetails(billId), signal);
+	const { data } = await http.get<BillDetailsApiDto>(
+		`/api/bills/${encodeURIComponent(billId)}`,
+		{ signal },
+	);
+	const bill: Bill = {
+		id: data.id,
+		billingMonth: data.billingMonth,
+		amount: data.amount,
+		dueDate: data.dueDate,
+		status: mapBillStatus(data.status),
+		paidOn: data.paidOn,
+	};
+	const days: BillDay[] = data.days.map((day) => ({
+		date: day.date,
+		readingKwh: day.reading,
+		consumptionKwh: day.consumption,
+		cost: day.cost,
+	}));
+	return {
+		data: {
+			bill,
+			meterNumber: `${data.unitsKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWh billed`,
+			days,
+		},
+		source: "api",
+	};
+}
+
+export async function downloadBillPdf(billId: string): Promise<string> {
+	return downloadAuthenticatedFile(`/api/bills/${encodeURIComponent(billId)}/pdf`, undefined, `bill-${billId}.pdf`);
+}
+
+export interface EndUserMeterDataResult {
+	meterId: string | null;
+	meterNumber: string;
+	meters: { id: string; meterNumber: string }[];
+	data: MeterData;
 }
 
 export async function getMeterData(
+	userId: string,
 	period: MeterDataPeriod,
+	selectedMeterId?: string,
 	signal?: AbortSignal,
-): Promise<ApiResult<MeterData>> {
-	return useDemoIfApiUnavailable(async () => {
-		const { data } = await http.get<MeterData>("/api/enduser/meter-data", {
-			params: { period },
-			signal,
-		});
-		return data;
-	}, () => createDemoMeterData(period), signal);
+): Promise<EndUserMeterDataResult> {
+	const metersResp = await http.get<PagedResultDto<MeterListItemApiDto>>("/api/meters", {
+		params: { page: 1, pageSize: 50 },
+		signal,
+	});
+	const meters = metersResp.data.items.map((m) => ({ id: m.id, meterNumber: m.meterNumber }));
+	const targetMeter =
+		(selectedMeterId ? meters.find((m) => m.id === selectedMeterId) : undefined) ?? meters[0] ?? null;
+
+	const consumptionResp = await http.get<ConsumptionPointApiDto[]>("/api/dashboard/consumption", {
+		params: { scope: "user", id: userId, range: period },
+		signal,
+	});
+
+	let readingRows: MeterUsagePoint[] = [];
+	if (targetMeter) {
+		const readingsResp = await http.get<PagedResultDto<MeterReadingApiDto>>(
+			`/api/meters/${encodeURIComponent(targetMeter.id)}/readings`,
+			{
+				params: { range: period, page: 1, pageSize: 100 },
+				signal,
+			},
+		);
+		readingRows = readingsResp.data.items.map((r) => ({
+			label: new Date(r.timestamp).toLocaleString("en-IN", {
+				day: "2-digit",
+				month: "short",
+				hour: "2-digit",
+				minute: "2-digit",
+			}),
+			date: r.timestamp.slice(0, 10),
+			readingKwh: r.value,
+			consumptionKwh: r.difference ?? 0,
+			notes: r.notes ?? "Recorded",
+		}));
+	}
+
+	const chartCurrent: MeterUsagePoint[] = consumptionResp.data.map((point) => ({
+		label: point.label,
+		date: point.label,
+		readingKwh: 0,
+		consumptionKwh: point.valueKwh,
+		notes: "",
+	}));
+
+	return {
+		meterId: targetMeter?.id ?? null,
+		meterNumber: targetMeter?.meterNumber ?? "No meter assigned",
+		meters,
+		data: {
+			meterNumber: targetMeter?.meterNumber ?? "No meter assigned",
+			current: chartCurrent,
+			previous: readingRows,
+		},
+	};
+}
+
+export async function downloadMeterReportCsv(meterId: string, from: string, to: string): Promise<string> {
+	return downloadAuthenticatedFile("/api/reports/meter/export", { meterId, from, to }, "meter-report.csv");
+}
+
+export async function downloadMeterReportPdf(meterId: string, from: string, to: string): Promise<string> {
+	return downloadAuthenticatedFile("/api/reports/meter/export-pdf", { meterId, from, to }, "meter-report.pdf");
 }

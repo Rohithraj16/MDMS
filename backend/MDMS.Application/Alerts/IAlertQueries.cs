@@ -13,4 +13,20 @@ public interface IAlertQueries
         CancellationToken cancellationToken = default);
 
     Task<AlertSummaryDto> GetSummaryAsync(Guid? zoneId = null, CancellationToken cancellationToken = default);
+
+    Task<AlertStatusUpdateResult> UpdateStatusAsync(
+        Guid alertId,
+        AlertStatus status,
+        CancellationToken cancellationToken = default);
 }
+
+public enum AlertUpdateOutcome
+{
+    Success,
+    NotFound,
+    Forbidden
+}
+
+public sealed record AlertStatusUpdateResult(
+    AlertUpdateOutcome Outcome,
+    AlertDto? Alert = null);

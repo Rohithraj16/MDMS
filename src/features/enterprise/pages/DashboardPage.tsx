@@ -1,175 +1,266 @@
-
-import { Link } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { mapAlertSeverity } from "../../../services/enumMappers";
+import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
+import EnterpriseZoneMap from "../components/EnterpriseZoneMap";
+import {
+	getEnterpriseDashboard,
+	getEnterpriseMap,
+	type EnterpriseDashboardDto,
+	type EnterpriseMapZoneDto,
+} from "../services/enterpriseApi";
 import "./DashboardPage.css";
 
-const zoneConsumption = [
-  { name: "Kadapa", value: 820, color: "blue" },
-  { name: "Tirupati", value: 740, color: "green" },
-  { name: "Kurnool", value: 680, color: "purple" },
-  { name: "Anantapur", value: 590, color: "orange" },
-  { name: "Nellore", value: 510, color: "blue" },
-];
-
-const recentAlerts = [
-  {
-    id: "ALT-1024",
-    title: "High energy consumption detected",
-    zone: "Kadapa",
-    time: "10 minutes ago",
-    severity: "Critical",
-  },
-  {
-    id: "ALT-1023",
-    title: "Meter communication failure",
-    zone: "Tirupati",
-    time: "35 minutes ago",
-    severity: "Critical",
-  },
-  {
-    id: "ALT-1022",
-    title: "Voltage fluctuation detected",
-    zone: "Kurnool",
-    time: "1 hour ago",
-    severity: "High",
-  },
-];
+type DashboardRange = "day" | "week" | "month" | "year";
+const BAR_COLORS = ["blue", "green", "purple", "orange"] as const;
 
 export default function DashboardPage() {
-  const [period, setPeriod] = useState("Weekly");
+	const navigate = useNavigate();
+	const [range, setRange] = useState<DashboardRange>("month");
+	const [dashboard, setDashboard] = useState<EnterpriseDashboardDto | null>(null);
+	const [mapZones, setMapZones] = useState<EnterpriseMapZoneDto[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState("");
+	const [attempt, setAttempt] = useState(0);
 
-  const maxConsumption = Math.max(
-    ...zoneConsumption.map((zone) => zone.value),
-  );
+	useEffect(() => {
+		const controller = new AbortController();
+		setLoading(true);
+		setError("");
+		Promise.all([
+			getEnterpriseDashboard(range, controller.signal),
+			getEnterpriseMap(controller.signal),
+		])
+			.then(([dashData, mapData]) => {
+				if (!controller.signal.aborted) {
+					setDashboard(dashData);
+					setMapZones(mapData);
+				}
+			})
+			.catch((err: unknown) => {
+				if (!controller.signal.aborted) {
+					setError(getErrorMessage(err));
+				}
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) {
+					setLoading(false);
+				}
+			});
+		return () => controller.abort();
+	}, [range, attempt]);
 
-  return (
-    <div className="enterprise-dashboard">
-      <PageHeader
-        title="Enterprise Dashboard"
-        subtitle="Monitor your organization's overall meter performance and activity."
-        actions={
-          <span className="dashboard-updated">
-            <span className="dashboard-live-dot" />
-            Overview
-          </span>
-        }
-      />
+	const zoneConsumption = dashboard?.consumptionPerZone ?? [];
+	const maxConsumption = Math.max(1, ...zoneConsumption.map((z) => z.totalConsumptionKwh));
 
-      {/* KPI cards */}
-      <section className="dashboard-stats">
-        <StatCard
-          label="Total Zones"
-          value="12"
-          description="Registered operational zones"
-          icon="🌐"
-          accent="blue"
-          to="/enterprise/zones"
-        />
+	return (
+		<div className="enterprise-dashboard">
+			<PageHeader
+				title="Enterprise Dashboard"
+				subtitle="Monitor your organization's overall meter performance and activity."
+				actions={
+					<span className="dashboard-updated">
+						<span className="dashboard-live-dot" />
+						Live Overview
+					</span>
+				}
+			/>
 
-        <StatCard
-          label="Total Meters"
-          value="24,850"
-          description="Meters across all zones"
-          icon="⚡"
-          accent="green"
-          to="/enterprise/meters"
-        />
+			{error && (
+				<div className="zone-dashboard__error" role="alert">
+					<span>{error}</span>{" "}
+					<button type="button" onClick={() => setAttempt((v) => v + 1)}>
+						Try again
+					</button>
+				</div>
+			)}
 
-        <StatCard
-          label="Critical Alerts"
-          value="18"
-          description="Require immediate attention"
-          icon="⚠️"
-          accent="red"
-          to="/enterprise/alerts"
-        />
-      </section>
+			<section className="dashboard-stats" aria-busy={loading}>
+				<StatCard
+					label="Total Zones"
+					value={loading ? "…" : (dashboard?.totalZones ?? 0)}
+					description="Registered operational zones"
+					icon="🌐"
+					accent="blue"
+					to="/enterprise/zones"
+				/>
 
-      {/* Consumption chart */}
-      <section className="dashboard-panel consumption-panel">
-        <div className="dashboard-panel__header">
-          <div>
-            <h2>Average Consumption by Zone</h2>
-            <p>Compare energy consumption across operational zones</p>
-          </div>
+				<StatCard
+					label="Total Meters"
+					value={loading ? "…" : (dashboard?.totalMeters.toLocaleString("en-IN") ?? 0)}
+					description="Meters across all zones"
+					icon="⚡"
+					accent="green"
+					to="/enterprise/meters"
+				/>
 
-          <select
-            className="dashboard-period-select"
-            value={period}
-            onChange={(event) => setPeriod(event.target.value)}
-            aria-label="Select consumption period"
-          >
-            <option value="Daily">Daily</option>
-            <option value="Weekly">Weekly</option>
-            <option value="Monthly">Monthly</option>
-          </select>
-        </div>
+				<StatCard
+					label="Critical Alerts"
+					value={loading ? "…" : (dashboard?.criticalAlertCount ?? 0)}
+					description="Require immediate attention"
+					icon="⚠️"
+					accent="red"
+					to="/enterprise/alerts"
+				/>
+			</section>
 
-        <div className="consumption-chart">
-          {zoneConsumption.map((zone) => (
-            <div className="consumption-row" key={zone.name}>
-              <span className="consumption-zone">{zone.name}</span>
+			<section className="dashboard-panel consumption-panel">
+				<div className="dashboard-panel__header">
+					<div>
+						<h2>Consumption by Zone</h2>
+						<p>Compare energy consumption across operational zones</p>
+					</div>
 
-              <div className="consumption-track">
-                <div
-                  className={`consumption-bar consumption-bar--${zone.color}`}
-                  style={{
-                    width: `${(zone.value / maxConsumption) * 100}%`,
-                  }}
-                />
-              </div>
+					<select
+						className="dashboard-period-select"
+						value={range}
+						onChange={(event) => setRange(event.target.value as DashboardRange)}
+						aria-label="Select consumption period"
+					>
+						<option value="day">Day</option>
+						<option value="week">Week</option>
+						<option value="month">Month</option>
+						<option value="year">Year</option>
+					</select>
+				</div>
 
-              <span className="consumption-value">
-                {zone.value.toLocaleString("en-IN")} kWh
-              </span>
-            </div>
-          ))}
-        </div>
+				{loading ? (
+					<p role="status">Loading zone consumption…</p>
+				) : zoneConsumption.length === 0 ? (
+					<p>No zones found.</p>
+				) : (
+					<div className="consumption-chart">
+						{zoneConsumption.map((zone, index) => (
+							<div className="consumption-row" key={zone.zoneId}>
+								<span className="consumption-zone">{zone.zoneName}</span>
 
-        <div className="chart-footnote">
-          Average consumption · {period} view · Illustrative data
-        </div>
-      </section>
+								<div className="consumption-track">
+									<div
+										className={`consumption-bar consumption-bar--${BAR_COLORS[index % BAR_COLORS.length]}`}
+										style={{
+											width: `${(zone.totalConsumptionKwh / maxConsumption) * 100}%`,
+										}}
+									/>
+								</div>
 
-      {/* Recent critical alerts */}
-      <section className="dashboard-panel alerts-panel">
-        <div className="dashboard-panel__header">
-          <div>
-            <h2>Recent Critical Alerts</h2>
-            <p>Important events that need your attention</p>
-          </div>
+								<span className="consumption-value">
+									{zone.totalConsumptionKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWh
+								</span>
+							</div>
+						))}
+					</div>
+				)}
 
-          <Link to="/enterprise/alerts" className="dashboard-view-all">
-            View all alerts →
-          </Link>
-        </div>
+				<div className="chart-footnote">
+					Measured consumption · {range} view · PostgreSQL data
+				</div>
+			</section>
 
-        <div className="dashboard-alert-list">
-          {recentAlerts.map((alert) => (
-            <div className="dashboard-alert" key={alert.id}>
-              <div className="dashboard-alert__icon">!</div>
+			<section className="dashboard-panel">
+				<div className="dashboard-panel__header">
+					<div>
+						<h2>Zone Map Telemetry</h2>
+						<p>
+							Interactive OpenStreetMap view with API-persisted zone coordinates, customer counts, monthly consumption and critical alerts.
+						</p>
+					</div>
+				</div>
+				{loading ? (
+					<p role="status">Loading zone coordinates…</p>
+				) : mapZones.length === 0 ? (
+					<p>No zones available.</p>
+				) : (
+					<>
+						<EnterpriseZoneMap
+							zones={mapZones}
+							onSelectZone={(zoneId) => navigate(`/enterprise/zones/${encodeURIComponent(zoneId)}`)}
+						/>
+						<div style={{ overflowX: "auto", marginTop: "14px" }}>
+						<table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+							<thead>
+								<tr>
+									<th style={{ textAlign: "left", padding: "8px" }}>Zone</th>
+									<th style={{ textAlign: "left", padding: "8px" }}>Coordinates</th>
+									<th style={{ textAlign: "right", padding: "8px" }}>Customers</th>
+									<th style={{ textAlign: "right", padding: "8px" }}>Month Usage (kWh)</th>
+									<th style={{ textAlign: "right", padding: "8px" }}>Critical Alerts</th>
+								</tr>
+							</thead>
+							<tbody>
+								{mapZones.map((mz) => (
+									<tr key={mz.zoneId} style={{ borderTop: "1px solid var(--border-color, #e5e7eb)" }}>
+										<td style={{ padding: "8px" }}>{mz.zoneName}</td>
+										<td style={{ padding: "8px" }}>
+											{mz.latitude !== null && mz.longitude !== null
+												? `${mz.latitude.toFixed(4)}, ${mz.longitude.toFixed(4)}`
+												: "No coordinates"}
+										</td>
+										<td style={{ textAlign: "right", padding: "8px" }}>{mz.customerCount}</td>
+										<td style={{ textAlign: "right", padding: "8px" }}>
+											{mz.currentMonthConsumptionKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+										</td>
+										<td style={{ textAlign: "right", padding: "8px" }}>{mz.criticalAlertCount}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+					</>
+				)}
+			</section>
 
-              <div className="dashboard-alert__content">
-                <h3>{alert.title}</h3>
-                <p>
-                  {alert.id} <span>·</span> {alert.zone} Zone
-                </p>
-              </div>
+			<section className="dashboard-panel alerts-panel">
+				<div className="dashboard-panel__header">
+					<div>
+						<h2>Recent Critical Alerts</h2>
+						<p>Important events that need your attention</p>
+					</div>
 
-              <div className="dashboard-alert__meta">
-                <span
-                  className={`alert-severity alert-severity--${alert.severity.toLowerCase()}`}
-                >
-                  {alert.severity}
-                </span>
-                <span className="alert-time">{alert.time}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
+					<Link to="/enterprise/alerts" className="dashboard-view-all">
+						View all alerts →
+					</Link>
+				</div>
+
+				{loading ? (
+					<p role="status">Loading alerts…</p>
+				) : !dashboard || dashboard.recentCriticalAlerts.length === 0 ? (
+					<p>No active critical alerts.</p>
+				) : (
+					<div className="dashboard-alert-list">
+						{dashboard.recentCriticalAlerts.map((alert) => {
+							const severity = mapAlertSeverity(alert.severity);
+							return (
+								<div className="dashboard-alert" key={alert.id}>
+									<div className="dashboard-alert__icon">!</div>
+
+									<div className="dashboard-alert__content">
+										<h3>Meter {alert.meterNumber}</h3>
+										<p>
+											{alert.zoneName} Zone
+										</p>
+									</div>
+
+									<div className="dashboard-alert__meta">
+										<span className={`alert-severity alert-severity--${severity.toLowerCase()}`}>
+											{severity}
+										</span>
+										<span className="alert-time">
+											{new Date(alert.createdAt).toLocaleString("en-IN", {
+												day: "numeric",
+												month: "short",
+												hour: "2-digit",
+												minute: "2-digit",
+											})}
+										</span>
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				)}
+			</section>
+		</div>
+	);
 }

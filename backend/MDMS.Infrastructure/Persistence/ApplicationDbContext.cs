@@ -1,6 +1,7 @@
-﻿using MDMS.Domain.Entities;
+using MDMS.Domain.Entities;
 using MDMS.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace MDMS.Infrastructure.Persistence;
 
@@ -39,6 +40,25 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserConfiguration).Assembly);
         base.OnModelCreating(modelBuilder);
+
+        // EF Core SQLite stores DateTimeOffset as text without native comparisons, ordering, or MAX translation.
+        if (string.Equals(Database.ProviderName, "Microsoft.EntityFrameworkCore.Sqlite", StringComparison.Ordinal))
+        {
+            var utcTicksConverter = new ValueConverter<DateTimeOffset, long>(
+                value => value.UtcTicks,
+                ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (var property in entityType.GetProperties())
+                {
+                    if (property.ClrType == typeof(DateTimeOffset) ||
+                        property.ClrType == typeof(DateTimeOffset?))
+                    {
+                        property.SetValueConverter(utcTicksConverter);
+                    }
+                }
+            }
+        }
     }
 
     private void NormalizeTrackedValues()

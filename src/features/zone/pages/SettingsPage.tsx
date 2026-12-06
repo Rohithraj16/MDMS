@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import {
@@ -162,6 +163,7 @@ function ZoneSettingsForm({
 }
 
 export default function SettingsPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const [zones, setZones] = useState<ZoneOption[]>([]);
 	const [zonesError, setZonesError] = useState("");
 	const [isLoadingZones, setIsLoadingZones] = useState(true);
@@ -214,7 +216,11 @@ export default function SettingsPage() {
 		try {
 			const updated = await updateZoneSettings(settings);
 			setSettingsResult({ zoneId: updated.zoneId, data: updated });
+			toastSuccess("Zone settings saved.");
 			return updated;
+		} catch (saveError: unknown) {
+			toastError(getErrorMessage(saveError));
+			throw saveError;
 		} finally {
 			setIsSaving(false);
 		}

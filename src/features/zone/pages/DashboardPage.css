@@ -65,9 +65,10 @@
 .zone-dashboard__panel {
 	min-width: 0;
 	padding: 22px;
-	border: 1px solid var(--border-color, #e5e7eb);
-	border-radius: 14px;
-	background: var(--surface-background, #ffffff);
+	border: 1px solid var(--border-color);
+	border-radius: var(--radius-lg, 12px);
+	background: var(--surface-background);
+	box-shadow: var(--shadow-xs);
 }
 
 .zone-dashboard__panel-header {
@@ -141,7 +142,7 @@
 .zone-dashboard__error {
 	margin: 0;
 	padding: 12px 14px;
-	border: 1px solid #fecaca;
+	border: 1px solid var(--danger-border);
 	border-radius: 8px;
 	background: var(--danger-background);
 	color: var(--danger-text);

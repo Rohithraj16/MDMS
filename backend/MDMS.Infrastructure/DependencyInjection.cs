@@ -11,10 +11,13 @@ using MDMS.Application.Dashboards;
 using MDMS.Application.Reports;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
+using MDMS.Application.Imports;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Email;
+using MDMS.Infrastructure.Imports;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
+using MDMS.Infrastructure.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,7 +40,9 @@ public static class DependencyInjection
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(connectionString));
         services.AddScoped<IZoneQueries, ZoneQueries>();
+        services.AddScoped<IZoneService, ZoneService>();
         services.AddScoped<IMeterQueries, MeterQueries>();
+        services.AddScoped<IMeterService, MeterService>();
         services.AddScoped<ICustomerQueries, CustomerQueries>();
         services.AddScoped<IUserQueries, UserQueries>();
         services.AddScoped<IBillQueries, BillQueries>();
@@ -49,6 +54,8 @@ public static class DependencyInjection
         services.AddScoped<IReportQueries, ReportQueries>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IEmailService, MailKitEmailService>();
+        services.AddScoped<ICsvImportService, CsvImportService>();
+        services.AddScoped<IUserBulkService, UserBulkService>();
 
         return services;
     }

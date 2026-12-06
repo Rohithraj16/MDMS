@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../../context";
 import { getErrorMessage } from "../../../services/http";
 import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, { type StatusBadgeTone } from "../../../shared/components/StatusBadge";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
+import { useDevSession } from "../../../shared/session/DevSession";
 import { getBills } from "../services/billingApi";
 import type { Bill, BillStatus } from "../types/billing";
 import "./BillsPage.css";
@@ -42,21 +44,28 @@ const columns: DataTableColumn<Bill>[] = [
 ];
 
 export default function BillsPage() {
+	const { user } = useAuth();
+	const { session: devSession } = useDevSession();
+	const customerId = devSession?.role === "end-user" ? devSession.userId : user?.id ?? null;
 	const [bills, setBills] = useState<Bill[]>([]);
 	const [filter, setFilter] = useState<BillFilter>("All");
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
-	const [isDemo, setIsDemo] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
+		if (!customerId) {
+			setLoading(false);
+			setError("A signed-in customer account is required to load bills.");
+			return;
+		}
+
 		const controller = new AbortController();
 		setLoading(true);
 		setError("");
-		getBills(controller.signal)
+		getBills(customerId, controller.signal)
 			.then((result) => {
 				setBills(result.data);
-				setIsDemo(result.source === "demo");
 			})
 			.catch((err: unknown) => {
 				if (!controller.signal.aborted) setError(getErrorMessage(err));
@@ -65,7 +74,7 @@ export default function BillsPage() {
 				if (!controller.signal.aborted) setLoading(false);
 			});
 		return () => controller.abort();
-	}, [attempt]);
+	}, [attempt, customerId]);
 
 	const visibleBills = useMemo(
 		() => filter === "All" ? bills : bills.filter((bill) => bill.status === filter),
@@ -77,7 +86,6 @@ export default function BillsPage() {
 			<PageHeader title="My bills" subtitle="Review your monthly bills and payment history." />
 			<p className="bills-note">All bills are generated on the 1st of every month.</p>
 			<Tabs items={billTabs} value={filter} onChange={setFilter} ariaLabel="Filter bills by status" />
-			{isDemo && !loading && <p className="bills-demo-note" role="status">Showing demo bills because the API server is unavailable.</p>}
 			{loading ? <p role="status" className="bills-state">Loading bills…</p> : error ? (
 				<div className="bills-error" role="alert"><span>{error}</span><button type="button" onClick={() => setAttempt((value) => value + 1)}>Try again</button></div>
 			) : (

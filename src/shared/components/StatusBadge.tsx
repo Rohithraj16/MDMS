@@ -20,7 +20,8 @@ export default function StatusBadge({
 }: StatusBadgeProps) {
   return (
     <span className={`status-badge status-badge--${tone}`}>
-      {label}
+      <span className="status-badge__dot" aria-hidden="true" />
+      <span>{label}</span>
     </span>
   );
 }

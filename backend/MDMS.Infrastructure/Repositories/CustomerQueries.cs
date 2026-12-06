@@ -43,11 +43,11 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
         var ordered = sortBy.ToLowerInvariant() switch
         {
-            "name" => descending ? customers.OrderByDescending(user => user.Name) : customers.OrderBy(user => user.Name),
-            "email" => descending ? customers.OrderByDescending(user => user.Email) : customers.OrderBy(user => user.Email),
-            "status" => descending ? customers.OrderBy(user => user.IsActive) : customers.OrderByDescending(user => user.IsActive),
-            "metercount" => descending ? customers.OrderByDescending(user => user.OwnedMeters.Count()) : customers.OrderBy(user => user.OwnedMeters.Count()),
-            "zonename" => descending ? customers.OrderByDescending(user => user.Zone!.Name) : customers.OrderBy(user => user.Zone!.Name),
+            "name" => descending ? customers.OrderByDescending(user => user.Name).ThenBy(user => user.Id) : customers.OrderBy(user => user.Name).ThenBy(user => user.Id),
+            "email" => descending ? customers.OrderByDescending(user => user.Email).ThenBy(user => user.Id) : customers.OrderBy(user => user.Email).ThenBy(user => user.Id),
+            "status" => descending ? customers.OrderBy(user => user.IsActive).ThenBy(user => user.Id) : customers.OrderByDescending(user => user.IsActive).ThenBy(user => user.Id),
+            "metercount" => descending ? customers.OrderByDescending(user => user.OwnedMeters.Count()).ThenBy(user => user.Id) : customers.OrderBy(user => user.OwnedMeters.Count()).ThenBy(user => user.Id),
+            "zonename" => descending ? customers.OrderByDescending(user => user.Zone!.Name).ThenBy(user => user.Id) : customers.OrderBy(user => user.Zone!.Name).ThenBy(user => user.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
         var totalCount = await customers.CountAsync(cancellationToken);
@@ -87,12 +87,13 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
             })
             .ToListAsync(cancellationToken);
         var meterIds = pageItems.Select(meter => meter.Id).ToArray();
-        var timestamps = await dbContext.MeterReadings.AsNoTracking()
-            .Where(reading => meterIds.Contains(reading.MeterId))
-            .Select(reading => new { reading.MeterId, reading.Timestamp })
-            .ToListAsync(cancellationToken);
-        var latestByMeter = timestamps.GroupBy(reading => reading.MeterId)
-            .ToDictionary(group => group.Key, group => group.Max(reading => reading.Timestamp));
+        var latestByMeter = meterIds.Length == 0
+            ? new Dictionary<Guid, DateTimeOffset>()
+            : await dbContext.MeterReadings.AsNoTracking()
+                .Where(reading => meterIds.Contains(reading.MeterId))
+                .GroupBy(reading => reading.MeterId)
+                .Select(group => new { MeterId = group.Key, Latest = group.Max(reading => reading.Timestamp) })
+                .ToDictionaryAsync(item => item.MeterId, item => item.Latest, cancellationToken);
         var meters = pageItems.Select(meter => new MeterListItemDto(meter.Id, meter.MeterNumber, meter.OwnerName,
             meter.ZoneId, meter.ZoneName, meter.Status, meter.LastReading, latestByMeter.GetValueOrDefault(meter.Id))).ToList();
 

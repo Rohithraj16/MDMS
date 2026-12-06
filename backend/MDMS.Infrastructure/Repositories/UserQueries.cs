@@ -45,11 +45,11 @@ public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser cur
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
         var ordered = sortBy.ToLowerInvariant() switch
         {
-            "name" => descending ? users.OrderByDescending(user => user.Name) : users.OrderBy(user => user.Name),
-            "email" => descending ? users.OrderByDescending(user => user.Email) : users.OrderBy(user => user.Email),
-            "role" => descending ? users.OrderByDescending(user => user.Role) : users.OrderBy(user => user.Role),
-            "zonename" => descending ? users.OrderByDescending(user => user.Zone!.Name) : users.OrderBy(user => user.Zone!.Name),
-            "status" => descending ? users.OrderBy(user => user.IsActive) : users.OrderByDescending(user => user.IsActive),
+            "name" => descending ? users.OrderByDescending(user => user.Name).ThenBy(user => user.Id) : users.OrderBy(user => user.Name).ThenBy(user => user.Id),
+            "email" => descending ? users.OrderByDescending(user => user.Email).ThenBy(user => user.Id) : users.OrderBy(user => user.Email).ThenBy(user => user.Id),
+            "role" => descending ? users.OrderByDescending(user => user.Role).ThenBy(user => user.Id) : users.OrderBy(user => user.Role).ThenBy(user => user.Id),
+            "zonename" => descending ? users.OrderByDescending(user => user.Zone!.Name).ThenBy(user => user.Id) : users.OrderBy(user => user.Zone!.Name).ThenBy(user => user.Id),
+            "status" => descending ? users.OrderBy(user => user.IsActive).ThenBy(user => user.Id) : users.OrderByDescending(user => user.IsActive).ThenBy(user => user.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
         var totalCount = await users.CountAsync(cancellationToken);
@@ -69,8 +69,22 @@ public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser cur
         if (year is < 1 or > 9999) throw new InvalidPagedQueryException("year", "year must be between 1 and 9999.");
         var users = dbContext.Users.AsNoTracking()
             .ApplyAccessScope(currentUser, user => user.ZoneId, user => (Guid?)user.Id);
-        var active = await users.CountAsync(user => user.IsActive, cancellationToken);
-        var deactivated = await users.CountAsync(user => !user.IsActive, cancellationToken);
-        return new UserStatusSummaryDto(year, active, deactivated);
+
+        if (year < 9999)
+        {
+            var yearEndExclusive = new DateTimeOffset(year + 1, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var snapshotUsers = users.Where(user => user.CreatedAt < yearEndExclusive);
+            var active = await snapshotUsers.CountAsync(
+                user => !user.DeactivatedAt.HasValue || user.DeactivatedAt.Value >= yearEndExclusive,
+                cancellationToken);
+            var deactivated = await snapshotUsers.CountAsync(
+                user => user.DeactivatedAt.HasValue && user.DeactivatedAt.Value < yearEndExclusive,
+                cancellationToken);
+            return new UserStatusSummaryDto(year, active, deactivated);
+        }
+
+        var activeAtMax = await users.CountAsync(user => !user.DeactivatedAt.HasValue, cancellationToken);
+        var deactivatedAtMax = await users.CountAsync(user => user.DeactivatedAt.HasValue, cancellationToken);
+        return new UserStatusSummaryDto(year, activeAtMax, deactivatedAtMax);
     }
 }

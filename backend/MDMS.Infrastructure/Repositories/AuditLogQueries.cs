@@ -1,3 +1,4 @@
+using MDMS.Application.Access;
 using MDMS.Application.AuditLogs;
 using MDMS.Application.Common;
 using MDMS.Domain.Entities;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Repositories;
 
-public sealed class AuditLogQueries(ApplicationDbContext dbContext) : IAuditLogQueries
+public sealed class AuditLogQueries(ApplicationDbContext dbContext, ICurrentUser currentUser) : IAuditLogQueries
 {
     private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
     { "timestamp", "userName", "action", "status" };
@@ -19,6 +20,75 @@ public sealed class AuditLogQueries(ApplicationDbContext dbContext) : IAuditLogQ
         DateOnly? from = null,
         DateOnly? to = null,
         CancellationToken cancellationToken = default)
+    {
+        var ordered = BuildOrderedQuery(query, userId, status, from, to, out var auditLogs);
+        var totalCount = await auditLogs.CountAsync(cancellationToken);
+        var page = query.Page;
+        var pageSize = query.PageSize;
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+        var items = await ordered.Skip(skip).Take(pageSize)
+            .Select(log => new AuditLogDto(
+                log.Id,
+                log.Timestamp,
+                log.User!.Name,
+                log.Action,
+                log.Resource,
+                log.Status))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<AuditLogDto>(items, totalCount, page, pageSize);
+    }
+
+    public async Task<IReadOnlyList<AuditLogDto>> GetFilteredAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        int maxRows = 10000,
+        CancellationToken cancellationToken = default)
+    {
+        var ordered = BuildOrderedQuery(query, userId, status, from, to, out _);
+        return await ordered
+            .Take(Math.Clamp(maxRows, 1, 10000))
+            .Select(log => new AuditLogDto(
+                log.Id,
+                log.Timestamp,
+                log.User!.Name,
+                log.Action,
+                log.Resource,
+                log.Status))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<byte[]> ExportCsvAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await GetFilteredAsync(query, userId, status, from, to, 10000, cancellationToken);
+        return CsvFormatting.BuildCsvBytes(
+            ["TimestampUtc", "UserName", "Action", "Resource", "Status"],
+            items.Select(log => new[]
+            {
+                CsvFormatting.FormatTimestamp(log.Timestamp),
+                CsvFormatting.EscapeText(log.UserName),
+                CsvFormatting.EscapeText(log.Action),
+                CsvFormatting.EscapeText(log.Resource),
+                CsvFormatting.EscapeText(log.Status.ToString())
+            }));
+    }
+
+    private IOrderedQueryable<AuditLog> BuildOrderedQuery(
+        PagedQuery query,
+        Guid? userId,
+        AuditLogStatus? status,
+        DateOnly? from,
+        DateOnly? to,
+        out IQueryable<AuditLog> filtered)
     {
         var sortBy = string.IsNullOrWhiteSpace(query.SortBy) ? "timestamp" : query.SortBy.Trim();
         if (!AllowedSortFields.Contains(sortBy))
@@ -35,7 +105,8 @@ public sealed class AuditLogQueries(ApplicationDbContext dbContext) : IAuditLogQ
         if (query.Search is { Length: > 200 })
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
-        IQueryable<AuditLog> auditLogs = dbContext.AuditLogs.AsNoTracking();
+        IQueryable<AuditLog> auditLogs = dbContext.AuditLogs.AsNoTracking()
+            .ApplyAccessScope(currentUser, log => log.User!.ZoneId, log => (Guid?)log.UserId);
         if (userId.HasValue)
             auditLogs = auditLogs.Where(log => log.UserId == userId.Value);
         if (status.HasValue)
@@ -59,8 +130,9 @@ public sealed class AuditLogQueries(ApplicationDbContext dbContext) : IAuditLogQ
                 log.User!.Name.Contains(search));
         }
 
+        filtered = auditLogs;
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
-        var ordered = sortBy.ToLowerInvariant() switch
+        return sortBy.ToLowerInvariant() switch
         {
             "timestamp" => descending
                 ? auditLogs.OrderByDescending(log => log.Timestamp).ThenBy(log => log.Id)
@@ -76,21 +148,5 @@ public sealed class AuditLogQueries(ApplicationDbContext dbContext) : IAuditLogQ
                 : auditLogs.OrderBy(log => log.Status).ThenBy(log => log.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
-
-        var totalCount = await auditLogs.CountAsync(cancellationToken);
-        var page = query.Page;
-        var pageSize = query.PageSize;
-        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
-        var items = await ordered.Skip(skip).Take(pageSize)
-            .Select(log => new AuditLogDto(
-                log.Id,
-                log.Timestamp,
-                log.User!.Name,
-                log.Action,
-                log.Resource,
-                log.Status))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<AuditLogDto>(items, totalCount, page, pageSize);
     }
 }

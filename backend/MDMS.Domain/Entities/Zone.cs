@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Enums;
+using MDMS.Domain.Enums;
 
 namespace MDMS.Domain.Entities;
 
@@ -9,6 +9,8 @@ public sealed class Zone
     public string Location { get; set; } = string.Empty;
     public string Pincode { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
     public Guid AdminUserId { get; set; }
     public ZoneStatus Status { get; set; } = ZoneStatus.Active;
 

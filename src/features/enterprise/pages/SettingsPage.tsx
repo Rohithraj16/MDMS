@@ -1,376 +1,369 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
+import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
+import {
+	getEnterpriseSettings,
+	updateEnterpriseSettings,
+	type EnterpriseSettingsState,
+} from "../services/enterpriseApi";
 import "./SettingsPage.css";
 
-type Settings = {
-  dataRetention: string;
-  autoLogout: string;
-  auditRetention: string;
-  timezone: string;
-  language: string;
-  currency: string;
-  emailNotifications: boolean;
-  criticalAlerts: boolean;
-  weeklyReports: boolean;
-};
-
-const initialSettings: Settings = {
-  dataRetention: "365",
-  autoLogout: "30",
-  auditRetention: "365",
-  timezone: "Asia/Kolkata",
-  language: "en",
-  currency: "INR",
-  emailNotifications: true,
-  criticalAlerts: true,
-  weeklyReports: false,
+const defaultSettings: EnterpriseSettingsState = {
+	dataRetentionDays: 365,
+	autoLogoutMinutes: 30,
+	auditLogRetentionDays: 365,
+	timeZone: "Asia/Kolkata",
+	defaultLanguage: "en",
+	currency: "INR",
+	organizationName: "MDMS Demo Enterprise",
+	supportEmail: "support@mdms.example.test",
+	emailNotificationsEnabled: true,
+	criticalAlertsEnabled: true,
+	weeklyReportsEnabled: false,
 };
 
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<Settings>(initialSettings);
-  const [savedMessage, setSavedMessage] = useState("");
+	const { error: toastError, success: toastSuccess } = useToast();
+	const [settings, setSettings] = useState<EnterpriseSettingsState>(defaultSettings);
+	const [loading, setLoading] = useState(true);
+	const [saving, setSaving] = useState(false);
+	const [loadError, setLoadError] = useState("");
+	const [savedMessage, setSavedMessage] = useState("");
 
-  const updateSetting = <K extends keyof Settings>(
-    key: K,
-    value: Settings[K]
-  ) => {
-    setSettings((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
-    setSavedMessage("");
-  };
+	useEffect(() => {
+		const controller = new AbortController();
+		setLoading(true);
+		setLoadError("");
+		getEnterpriseSettings(controller.signal)
+			.then((data) => {
+				if (!controller.signal.aborted) setSettings(data);
+			})
+			.catch((err: unknown) => {
+				if (!controller.signal.aborted) {
+					const msg = getErrorMessage(err);
+					setLoadError(msg);
+					toastError(msg);
+				}
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setLoading(false);
+			});
+		return () => controller.abort();
+	}, [toastError]);
 
-  const handleSave = () => {
-    if (
-      Number(settings.dataRetention) < 30 ||
-      Number(settings.auditRetention) < 30
-    ) {
-      setSavedMessage("Retention periods must be at least 30 days.");
-      return;
-    }
+	const updateSetting = <K extends keyof EnterpriseSettingsState>(
+		key: K,
+		value: EnterpriseSettingsState[K],
+	) => {
+		setSettings((previous) => ({ ...previous, [key]: value }));
+		setSavedMessage("");
+	};
 
-    if (!settings.autoLogout) {
-      setSavedMessage("Please select an auto-logout duration.");
-      return;
-    }
+	const handleSave = async () => {
+		if (settings.dataRetentionDays < 30 || settings.auditLogRetentionDays < 30) {
+			const msg = "Retention periods must be at least 30 days.";
+			setSavedMessage(msg);
+			toastError(msg);
+			return;
+		}
 
-    setSavedMessage(
-      "Settings validated successfully. Changes are currently local and have not been saved to the server."
-    );
-  };
+		if (!settings.autoLogoutMinutes || settings.autoLogoutMinutes < 5) {
+			const msg = "Auto-logout must be at least 5 minutes.";
+			setSavedMessage(msg);
+			toastError(msg);
+			return;
+		}
 
-  const handleReset = () => {
-    setSettings(initialSettings);
-    setSavedMessage("Settings have been reset to their default values.");
-  };
+		setSaving(true);
+		setSavedMessage("");
+		try {
+			const updated = await updateEnterpriseSettings(settings);
+			setSettings(updated);
+			setSavedMessage("Enterprise settings saved to PostgreSQL.");
+			toastSuccess("Enterprise settings saved.");
+		} catch (err: unknown) {
+			const msg = getErrorMessage(err);
+			setSavedMessage(msg);
+			toastError(msg);
+		} finally {
+			setSaving(false);
+		}
+	};
 
-  return (
-    <div className="enterprise-settings-page">
-      <PageHeader
-        title="Enterprise Settings"
-        subtitle="Configure platform policies, security, localization and notification preferences."
-      />
+	const handleReset = () => {
+		setSettings(defaultSettings);
+		setSavedMessage("Reset form to default values. Click Save Configuration to persist.");
+	};
 
-      <div className="settings-intro">
-        <div className="settings-intro-icon">⚙</div>
-        <div>
-          <h2>Platform Configuration</h2>
-          <p>
-            Manage the default configuration applied across your enterprise.
-          </p>
-        </div>
-        <span className="settings-mode-label">Configuration</span>
-      </div>
+	return (
+		<div className="enterprise-settings-page">
+			<PageHeader
+				title="Enterprise Settings"
+				subtitle="Configure platform policies, security, localization and notification preferences."
+			/>
 
-      <div className="settings-layout">
-        <div className="settings-main">
-          <section className="settings-card">
-            <div className="settings-section-heading">
-              <span className="settings-section-icon retention-icon">◷</span>
-              <div>
-                <h2>Data Retention</h2>
-                <p>Define how long platform data should be retained.</p>
-              </div>
-            </div>
+			{loadError && (
+				<div className="settings-feedback" role="alert">
+					{loadError}
+				</div>
+			)}
 
-            <div className="settings-fields-grid">
-              <div className="settings-field">
-                <label htmlFor="data-retention">Data retention period</label>
-                <select
-                  id="data-retention"
-                  value={settings.dataRetention}
-                  onChange={(event) =>
-                    updateSetting("dataRetention", event.target.value)
-                  }
-                >
-                  <option value="30">30 days</option>
-                  <option value="90">90 days</option>
-                  <option value="180">180 days</option>
-                  <option value="365">1 year</option>
-                  <option value="730">2 years</option>
-                </select>
-                <small>Proposed retention period for operational data.</small>
-              </div>
-            </div>
-          </section>
+			{loading ? (
+				<p role="status">Loading enterprise settings…</p>
+			) : (
+				<div className="settings-layout">
+					<div className="settings-main">
+						<section className="settings-card">
+							<div className="settings-section-heading">
+								<span className="settings-section-icon retention-icon">◷</span>
+								<div>
+									<h2>Data Retention</h2>
+									<p>Define how long platform data should be retained.</p>
+								</div>
+							</div>
 
-          <section className="settings-card">
-            <div className="settings-section-heading">
-              <span className="settings-section-icon security-icon">⌑</span>
-              <div>
-                <h2>Security Policies</h2>
-                <p>Configure session security preferences.</p>
-              </div>
-            </div>
+							<div className="settings-fields-grid">
+								<div className="settings-field">
+									<label htmlFor="data-retention">Data retention period</label>
+									<select
+										id="data-retention"
+										value={String(settings.dataRetentionDays)}
+										onChange={(event) =>
+											updateSetting("dataRetentionDays", Number(event.target.value))
+										}
+									>
+										<option value="30">30 days</option>
+										<option value="90">90 days</option>
+										<option value="180">180 days</option>
+										<option value="365">1 year</option>
+										<option value="730">2 years</option>
+									</select>
+								</div>
+							</div>
+						</section>
 
-            <div className="settings-fields-grid">
-              <div className="settings-field">
-                <label htmlFor="auto-logout">Automatic logout</label>
-                <select
-                  id="auto-logout"
-                  value={settings.autoLogout}
-                  onChange={(event) =>
-                    updateSetting("autoLogout", event.target.value)
-                  }
-                >
-                  <option value="15">15 minutes</option>
-                  <option value="30">30 minutes</option>
-                  <option value="60">1 hour</option>
-                  <option value="120">2 hours</option>
-                </select>
-                <small>
-                  Proposed inactivity duration before a user is logged out.
-                </small>
-              </div>
-            </div>
-          </section>
+						<section className="settings-card">
+							<div className="settings-section-heading">
+								<span className="settings-section-icon security-icon">⌑</span>
+								<div>
+									<h2>Security Policies</h2>
+									<p>Configure session security preferences.</p>
+								</div>
+							</div>
 
-          <section className="settings-card">
-            <div className="settings-section-heading">
-              <span className="settings-section-icon audit-icon">▤</span>
-              <div>
-                <h2>Audit Log Configuration</h2>
-                <p>Set the retention period for audit activity records.</p>
-              </div>
-            </div>
+							<div className="settings-fields-grid">
+								<div className="settings-field">
+									<label htmlFor="auto-logout">Automatic logout</label>
+									<select
+										id="auto-logout"
+										value={String(settings.autoLogoutMinutes)}
+										onChange={(event) =>
+											updateSetting("autoLogoutMinutes", Number(event.target.value))
+										}
+									>
+										<option value="15">15 minutes</option>
+										<option value="30">30 minutes</option>
+										<option value="60">1 hour</option>
+										<option value="120">2 hours</option>
+									</select>
+								</div>
+							</div>
+						</section>
 
-            <div className="settings-fields-grid">
-              <div className="settings-field">
-                <label htmlFor="audit-retention">
-                  Audit log retention period
-                </label>
-                <select
-                  id="audit-retention"
-                  value={settings.auditRetention}
-                  onChange={(event) =>
-                    updateSetting("auditRetention", event.target.value)
-                  }
-                >
-                  <option value="30">30 days</option>
-                  <option value="90">90 days</option>
-                  <option value="180">180 days</option>
-                  <option value="365">1 year</option>
-                  <option value="730">2 years</option>
-                </select>
-                <small>
-                  Proposed duration for keeping audit records.
-                </small>
-              </div>
-            </div>
-          </section>
+						<section className="settings-card">
+							<div className="settings-section-heading">
+								<span className="settings-section-icon audit-icon">▤</span>
+								<div>
+									<h2>Audit Log Configuration</h2>
+									<p>Set the retention period for audit activity records.</p>
+								</div>
+							</div>
 
-          <section className="settings-card">
-            <div className="settings-section-heading">
-              <span className="settings-section-icon localization-icon">◎</span>
-              <div>
-                <h2>Localization</h2>
-                <p>Set the default regional preferences for the platform.</p>
-              </div>
-            </div>
+							<div className="settings-fields-grid">
+								<div className="settings-field">
+									<label htmlFor="audit-retention">Audit log retention period</label>
+									<select
+										id="audit-retention"
+										value={String(settings.auditLogRetentionDays)}
+										onChange={(event) =>
+											updateSetting("auditLogRetentionDays", Number(event.target.value))
+										}
+									>
+										<option value="30">30 days</option>
+										<option value="90">90 days</option>
+										<option value="180">180 days</option>
+										<option value="365">1 year</option>
+										<option value="730">2 years</option>
+									</select>
+								</div>
+							</div>
+						</section>
 
-            <div className="settings-fields-grid">
-              <div className="settings-field">
-                <label htmlFor="timezone">Timezone</label>
-                <select
-                  id="timezone"
-                  value={settings.timezone}
-                  onChange={(event) =>
-                    updateSetting("timezone", event.target.value)
-                  }
-                >
-                  <option value="Asia/Kolkata">India Standard Time (IST)</option>
-                  <option value="UTC">UTC</option>
-                  <option value="Asia/Dubai">Gulf Standard Time</option>
-                  <option value="Europe/London">UK Time</option>
-                </select>
-              </div>
+						<section className="settings-card">
+							<div className="settings-section-heading">
+								<span className="settings-section-icon localization-icon">◎</span>
+								<div>
+									<h2>Localization</h2>
+									<p>Set the default regional preferences for the platform.</p>
+								</div>
+							</div>
 
-              <div className="settings-field">
-                <label htmlFor="language">Default language</label>
-                <select
-                  id="language"
-                  value={settings.language}
-                  onChange={(event) =>
-                    updateSetting("language", event.target.value)
-                  }
-                >
-                  <option value="en">English</option>
-                  <option value="hi">Hindi</option>
-                  <option value="te">Telugu</option>
-                </select>
-              </div>
+							<div className="settings-fields-grid">
+								<div className="settings-field">
+									<label htmlFor="timezone">Timezone</label>
+									<select
+										id="timezone"
+										value={settings.timeZone}
+										onChange={(event) => updateSetting("timeZone", event.target.value)}
+									>
+										<option value="Asia/Kolkata">India Standard Time (IST)</option>
+										<option value="UTC">UTC</option>
+										<option value="Asia/Dubai">Gulf Standard Time</option>
+										<option value="Europe/London">UK Time</option>
+									</select>
+								</div>
 
-              <div className="settings-field">
-                <label htmlFor="currency">Default currency</label>
-                <select
-                  id="currency"
-                  value={settings.currency}
-                  onChange={(event) =>
-                    updateSetting("currency", event.target.value)
-                  }
-                >
-                  <option value="INR">INR - Indian Rupee (₹)</option>
-                  <option value="USD">USD - US Dollar ($)</option>
-                  <option value="AED">AED - UAE Dirham</option>
-                </select>
-              </div>
-            </div>
-          </section>
+								<div className="settings-field">
+									<label htmlFor="language">Default language</label>
+									<select
+										id="language"
+										value={settings.defaultLanguage}
+										onChange={(event) =>
+											updateSetting("defaultLanguage", event.target.value)
+										}
+									>
+										<option value="en">English</option>
+										<option value="hi">Hindi</option>
+										<option value="te">Telugu</option>
+									</select>
+								</div>
 
-          <section className="settings-card">
-            <div className="settings-section-heading">
-              <span className="settings-section-icon notification-icon">♧</span>
-              <div>
-                <h2>Notification Preferences</h2>
-                <p>Choose which platform notifications are enabled by default.</p>
-              </div>
-            </div>
+								<div className="settings-field">
+									<label htmlFor="currency">Default currency</label>
+									<select
+										id="currency"
+										value={settings.currency}
+										onChange={(event) => updateSetting("currency", event.target.value)}
+									>
+										<option value="INR">INR - Indian Rupee (₹)</option>
+										<option value="USD">USD - US Dollar ($)</option>
+										<option value="AED">AED - UAE Dirham</option>
+									</select>
+								</div>
+							</div>
+						</section>
 
-            <div className="settings-options">
-              <label className="settings-option">
-                <span>
-                  <strong>Email notifications</strong>
-                  <small>Receive platform updates through email.</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.emailNotifications}
-                  onChange={(event) =>
-                    updateSetting("emailNotifications", event.target.checked)
-                  }
-                />
-              </label>
+						<section className="settings-card">
+							<div className="settings-section-heading">
+								<span className="settings-section-icon notification-icon">♧</span>
+								<div>
+									<h2>Notification Preferences</h2>
+									<p>Choose which platform notifications are enabled by default.</p>
+								</div>
+							</div>
 
-              <label className="settings-option">
-                <span>
-                  <strong>Critical alert notifications</strong>
-                  <small>Notify administrators about critical meter alerts.</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.criticalAlerts}
-                  onChange={(event) =>
-                    updateSetting("criticalAlerts", event.target.checked)
-                  }
-                />
-              </label>
+							<div className="settings-options">
+								<label className="settings-option">
+									<span>
+										<strong>Email notifications</strong>
+										<small>Receive platform updates through email.</small>
+									</span>
+									<input
+										type="checkbox"
+										checked={settings.emailNotificationsEnabled}
+										onChange={(event) =>
+											updateSetting("emailNotificationsEnabled", event.target.checked)
+										}
+									/>
+								</label>
 
-              <label className="settings-option">
-                <span>
-                  <strong>Weekly reports</strong>
-                  <small>Enable scheduled weekly consumption summaries.</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.weeklyReports}
-                  onChange={(event) =>
-                    updateSetting("weeklyReports", event.target.checked)
-                  }
-                />
-              </label>
-            </div>
-          </section>
+								<label className="settings-option">
+									<span>
+										<strong>Critical alert notifications</strong>
+										<small>Notify administrators about critical meter alerts.</small>
+									</span>
+									<input
+										type="checkbox"
+										checked={settings.criticalAlertsEnabled}
+										onChange={(event) =>
+											updateSetting("criticalAlertsEnabled", event.target.checked)
+										}
+									/>
+								</label>
 
-          {savedMessage && (
-            <div
-              className={`settings-feedback ${
-                savedMessage.startsWith("Settings validated")
-                  ? "settings-feedback-success"
-                  : "settings-feedback-info"
-              }`}
-              role="status"
-            >
-              {savedMessage}
-            </div>
-          )}
+								<label className="settings-option">
+									<span>
+										<strong>Weekly reports</strong>
+										<small>Enable scheduled weekly consumption summaries.</small>
+									</span>
+									<input
+										type="checkbox"
+										checked={settings.weeklyReportsEnabled}
+										onChange={(event) =>
+											updateSetting("weeklyReportsEnabled", event.target.checked)
+										}
+									/>
+								</label>
+							</div>
+						</section>
 
-          <div className="settings-actions">
-            <button
-              type="button"
-              className="settings-reset-button"
-              onClick={handleReset}
-            >
-              Reset to Defaults
-            </button>
+						{savedMessage && (
+							<div className="settings-feedback settings-feedback-success" role="status">
+								{savedMessage}
+							</div>
+						)}
 
-            <button
-              type="button"
-              className="settings-save-button"
-              onClick={handleSave}
-            >
-              Save Configuration
-            </button>
-          </div>
-        </div>
+						<div className="settings-actions">
+							<button
+								type="button"
+								className="settings-reset-button"
+								disabled={saving}
+								onClick={handleReset}
+							>
+								Reset to Defaults
+							</button>
 
-        <aside className="settings-sidebar">
-          <div className="settings-info-card">
-            <span className="settings-info-icon">ⓘ</span>
-            <h3>Configuration Information</h3>
-            <p>
-              These settings represent enterprise-wide defaults. In a
-              production environment, changes should be validated and
-              persisted through the backend.
-            </p>
-          </div>
+							<button
+								type="button"
+								className="settings-save-button"
+								disabled={saving}
+								onClick={() => void handleSave()}
+							>
+								{saving ? "Saving…" : "Save Configuration"}
+							</button>
+						</div>
+					</div>
 
-          <div className="settings-summary-card">
-            <h3>Current Configuration</h3>
-            <div>
-  <span>Timezone</span>
-  <strong>{settings.timezone}</strong>
-</div>
-<div>
-  <span>Currency</span>
-  <strong>{settings.currency}</strong>
-</div>
-<div>
-  <span>Language</span>
-  <strong>
-    {settings.language === "en"
-      ? "English"
-      : settings.language === "hi"
-        ? "Hindi"
-        : "Telugu"}
-  </strong>
-</div>
-            <div>
-              <span>Currency</span>
-              <strong>{settings.currency}</strong>
-            </div>
-            <div>
-              <span>Language</span>
-              <strong>English</strong>
-            </div>
-            <div>
-              <span>Audit retention</span>
-              <strong>{settings.auditRetention} days</strong>
-            </div>
-          </div>
-        </aside>
-      </div>
-    </div>
-  );
+					<aside className="settings-sidebar">
+						<div className="settings-summary-card">
+							<h3>Current Configuration</h3>
+							<div>
+								<span>Timezone</span>
+								<strong>{settings.timeZone}</strong>
+							</div>
+							<div>
+								<span>Currency</span>
+								<strong>{settings.currency}</strong>
+							</div>
+							<div>
+								<span>Language</span>
+								<strong>
+									{settings.defaultLanguage === "en"
+										? "English"
+										: settings.defaultLanguage === "hi"
+											? "Hindi"
+											: "Telugu"}
+								</strong>
+							</div>
+							<div>
+								<span>Audit retention</span>
+								<strong>{settings.auditLogRetentionDays} days</strong>
+							</div>
+						</div>
+					</aside>
+				</div>
+			)}
+		</div>
+	);
 }

@@ -116,22 +116,43 @@ _To be completed._
 
 _To be completed._
 
-## Manasa — charts, map, notifications, reports
+## Manasa — charts, map, notifications, reports, CSV & bulk APIs
 
-_Reserved for Manasa. Content not added yet._
+Implemented Phase 2 backend APIs, EF Core migration, xUnit tests, and frontend integrations across End-User, ZoneAdmin, and Enterprise views.
+
+### Database Migration
+
+Apply the new Phase 2 schema migration before starting the updated backend:
+
+```powershell
+dotnet ef database update --project backend/MDMS.Infrastructure --startup-project backend/MDMS.API
+```
+
+- Migration `20261206111147_AddManasaPhase2Fields`: adds nullable `Zone.Latitude` and `Zone.Longitude` (with coordinate backfill for seeded zones), and `User.EmailNotificationsEnabled` / `User.SmsNotificationsEnabled`.
+
+### Server Queries, CSV Import/Export & Bulk Operations
+
+- **Filtered Queries & Pagination:** Server-side search, filtering, allow-listed sorting with deterministic tie-breakers, and strict `ZoneAdmin` zone scoping across audit logs, users, meters, customers, and zones.
+- **CSV Import (`AllOrNothing`):** `POST /api/customers/import/preview|confirm` and `POST /api/meters/import/preview|confirm` validate headers, row formats, duplicates, and zone ownership before transactional persistence.
+- **Formula-Safe CSV Exports:** UTF-8 BOM CSV exports with spreadsheet formula-injection neutralization (`Content-Type: text/csv`) for meters, audit logs, and reports.
+- **Bulk User Deactivation & Snapshot Stats:** `POST /api/users/bulk-deactivate` (with cross-zone guard, `DeactivatedAt`, per-record results, and audit logging) and Enterprise-only year-end snapshot metrics (`GET /api/users/status-summary?year=`).
 
 ### Charts
 
-_To be completed._
+- `GET /api/dashboard/consumption` (`Day` = 24 hourly, `Week` = 7 daily, `Month` = 4–5 weekly, `Year` = 12 monthly zero-filled UTC buckets).
+- Role-scoped dashboards (`EndUser`, `ZoneAdmin`, and `GET /api/dashboard/enterprise?range=`) wired into frontend dashboard and meter analytics pages.
 
 ### Map
 
-_To be completed._
+- Backend API: `GET /api/dashboard/enterprise-map` returns Enterprise-scoped zone coordinates (`Latitude`, `Longitude`) and live zone metrics from PostgreSQL.
+- Frontend interactive geographic tile rendering is currently **BLOCKED** offline because no map package (e.g., `leaflet`) is installed in `package.json` and npm network installs are restricted; Enterprise Dashboard renders the API-backed zone coordinate and metrics table honestly until a map dependency can be added.
 
-### Notifications
+### Notifications & Preferences
 
-_To be completed._
+- Recipient-scoped notifications (`GET /api/notifications/latest`, `POST|PATCH /api/notifications/{id}/read`, `POST|PATCH /api/notifications/read-all`) powering the shared header notification bell and unread badge.
+- Alert status transitions (`PATCH /api/alerts/{id}/status`) with `ZoneAdmin` zone enforcement and audit logging.
+- Per-user persisted notification preferences (`GET|PUT /api/settings/notification-preferences`) and Zone/Enterprise settings (`PUT /api/settings/zone`, `PUT /api/settings/enterprise`).
 
-### Reports
+### Reports & PDF Generation
 
-_To be completed._
+- Reports endpoints under `/api/reports` (`/zone-consumption`, `/meter`, `/enterprise-comparison`) with `/export` (CSV) and `/export-pdf` (PDF 1.4 via `SimplePdfDocument`), plus `GET /api/audit-logs/export`, `GET /api/audit-logs/export-pdf`, and `GET /api/bills/{id}/pdf`.

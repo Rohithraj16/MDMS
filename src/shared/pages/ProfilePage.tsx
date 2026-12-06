@@ -9,6 +9,11 @@ import {
 	updateProfile as saveProfile,
 } from "../../services/authService";
 import { getErrorMessage } from "../../services/http";
+import {
+	getNotificationPreferences,
+	updateNotificationPreferences,
+	type NotificationTypePreferenceDto,
+} from "../../services/notificationsService";
 import { validateConfirm, validateEmail, validatePassword } from "../../features/auth/utils/validators";
 import PageHeader from "../components/PageHeader";
 import "./ProfilePage.css";
@@ -52,6 +57,8 @@ export default function ProfilePage() {
 	const [emailAlerts, setEmailAlerts] = useState(true);
 	const [billReminders, setBillReminders] = useState(true);
 	const [smsAlerts, setSmsAlerts] = useState(false);
+	const [otherPreferences, setOtherPreferences] = useState<NotificationTypePreferenceDto[]>([]);
+	const [isLoadingPrefs, setIsLoadingPrefs] = useState(true);
 	const [errors, setErrors] = useState<ProfileFormErrors>(emptyErrors);
 	const [feedback, setFeedback] = useState("");
 	const [submitError, setSubmitError] = useState("");
@@ -62,13 +69,24 @@ export default function ProfilePage() {
 
 	useEffect(() => {
 		let isActive = true;
-		void getProfile()
-			.then((profile) => {
+		void Promise.all([getProfile(), getNotificationPreferences()])
+			.then(([profile, prefs]) => {
 				if (!isActive) return;
 				setName(profile.name);
 				setEmail(profile.email);
 				setPhone(profile.phone);
 				updateUser({ name: profile.name, email: profile.email });
+				setEmailAlerts(prefs.emailEnabled);
+				setSmsAlerts(prefs.smsEnabled);
+				const billingPref = prefs.preferences.find(
+					(p) => p.type === "Billing" || p.type === 0,
+				);
+				if (billingPref !== undefined) {
+					setBillReminders(billingPref.isEnabled);
+				}
+				setOtherPreferences(
+					prefs.preferences.filter((p) => p.type !== "Billing" && p.type !== 0),
+				);
 			})
 			.catch((error: unknown) => {
 				if (!isActive) return;
@@ -77,7 +95,10 @@ export default function ProfilePage() {
 				toastError(message);
 			})
 			.finally(() => {
-				if (isActive) setIsLoadingProfile(false);
+				if (isActive) {
+					setIsLoadingProfile(false);
+					setIsLoadingPrefs(false);
+				}
 			});
 
 		return () => {
@@ -161,7 +182,31 @@ export default function ProfilePage() {
 		}
 
 		setErrors(emptyErrors);
-		setFeedback("Notification preferences are ready. Changes are not saved in Phase 1.");
+		setIsSaving(true);
+		try {
+			const updated = await updateNotificationPreferences({
+				emailEnabled: emailAlerts,
+				smsEnabled: smsAlerts,
+				preferences: [
+					{ type: "Billing", isEnabled: billReminders },
+					...otherPreferences,
+				],
+			});
+			setEmailAlerts(updated.emailEnabled);
+			setSmsAlerts(updated.smsEnabled);
+			setFeedback(
+				updated.smsEnabled
+					? "Notification preferences saved. SMS alerts are simulated in this environment (no SMS gateway configured)."
+					: "Notification preferences saved.",
+			);
+			toastSuccess("Notification preferences saved.");
+		} catch (error) {
+			const message = getErrorMessage(error);
+			setSubmitError(message);
+			toastError(message);
+		} finally {
+			setIsSaving(false);
+		}
 	};
 
 	return (
@@ -304,7 +349,10 @@ export default function ProfilePage() {
 				<SubmitButton
 					isSaving={isSaving}
 					className="profile-save"
-					disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
+					disabled={
+						(tab === "profile" && (isLoadingProfile || !!profileLoadError)) ||
+						(tab === "notifications" && isLoadingPrefs)
+					}
 					savingText="Saving..."
 				>
 					{tab === "notifications"

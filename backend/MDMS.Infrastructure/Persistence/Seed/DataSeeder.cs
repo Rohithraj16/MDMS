@@ -27,12 +27,12 @@ public static class DataSeeder
         var enterpriseAdmin = CreateUser(random, Role.Enterprise, null, "Enterprise Admin", "enterprise.admin@mdms.example.test");
         allUsers.Add(enterpriseAdmin);
 
-        var zoneDefinitions = new (string Name, string Location, string Pincode, string Slug)[]
+        var zoneDefinitions = new (string Name, string Location, string Pincode, string Slug, double Latitude, double Longitude)[]
         {
-            ("Mangalore", "Mangalore, Karnataka", "575001", "mangalore"),
-            ("Udupi", "Udupi, Karnataka", "576101", "udupi"),
-            ("Surathkal", "Surathkal, Karnataka", "575014", "surathkal"),
-            ("Mulki", "Mulki, Karnataka", "574154", "mulki")
+            ("Mangalore", "Mangalore, Karnataka", "575001", "mangalore", 12.9141, 74.8560),
+            ("Udupi", "Udupi, Karnataka", "576101", "udupi", 13.3409, 74.7421),
+            ("Surathkal", "Surathkal, Karnataka", "575014", "surathkal", 13.0108, 74.7943),
+            ("Mulki", "Mulki, Karnataka", "574154", "mulki", 13.0914, 74.7946)
         };
 
         var zoneAdmins = zoneDefinitions
@@ -54,6 +54,8 @@ public static class DataSeeder
             Location = definition.Location,
             Pincode = definition.Pincode,
             Description = $"MDMS demo service zone for {definition.Name}.",
+            Latitude = definition.Latitude,
+            Longitude = definition.Longitude,
             AdminUserId = zoneAdmins[index].Id,
             Status = ZoneStatus.Active
         }).ToList();

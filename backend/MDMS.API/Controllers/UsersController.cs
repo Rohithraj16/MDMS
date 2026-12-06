@@ -9,7 +9,9 @@ namespace MDMS.API.Controllers;
 [ApiController]
 [Authorize(Roles = "ZoneAdmin,Enterprise")]
 [Route("api/users")]
-public sealed class UsersController(IUserQueries userQueries) : ControllerBase
+public sealed class UsersController(
+    IUserQueries userQueries,
+    IUserBulkService userBulkService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<UserListItemDto>), StatusCodes.Status200OK)]
@@ -26,6 +28,7 @@ public sealed class UsersController(IUserQueries userQueries) : ControllerBase
     }
 
     [HttpGet("status-summary")]
+    [Authorize(Roles = "Enterprise")]
     [ProducesResponseType(typeof(UserStatusSummaryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<UserStatusSummaryDto>> GetStatusSummary(
@@ -46,5 +49,15 @@ public sealed class UsersController(IUserQueries userQueries) : ControllerBase
         }
 
         return Ok(await userQueries.GetStatusSummaryAsync(year.Value, cancellationToken));
+    }
+
+    [HttpPost("bulk-deactivate")]
+    [ProducesResponseType(typeof(BulkDeactivateUsersResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<BulkDeactivateUsersResult>> BulkDeactivate(
+        [FromBody] BulkDeactivateUsersRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await userBulkService.BulkDeactivateAsync(request, cancellationToken));
     }
 }

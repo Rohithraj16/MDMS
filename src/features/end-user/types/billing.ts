@@ -23,7 +23,7 @@ export interface BillDetails {
 	days: BillDay[];
 }
 
-export type MeterDataPeriod = "day" | "week" | "month";
+export type MeterDataPeriod = "day" | "week" | "month" | "year";
 
 export interface MeterUsagePoint {
 	label: string;

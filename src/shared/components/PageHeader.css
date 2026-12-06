@@ -3,25 +3,28 @@
 	align-items: flex-start;
 	justify-content: space-between;
 	flex-wrap: wrap;
-	gap: 12px;
-	margin-bottom: 20px;
+	gap: 14px;
+	margin-bottom: 22px;
 }
 
 .page-header__title {
 	margin: 0;
-	font-size: 1.5rem;
-	font-weight: 600;
-	color: var(--text-primary, inherit);
+	font-size: clamp(1.35rem, 2.2vw, 1.6rem);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	line-height: 1.25;
+	color: var(--text-primary);
 }
 
 .page-header__subtitle {
 	margin: 4px 0 0;
-	font-size: 0.9rem;
-	color: var(--text-secondary, #6b7280);
+	font-size: 0.875rem;
+	color: var(--text-secondary);
 }
 
 .page-header__actions {
 	display: flex;
+	align-items: center;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 10px;
 }
