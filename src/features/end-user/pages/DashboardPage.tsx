@@ -8,13 +8,6 @@ import { useDashboard } from "../hooks/useDashboard";
 import type { Period } from "../types/dashboard";
 import "./DashboardPage.css";
 
-const PERIOD_TEXT: Record<Period, string> = {
-	day: "today",
-	week: "this week",
-	month: "this month",
-	year: "this year",
-};
-
 export default function DashboardPage() {
 	const [period, setPeriod] = useState<Period>("week");
 	const { data, loading, error, retry } = useDashboard(period);
@@ -34,7 +27,6 @@ export default function DashboardPage() {
 				<h2>Welcome back{data ? `, ${data.userName}` : ""}</h2>
 				<p>{today}</p>
 			</section>
-			{data?.dataSource === "demo" && <p className="dashboard-demo-note" role="status">Showing demo dashboard data because the API server is unavailable.</p>}
 
 			{error && (
 				<div className="dash-error" role="alert">
@@ -47,20 +39,44 @@ export default function DashboardPage() {
 
 			<section className="stat-grid" aria-busy={loading}>
 				<StatCard
-					label={`Consumption ${PERIOD_TEXT[period]}`}
-					value={data ? `${data.currentConsumption} kWh` : "..."}
+					label="Today's consumption"
+					value={
+						data
+							? data.currentConsumption === null
+								? "—"
+								: `${data.currentConsumption} kWh`
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Current bill"
-					value={data ? `₹${data.currentBill.toLocaleString("en-IN")}` : "..."}
+					value={
+						data
+							? data.currentBill === null
+								? "—"
+								: `₹${data.currentBill.toLocaleString("en-IN")}`
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Active meters"
-					value={data ? String(data.activeMeters) : "..."}
+					value={
+						data
+							? data.activeMeters === null
+								? "—"
+								: String(data.activeMeters)
+							: "..."
+					}
 				/>
 				<StatCard
 					label="Unread alerts"
-					value={data ? String(data.unreadAlerts) : "..."}
+					value={
+						data
+							? data.unreadAlerts === null
+								? "—"
+								: String(data.unreadAlerts)
+							: "..."
+					}
 				/>
 			</section>
 
@@ -70,9 +86,13 @@ export default function DashboardPage() {
 					<PeriodSelector value={period} onChange={setPeriod} />
 				</div>
 				{loading ? (
-					<p className="chart-empty">Loading...</p>
+					<p className="chart-empty" role="status">Loading...</p>
+				) : error ? (
+					<p className="chart-empty" role="alert">{error}</p>
+				) : data ? (
+					<ConsumptionChart points={data.consumption} />
 				) : (
-					data && <ConsumptionChart points={data.consumption} />
+					<p className="chart-empty" role="status">No consumption data is available.</p>
 				)}
 			</section>
 

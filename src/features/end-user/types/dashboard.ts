@@ -1,16 +1,30 @@
-export type Period = "day" | "week" | "month" | "year";
+import type {
+  ConsumptionPointDto,
+  ConsumptionRange,
+} from "../../../types/consumption";
 
-export interface ConsumptionPoint {
-	label: string;
-	value: number; // kWh
+export type Period = ConsumptionRange;
+export type { ConsumptionPointDto } from "../../../types/consumption";
+
+export interface EndUserDashboardDto {
+	userName: string;
+	zoneName: string | null;
+	today: string;
+	lastSyncedTime: string | null;
+	dataSourceMeterNumber: string | null;
+	currentConsumptionKwh: number | null;
+	thisMonthBillAmount: number | null;
+	thisMonthBillDueDate: string | null;
+	outstandingBalance: number;
+	lastPaymentAmount: number | null;
+	lastPaymentPaidOn: string | null;
 }
 
 export interface DashboardData {
-	dataSource?: "api" | "demo";
 	userName: string;
-	currentConsumption: number; // kWh in the selected period
-	currentBill: number; // rupees
-	activeMeters: number;
-	unreadAlerts: number;
-	consumption: ConsumptionPoint[];
+	currentConsumption: number | null;
+	currentBill: number | null;
+	activeMeters: number | null;
+	unreadAlerts: number | null;
+	consumption: ConsumptionPointDto[];
 }

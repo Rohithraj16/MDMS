@@ -14,3 +14,29 @@
 .zone-meters__add-button:hover {
 	filter: brightness(0.9);
 }
+
+.zone-meters__search {
+	display: grid;
+	gap: 6px;
+	max-width: 420px;
+	margin: 16px 0;
+	color: var(--text-secondary);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.zone-meters__search input {
+	min-height: 40px;
+	padding: 8px 10px;
+	border: 1px solid var(--control-border);
+	border-radius: 7px;
+	background: var(--surface-background);
+	color: var(--text-primary);
+	font: inherit;
+}
+
+.zone-meters__table-wrap,
+.zone-users__table-wrap {
+	width: 100%;
+	overflow-x: auto;
+}

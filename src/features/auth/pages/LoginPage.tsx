@@ -4,8 +4,11 @@ import axios from "axios";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { SubmitButton, useToast } from "../../../components/common";
 import { useAuth } from "../../../context";
+import { useDevSession } from "../../../shared/session/DevSession";
 import { getErrorMessage } from "../../../services/http";
+import { createDevSession } from "../../../services/devSessionService";
 import type { AuthUser, UserRole } from "../../../types/auth";
+import type { DevRole } from "../../../shared/session/DevSession";
 import PasswordField from "../components/PasswordField";
 import { validateEmail } from "../utils/validators";
 import "./AuthPages.css";
@@ -24,6 +27,18 @@ const DASHBOARD_PATHS: Record<UserRole, string> = {
 	EndUser: "/user/dashboard",
 	ZoneAdmin: "/zone/dashboard",
 	Enterprise: "/enterprise/dashboard",
+};
+
+const DEV_DASHBOARD_PATHS: Record<DevRole, string> = {
+	"end-user": "/user/dashboard",
+	zone: "/zone/dashboard",
+	enterprise: "/enterprise/dashboard",
+};
+
+const DEV_ROLE_LABELS: Record<DevRole, string> = {
+	"end-user": "seeded end user",
+	zone: "seeded zone admin",
+	enterprise: "seeded enterprise admin",
 };
 
 function getRoleArea(pathname: string): UserRole | null {
@@ -99,7 +114,8 @@ function getLoginErrorMessage(error: unknown): string {
 export default function LoginPage() {
 	const navigate = useNavigate();
 	const location = useLocation();
-	const { login } = useAuth();
+	const { login, logout } = useAuth();
+	const { setSession: setDevSession, clearSession: clearDevSession } = useDevSession();
 	const toast = useToast();
 	const [email, setEmail] = useState(getRememberedEmail);
 	const [password, setPassword] = useState("");
@@ -107,6 +123,7 @@ export default function LoginPage() {
 	const [errors, setErrors] = useState({ email: "", password: "" });
 	const [submitError, setSubmitError] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
+	const [switchingRole, setSwitchingRole] = useState<DevRole | null>(null);
 
 	const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
@@ -130,6 +147,7 @@ export default function LoginPage() {
 		setSubmitError("");
 		setIsSaving(true);
 		try {
+			clearDevSession();
 			const user: AuthUser = await login(email.trim(), password);
 			const returnPath = getReturnPath(location.state, user.role);
 			toast.success("Signed in successfully.");
@@ -140,6 +158,26 @@ export default function LoginPage() {
 			toast.error(message);
 		} finally {
 			setIsSaving(false);
+		}
+	};
+
+	const switchToDevRole = async (role: DevRole) => {
+		if (isSaving || switchingRole) return;
+
+		setSubmitError("");
+		setSwitchingRole(role);
+		try {
+			const session = await createDevSession(role);
+			setDevSession(session);
+			logout();
+			toast.success(`Continuing as ${DEV_ROLE_LABELS[role]}.`);
+			navigate(DEV_DASHBOARD_PATHS[role], { replace: true });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : getErrorMessage(error);
+			setSubmitError(message);
+			toast.error(message);
+		} finally {
+			setSwitchingRole(null);
 		}
 	};
 
@@ -203,6 +241,26 @@ export default function LoginPage() {
 				<SubmitButton type="submit" className="auth-submit" isSaving={isSaving}>
 					Sign in
 				</SubmitButton>
+				{import.meta.env.DEV && (
+					<div className="auth-links" aria-label="Development role switcher">
+						<p>Temporary development access</p>
+						{(["end-user", "zone", "enterprise"] as const).map((role, index) => (
+							<span key={role}>
+								{index > 0 && " · "}
+								<Link
+									to={DEV_DASHBOARD_PATHS[role]}
+									aria-disabled={Boolean(switchingRole) || isSaving}
+									onClick={(event) => {
+										event.preventDefault();
+										void switchToDevRole(role);
+									}}
+								>
+									{switchingRole === role ? "Loading..." : DEV_ROLE_LABELS[role]}
+								</Link>
+							</span>
+						))}
+					</div>
+				)}
 			</form>
 		</div>
 	);

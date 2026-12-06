@@ -44,8 +44,10 @@ export async function validateResetToken(token: string): Promise<ResetTokenValid
   return data;
 }
 
-export async function getMe(): Promise<AuthUser> {
-  const { data } = await http.get<AuthUser>("/api/auth/me");
+export async function getMe(token: string): Promise<AuthUser> {
+  const { data } = await http.get<AuthUser>("/api/auth/me", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   return data;
 }
 

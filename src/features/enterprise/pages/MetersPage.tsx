@@ -1,175 +1,123 @@
-
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
-import DataTable from "../../../shared/components/DataTable";
-import type { DataTableColumn } from "../../../shared/components/DataTable";
-import StatusBadge from "../../../shared/components/StatusBadge";
+import { AnalyticsBarChart } from "../../../shared/components/AnalyticsCharts";
+import StatusBadge, {
+  type StatusBadgeTone,
+} from "../../../shared/components/StatusBadge";
+import EnterpriseDataTable, {
+  type EnterpriseDataTableColumn,
+} from "../components/EnterpriseDataTable";
+import { useApiRequest } from "../hooks/useApiRequest";
+import { getEnterpriseDashboard } from "../services/dashboardApi";
+import { getMeters } from "../services/metersApi";
+import { getZones } from "../services/zonesApi";
+import type {
+  MeterListItemDto,
+  MeterStatus,
+  MeterStatusFilter,
+  ZoneDto,
+} from "../types/Enterprise";
 import "./MetersPage.css";
 
-type MeterStatus = "Online" | "Offline" | "Fault";
+const PAGE_SIZE = 10;
 
-interface Meter {
-  id: string;
-  consumer: string;
-  zone: string;
-  location: string;
-  consumption: number;
-  status: MeterStatus;
-}
+const meterStatusLabel: Record<MeterStatus, string> = {
+  0: "Active",
+  1: "Inactive",
+  2: "Faulty",
+  3: "Retired",
+};
 
-const sampleMeters: Meter[] = [
-  { id: "MTR-1001", consumer: "Arjun Reddy", zone: "Kadapa", location: "Main Road", consumption: 245, status: "Online" },
-  { id: "MTR-1002", consumer: "Priya Devi", zone: "Kadapa", location: "Nagarajupeta", consumption: 186, status: "Online" },
-  { id: "MTR-1003", consumer: "Kiran Kumar", zone: "Kadapa", location: "Almaspet", consumption: 312, status: "Offline" },
-  { id: "MTR-1004", consumer: "Lakshmi Rao", zone: "Tirupati", location: "Renigunta Road", consumption: 198, status: "Online" },
-  { id: "MTR-1005", consumer: "Sanjay Kumar", zone: "Tirupati", location: "Tata Nagar", consumption: 420, status: "Fault" },
-  { id: "MTR-1006", consumer: "Ravi Teja", zone: "Tirupati", location: "Korlagunta", consumption: 275, status: "Online" },
-  { id: "MTR-1007", consumer: "Divya Rani", zone: "Kurnool", location: "N R Peta", consumption: 340, status: "Online" },
-  { id: "MTR-1008", consumer: "Mahesh Babu", zone: "Kurnool", location: "Budhwarpet", consumption: 160, status: "Offline" },
-  { id: "MTR-1009", consumer: "Sneha Reddy", zone: "Anantapur", location: "Kamalanagar", consumption: 290, status: "Online" },
-  { id: "MTR-1010", consumer: "Vijay Kumar", zone: "Anantapur", location: "Old Town", consumption: 225, status: "Online" },
-  { id: "MTR-1011", consumer: "Meena Kumari", zone: "Nellore", location: "Dargamitta", consumption: 310, status: "Fault" },
-  { id: "MTR-1012", consumer: "Rahul Varma", zone: "Nellore", location: "Magunta Layout", consumption: 205, status: "Online" },
-];
+const meterStatusTone: Record<MeterStatus, StatusBadgeTone> = {
+  0: "active",
+  1: "inactive",
+  2: "danger",
+  3: "neutral",
+};
 
-const columns: DataTableColumn<Meter>[] = [
+const columns: EnterpriseDataTableColumn<MeterListItemDto>[] = [
   {
-    key: "id",
-    header: "Meter ID",
-    render: (meter) => (
-      <strong className="meter-id">{meter.id}</strong>
-    ),
+    key: "meterNumber",
+    header: "Meter",
+    sortBy: "meterNumber",
+    render: (meter) => <strong className="meter-id">{meter.meterNumber}</strong>,
   },
+  { key: "ownerName", header: "Consumer", sortBy: "ownerName" },
+  { key: "zoneName", header: "Zone", sortBy: "zoneName" },
   {
-    key: "consumer",
-    header: "Consumer",
-  },
-  {
-    key: "zone",
-    header: "Zone",
-  },
-  {
-    key: "location",
-    header: "Location",
-  },
-  {
-    key: "consumption",
-    header: "Consumption",
-    render: (meter) => (
-      <strong>{meter.consumption} kWh</strong>
-    ),
+    key: "lastReading",
+    header: "Reading (kWh)",
+    sortBy: "lastReading",
+    render: (meter) => `${meter.lastReading.toLocaleString("en-IN")} kWh`,
   },
   {
     key: "status",
-    header: "Meter Status",
+    header: "Status",
+    sortBy: "status",
     render: (meter) => (
       <StatusBadge
-        label={meter.status}
-        tone={
-          meter.status === "Online"
-            ? "success"
-            : meter.status === "Offline"
-              ? "warning"
-              : "danger"
-        }
+        label={meterStatusLabel[meter.status]}
+        tone={meterStatusTone[meter.status]}
       />
     ),
   },
 ];
 
-const zoneColors: Record<string, string> = {
-  Kadapa: "#3b82f6",
-  Tirupati: "#8b5cf6",
-  Kurnool: "#06b6d4",
-  Anantapur: "#10b981",
-  Nellore: "#f59e0b",
-};
-
 export default function MetersPage() {
-  const [selectedZone, setSelectedZone] = useState("All");
-  const [selectedStatus, setSelectedStatus] = useState("All");
+  const [zoneId, setZoneId] = useState("");
+  const [status, setStatus] = useState<"" | MeterStatusFilter>("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState("meterNumber");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
-  const zones = useMemo(
-    () => [...new Set(sampleMeters.map((meter) => meter.zone))],
-    [],
+  const zonesRequest = useApiRequest("meter-zone-options", (signal) =>
+    getZones({ page: 1, pageSize: 100, sortBy: "name", sortDir: "asc" }, signal),
+  );
+  const dashboardRequest = useApiRequest("meter-zone-consumption", (signal) =>
+    getEnterpriseDashboard(signal),
+  );
+  const requestKey = JSON.stringify([
+    zoneId,
+    status,
+    search,
+    page,
+    sortBy,
+    sortDir,
+  ]);
+  const metersRequest = useApiRequest(requestKey, (signal) =>
+    getMeters(
+      {
+        page,
+        pageSize: PAGE_SIZE,
+        zoneId: zoneId || undefined,
+        status: status || undefined,
+        search: search.trim() || undefined,
+        sortBy,
+        sortDir,
+      },
+      signal,
+    ),
   );
 
-  const filteredMeters = useMemo(() => {
-    return sampleMeters.filter((meter) => {
-      const zoneMatches =
-        selectedZone === "All" || meter.zone === selectedZone;
-
-      const statusMatches =
-        selectedStatus === "All" || meter.status === selectedStatus;
-
-      return zoneMatches && statusMatches;
-    });
-  }, [selectedZone, selectedStatus]);
-
-  const onlineCount = sampleMeters.filter(
-    (meter) => meter.status === "Online",
-  ).length;
-
-  const offlineCount = sampleMeters.filter(
-    (meter) => meter.status === "Offline",
-  ).length;
-
-  const faultCount = sampleMeters.filter(
-    (meter) => meter.status === "Fault",
-  ).length;
-
-  const totalConsumption = sampleMeters.reduce(
-    (total, meter) => total + meter.consumption,
-    0,
-  );
-
-  const zoneConsumption = zones.map((zone) => ({
-    name: zone,
-    consumption: sampleMeters
-      .filter((meter) => meter.zone === zone)
-      .reduce((total, meter) => total + meter.consumption, 0),
-  }));
-
-  const maxConsumption = Math.max(
-    ...zoneConsumption.map((item) => item.consumption),
-  );
+  const meters = metersRequest.data;
+  const zoneConsumption = dashboardRequest.data?.consumptionPerZone ?? [];
 
   return (
     <main className="meters-page">
       <PageHeader
         title="Enterprise Meter Management"
-        subtitle="Monitor meter inventory, connectivity and energy consumption across all zones."
+        subtitle="Monitor meter inventory and consumption across all zones."
       />
 
       <section className="meters-stats">
         <StatCard
-          label="Total Meters"
-          value={sampleMeters.length}
-          description="Registered across all zones"
+          label="Meters matching filters"
+          value={meters?.totalCount.toLocaleString("en-IN") ?? "…"}
+          description="Server-filtered meter records"
           icon="⚡"
           accent="blue"
-        />
-        <StatCard
-          label="Online Meters"
-          value={onlineCount}
-          description="Currently connected"
-          icon="✓"
-          accent="green"
-        />
-        <StatCard
-          label="Offline Meters"
-          value={offlineCount}
-          description="Not currently connected"
-          icon="○"
-          accent="orange"
-        />
-        <StatCard
-          label="Faulty Meters"
-          value={faultCount}
-          description="Require attention"
-          icon="⚠️"
-          accent="red"
         />
       </section>
 
@@ -177,72 +125,64 @@ export default function MetersPage() {
         <div className="meters-section-heading">
           <div>
             <h2>Consumption by Zone</h2>
-            <p>Energy consumption distribution across operational zones.</p>
+            <p>Measured month-to-date energy consumption.</p>
           </div>
           <span className="meters-chart-unit">kWh</span>
         </div>
 
-        <div className="meters-chart">
-          {zoneConsumption.map((item) => {
-            const percentage =
-              maxConsumption > 0
-                ? (item.consumption / maxConsumption) * 100
-                : 0;
-
-            return (
-              <div className="meters-chart-row" key={item.name}>
-                <div className="meters-chart-label">
-                  <span>{item.name}</span>
-                  <strong>{item.consumption.toLocaleString("en-IN")} kWh</strong>
-                </div>
-
-                <div
-                  className="meters-chart-track"
-                  role="img"
-                  aria-label={`${item.name}: ${item.consumption} kilowatt hours`}
-                >
-                  <div
-                    className="meters-chart-bar"
-                    style={{
-                      width: `${percentage}%`,
-                      backgroundColor: zoneColors[item.name],
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="meters-chart-footer">
-          <span>Total displayed consumption</span>
-          <strong>{totalConsumption.toLocaleString("en-IN")} kWh</strong>
-        </div>
+        {dashboardRequest.isLoading ? (
+          <p role="status">Loading zone consumption…</p>
+        ) : dashboardRequest.error ? (
+          <div role="alert">
+            <p>{dashboardRequest.error}</p>
+            <button type="button" onClick={dashboardRequest.retry}>Try again</button>
+          </div>
+        ) : zoneConsumption.length === 0 ? (
+          <p role="status">No zone consumption data is available.</p>
+        ) : (
+          <AnalyticsBarChart
+            title="Month-to-date consumption by zone"
+            labels={zoneConsumption.map((zone) => zone.zoneName)}
+            datasets={[
+              {
+                label: "Zone total",
+                values: zoneConsumption.map((zone) => zone.totalConsumptionKwh),
+                color: "#2563eb",
+              },
+            ]}
+            unit="kWh"
+            xAxisLabel="Zone"
+          />
+        )}
       </section>
 
       <section className="meters-table-panel">
         <div className="meters-section-heading">
           <div>
             <h2>Meter Inventory</h2>
-            <p>Search, filter and monitor meters across the enterprise.</p>
+            <p>Filter and page through meter records using the API.</p>
           </div>
-
-          <span className="meters-record-count">
-            {filteredMeters.length} of {sampleMeters.length} meters
-          </span>
+          {meters && (
+            <span className="meters-record-count">
+              {meters.totalCount.toLocaleString("en-IN")} meters
+            </span>
+          )}
         </div>
 
         <div className="meters-filters">
           <label>
             <span>Filter by Zone</span>
             <select
-              value={selectedZone}
-              onChange={(event) => setSelectedZone(event.target.value)}
+              value={zoneId}
+              onChange={(event) => {
+                setZoneId(event.target.value);
+                setPage(1);
+              }}
             >
-              <option value="All">All Zones</option>
-              {zones.map((zone) => (
-                <option value={zone} key={zone}>
-                  {zone}
+              <option value="">All Zones</option>
+              {(zonesRequest.data?.items ?? []).map((zone: ZoneDto) => (
+                <option value={zone.id} key={zone.id}>
+                  {zone.name}
                 </option>
               ))}
             </select>
@@ -251,40 +191,78 @@ export default function MetersPage() {
           <label>
             <span>Filter by Status</span>
             <select
-              value={selectedStatus}
-              onChange={(event) => setSelectedStatus(event.target.value)}
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as "" | MeterStatusFilter);
+                setPage(1);
+              }}
             >
-              <option value="All">All Statuses</option>
-              <option value="Online">Online</option>
-              <option value="Offline">Offline</option>
-              <option value="Fault">Fault</option>
+              <option value="">All statuses</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+              <option value="Faulty">Faulty</option>
+              <option value="Retired">Retired</option>
             </select>
+          </label>
+
+          <label>
+            <span>Search meters or consumers</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
           </label>
 
           <button
             type="button"
             className="meters-reset-button"
             onClick={() => {
-              setSelectedZone("All");
-              setSelectedStatus("All");
+              setZoneId("");
+              setStatus("");
+              setSearch("");
+              setPage(1);
             }}
           >
             Reset Filters
           </button>
         </div>
 
-        <DataTable
-          data={filteredMeters}
-          columns={columns}
-          getRowKey={(meter) => meter.id}
-          pageSize={5}
-        />
+        {zonesRequest.error && (
+          <p role="alert">Zone filters could not be loaded: {zonesRequest.error}</p>
+        )}
+        {metersRequest.isLoading ? (
+          <p role="status">Loading meters…</p>
+        ) : metersRequest.error ? (
+          <div role="alert">
+            <p>{metersRequest.error}</p>
+            <button type="button" onClick={metersRequest.retry}>Try again</button>
+          </div>
+        ) : meters ? (
+          <EnterpriseDataTable
+            data={meters.items}
+            columns={columns}
+            getRowKey={(meter) => meter.id}
+            page={page}
+            pageSize={PAGE_SIZE}
+            totalCount={meters.totalCount}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            isLoading={metersRequest.isLoading}
+            onPageChange={setPage}
+            onSortChange={(nextSortBy, nextSortDir) => {
+              setSortBy(nextSortBy);
+              setSortDir(nextSortDir);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <p role="status">No meter data is available.</p>
+        )}
       </section>
-
-      <p className="meters-demo-note">
-        Illustrative sample data only. Actual meter information and consumption
-        records will be retrieved from the ASP.NET Core API.
-      </p>
     </main>
   );
 }

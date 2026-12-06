@@ -1,259 +1,101 @@
 import http from "../../../services/http";
-import type { Meter, MeterStatus } from "../types/Meter";
-
-export type DashboardPeriod = "weekly" | "monthly";
-
-export interface ZoneOption {
-	id: number;
-	code: string;
-	name: string;
-	customerCount: number;
-}
-
-export interface ZoneCustomer {
-	id: number;
-	accountNumber: string;
-	fullName: string;
-	zoneId: number;
-	zone: string;
-	meterCount: number;
-}
-
-export interface CustomerMeter {
-	id: string;
-	status: MeterStatus;
-	readingKwh: number;
-	lastUpdated: string;
-}
-
-export interface CustomerDetails {
-	id: number;
-	accountNumber: string;
-	fullName: string;
-	zoneId: number;
-	zone: string;
-	meters: CustomerMeter[];
-}
-
-export interface MeterDetails {
-	id: string;
-	zone: string;
-	status: MeterStatus;
-	readingKwh: number;
-	lastUpdated: string;
-	customerId: number;
-	accountNumber: string;
-	customerName: string;
-}
-
-export interface ConsumptionBucket {
-	label: string;
-	usageKwh: number;
-}
-
-export interface ZoneDashboard {
-	zoneId: number;
-	zoneName: string;
-	activeMeters: number;
-	averageDailyUsageKwh: number;
-	pendingAlerts: number;
-	period: DashboardPeriod;
-	dataThrough: string | null;
-	consumption: ConsumptionBucket[];
-}
-
-export interface CreateMeterRequest {
-	meterNumber: string;
-	customerId: number;
-}
-
-export interface ZoneReport {
-	zoneId: number;
-	zoneName: string;
-	fromDate: string;
-	toDate: string;
-	totalUsageKwh: number;
-	averageDailyUsageKwh: number;
-	meterCount: number;
-	trend: { date: string; usageKwh: number }[];
-	meters: MeterUsageSummary[];
-}
-
-export interface MeterUsageSummary {
-	meterNumber: string;
-	customerName: string;
-	status: MeterStatus;
-	totalUsageKwh: number;
-	averageDailyUsageKwh: number;
-	latestReadingKwh: number | null;
-}
-
-export type ZoneAlertStatus = "Pending" | "Resolved";
-
-export interface ZoneAlert {
-	alertNumber: string;
-	title: string;
-	severity: string;
-	status: ZoneAlertStatus;
-	createdDate: string;
-	meterNumber: string;
-	customerName: string;
-}
-
-export interface ZoneSettings {
-	zoneId: number;
-	highConsumptionThresholdKwh: number;
-	lowVoltageThresholdVolts: number;
-	highVoltageThresholdVolts: number;
-	emailNotificationsEnabled: boolean;
-	smsNotificationsEnabled: boolean;
-	inAppNotificationsEnabled: boolean;
-}
-
-export async function getZones(signal?: AbortSignal): Promise<ZoneOption[]> {
-	const response = await http.get<ZoneOption[]>("/api/zones", { signal });
-	return response.data;
-}
-
-export async function getZoneMeters(
-	zoneId: number,
-	signal?: AbortSignal,
-): Promise<Meter[]> {
-	const response = await http.get<Meter[]>("/api/meters", {
-		params: { zoneId },
-		signal,
-	});
-	return response.data;
-}
-
-export async function getZoneCustomers(
-	zoneId: number,
-	signal?: AbortSignal,
-): Promise<ZoneCustomer[]> {
-	return getCustomers(zoneId, signal);
-}
+import { getScopedConsumption } from "../../../services/consumptionService";
+import type {
+	ConsumptionPointDto,
+	ConsumptionRange,
+} from "../../../types/consumption";
+import type { PagedResultDto } from "../types/common";
+import type {
+	AlertDto,
+	AlertStatusFilter,
+	CustomerDetailsDto,
+	CustomerListItemDto,
+	DashboardPeriod,
+	ZoneDashboardDto,
+	ZoneSettingsDto,
+	ZoneTrendDto,
+} from "../types/Zone";
 
 export async function getCustomers(
-	zoneId?: number,
+	zoneId: string,
+	page = 1,
+	pageSize = 100,
 	signal?: AbortSignal,
-): Promise<ZoneCustomer[]> {
-	const response = await http.get<ZoneCustomer[]>("/api/customers", {
-		params: zoneId === undefined ? undefined : { zoneId },
-		signal,
-	});
-	return response.data;
-}
-
-export async function getCustomerDetails(
-	customerId: number,
-	signal?: AbortSignal,
-): Promise<CustomerDetails> {
-	const response = await http.get<CustomerDetails>(
-		`/api/customers/${customerId}`,
-		{ signal },
-	);
-	return response.data;
-}
-
-export async function getMeterDetails(
-	meterNumber: string,
-	signal?: AbortSignal,
-): Promise<MeterDetails> {
-	const response = await http.get<MeterDetails>(
-		`/api/meters/${encodeURIComponent(meterNumber)}`,
-		{ signal },
-	);
-	return response.data;
-}
-
-export async function getZoneDashboard(
-	zoneId: number,
-	period: DashboardPeriod,
-	signal?: AbortSignal,
-): Promise<ZoneDashboard> {
-	const response = await http.get<ZoneDashboard>(
-		`/api/zones/${zoneId}/dashboard`,
-		{ params: { period }, signal },
-	);
-	return response.data;
-}
-
-export async function createMeter(
-	request: CreateMeterRequest,
-	signal?: AbortSignal,
-): Promise<void> {
-	await http.post("/api/meters", request, { signal });
-}
-
-export async function getZoneReport(
-	zoneId: number,
-	fromDate: string,
-	toDate: string,
-	meterNumber?: string,
-	signal?: AbortSignal,
-): Promise<ZoneReport> {
-	const response = await http.get<ZoneReport>(
-		`/api/zones/${zoneId}/reports/consumption`,
+): Promise<PagedResultDto<CustomerListItemDto>> {
+	const { data } = await http.get<PagedResultDto<CustomerListItemDto>>(
+		"/api/customers",
 		{
-			params: { fromDate, toDate, meterNumber: meterNumber || undefined },
+			params: { zoneId, page, pageSize },
 			signal,
 		},
 	);
-	return response.data;
+	return data;
+}
+
+export async function getCustomerDetails(
+	customerId: string,
+	signal?: AbortSignal,
+): Promise<CustomerDetailsDto> {
+	const { data } = await http.get<CustomerDetailsDto>(
+		`/api/customers/${encodeURIComponent(customerId)}`,
+		{ signal },
+	);
+	return data;
+}
+
+export async function getZoneDashboard(
+	zoneId: string,
+	period: DashboardPeriod,
+	signal?: AbortSignal,
+): Promise<ZoneDashboardDto> {
+	const { data } = await http.get<ZoneDashboardDto>(
+		`/api/zones/${encodeURIComponent(zoneId)}/dashboard`,
+		{ params: { period }, signal },
+	);
+	return data;
+}
+
+export async function getZoneTrend(
+	zoneId: string,
+	from: string,
+	to: string,
+	meterId?: string,
+	signal?: AbortSignal,
+): Promise<ZoneTrendDto> {
+	const { data } = await http.get<ZoneTrendDto>("/api/reports/zone-trend", {
+		params: { zoneId, from, to, meterId: meterId || undefined },
+		signal,
+	});
+	return data;
 }
 
 export async function getZoneAlerts(
-	zoneId: number,
-	status?: ZoneAlertStatus,
+	zoneId: string,
+	status?: AlertStatusFilter,
 	signal?: AbortSignal,
-): Promise<ZoneAlert[]> {
-	const response = await http.get<ZoneAlert[]>(
-		`/api/zones/${zoneId}/alerts`,
-		{ params: { status }, signal },
-	);
-	return response.data;
-}
-
-export async function updateZoneAlertStatus(
-	zoneId: number,
-	alertNumber: string,
-	status: ZoneAlertStatus,
-	signal?: AbortSignal,
-): Promise<ZoneAlert> {
-	const response = await http.patch<ZoneAlert>(
-		`/api/zones/${zoneId}/alerts/${encodeURIComponent(alertNumber)}/status`,
-		{ status },
-		{ signal },
-	);
-	return response.data;
+): Promise<PagedResultDto<AlertDto>> {
+	const { data } = await http.get<PagedResultDto<AlertDto>>("/api/alerts", {
+		params: { zoneId, page: 1, pageSize: 100, status },
+		signal,
+	});
+	return data;
 }
 
 export async function getZoneSettings(
-	zoneId: number,
+	zoneId: string,
 	signal?: AbortSignal,
-): Promise<ZoneSettings> {
-	const response = await http.get<ZoneSettings>(
-		`/api/zones/${zoneId}/settings`,
-		{ signal },
-	);
-	return response.data;
+): Promise<ZoneSettingsDto> {
+	const { data } = await http.get<ZoneSettingsDto>("/api/settings/zone", {
+		params: { zoneId },
+		signal,
+	});
+	return data;
 }
 
-export async function updateZoneSettings(
-	settings: ZoneSettings,
+export async function getZoneConsumption(
+	zoneId: string,
+	range: ConsumptionRange,
 	signal?: AbortSignal,
-): Promise<ZoneSettings> {
-	const response = await http.put<ZoneSettings>(
-		`/api/zones/${settings.zoneId}/settings`,
-		{
-			highConsumptionThresholdKwh: settings.highConsumptionThresholdKwh,
-			lowVoltageThresholdVolts: settings.lowVoltageThresholdVolts,
-			highVoltageThresholdVolts: settings.highVoltageThresholdVolts,
-			emailNotificationsEnabled: settings.emailNotificationsEnabled,
-			smsNotificationsEnabled: settings.smsNotificationsEnabled,
-			inAppNotificationsEnabled: settings.inAppNotificationsEnabled,
-		},
-		{ signal },
-	);
-	return response.data;
+): Promise<ConsumptionPointDto[]> {
+	return getScopedConsumption("zone", zoneId, range, signal);
 }

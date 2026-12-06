@@ -73,7 +73,10 @@ public static class AuthenticationSeeder
         }
 
         foreach (var endUser in new[] { firstEndUser, secondEndUser, thirdEndUser })
+        {
             await EnsureBillsAsync(dbContext, endUser.Id, now, cancellationToken);
+            await EnsureMeterDataAsync(dbContext, endUser, now, cancellationToken);
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -201,6 +204,66 @@ public static class AuthenticationSeeder
                     Cost = 18.25m
                 });
         }
+    }
+
+    private static async Task EnsureMeterDataAsync(
+        ApplicationDbContext dbContext,
+        User customer,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!customer.ZoneId.HasValue)
+        {
+            throw new InvalidOperationException(
+                $"Development end-user '{customer.Email}' must belong to a zone before meter data can be seeded.");
+        }
+
+        var meter = await dbContext.Meters
+            .Where(item => item.OwnerUserId == customer.Id)
+            .OrderBy(item => item.MeterNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (meter is null)
+        {
+            meter = new Meter
+            {
+                MeterNumber = $"DEMO-{customer.Id:N}",
+                OwnerUserId = customer.Id,
+                ZoneId = customer.ZoneId.Value,
+                Status = MeterStatus.Active,
+                InstalledDate = now.AddDays(-35),
+                TariffCategory = TariffCategory.Residential
+            };
+            dbContext.Meters.Add(meter);
+        }
+
+        if (await dbContext.MeterReadings.AnyAsync(
+                reading => reading.MeterId == meter.Id,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var firstDate = today.AddDays(-35);
+        var readingValue = 1000m;
+        var readings = new List<MeterReading>(36);
+        for (var dayOffset = 0; dayOffset <= 35; dayOffset++)
+        {
+            readingValue += 8m + dayOffset % 5 * 1.5m;
+            var date = firstDate.AddDays(dayOffset);
+            readings.Add(new MeterReading
+            {
+                MeterId = meter.Id,
+                Timestamp = new DateTimeOffset(
+                    date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+                Value = readingValue,
+                Source = MeterReadingSource.Automatic
+            });
+        }
+
+        meter.LastReading = readingValue;
+        dbContext.MeterReadings.AddRange(readings);
     }
 
     private static async Task<User> EnsureUserAsync(

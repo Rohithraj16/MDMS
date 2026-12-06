@@ -1,12 +1,15 @@
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context";
-import { ROLE_DASHBOARD_PATHS } from "../layout/menuConfig";
+import { getActiveRole, ROLE_DASHBOARD_PATHS } from "../layout/menuConfig";
+import { useDevSession } from "../session/DevSession";
 import "./AccessDeniedPage.css";
 
 export default function AccessDeniedPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const dashboardPath = user ? ROLE_DASHBOARD_PATHS[user.role] : "/login";
+  const { session: devSession } = useDevSession();
+  const role = getActiveRole(user?.role ?? null, devSession?.role ?? null);
+  const dashboardPath = role ? ROLE_DASHBOARD_PATHS[role] : "/login";
 
   return (
     <main className="access-denied">

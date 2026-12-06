@@ -2,6 +2,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context";
 import { ROLE_LABELS } from "./menuConfig";
 import ThemeToggle from "../theme/ThemeToggle";
+import { useDevSession } from "../session/DevSession";
+import NotificationBell from "../components/NotificationBell";
 
 interface HeaderProps {
 	menuOpen: boolean;
@@ -11,6 +13,17 @@ interface HeaderProps {
 export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 	const navigate = useNavigate();
 	const { user, logout } = useAuth();
+	const { session: devSession, clearSession: clearDevSession } = useDevSession();
+	const devRoleLabels = {
+		"end-user": ROLE_LABELS.EndUser,
+		zone: ROLE_LABELS.ZoneAdmin,
+		enterprise: ROLE_LABELS.Enterprise,
+	} as const;
+	const roleLabel = devSession
+		? devRoleLabels[devSession.role]
+		: user
+			? ROLE_LABELS[user.role]
+			: null;
 
 	return (
 		<header className="app-header">
@@ -25,13 +38,19 @@ export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 			</button>
 			<span className="app-header__title">Meter Data Management System</span>
 			<div className="app-header__right">
-				{user && <span className="app-header__badge">{ROLE_LABELS[user.role]}</span>}
+				{roleLabel && <span className="app-header__badge">{roleLabel}</span>}
 				<ThemeToggle />
+				<NotificationBell />
 				<Link to="/profile">Profile</Link>
 				<button
 					type="button"
 					className="app-header__logout"
 					onClick={() => {
+						try {
+							clearDevSession();
+						} catch (error) {
+							console.error("Could not clear the development session:", error);
+						}
 						logout();
 						navigate("/login", { replace: true });
 					}}

@@ -11,6 +11,7 @@ export interface AuthUser {
 export interface AuthSession {
   user: AuthUser;
   token: string;
+  expiresAt: string;
 }
 
 export interface LoginResponse {

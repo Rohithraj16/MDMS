@@ -1,199 +1,156 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
-import {
-	getZoneSettings,
-	getZones,
-	updateZoneSettings,
-	type ZoneOption,
-	type ZoneSettings,
-} from "../services/zoneApi";
+import { useActiveZoneId } from "../hooks/useActiveZoneId";
+import { getZoneSettings } from "../services/zoneApi";
+import type { ZoneSettingsDto } from "../types/Zone";
 import "./SettingsPage.css";
 
-interface ZoneSettingsFormProps {
-	settings: ZoneSettings;
-	isSaving: boolean;
-	onSave: (settings: ZoneSettings) => Promise<ZoneSettings>;
+interface ZoneSettingsFormState {
+	highConsumption: string;
+	alertNotificationsEnabled: string;
+	defaultTariffCategory: string;
 }
 
-function ZoneSettingsForm({
-	settings,
-	isSaving,
-	onSave,
-}: ZoneSettingsFormProps) {
-	const [form, setForm] = useState(settings);
-	const [error, setError] = useState("");
-	const [saved, setSaved] = useState(false);
+function toFormState(settings: ZoneSettingsDto): ZoneSettingsFormState {
+	return {
+		highConsumption: settings.highConsumption?.toString() ?? "",
+		alertNotificationsEnabled:
+			settings.alertNotificationsEnabled === null
+				? ""
+				: settings.alertNotificationsEnabled
+					? "enabled"
+					: "disabled",
+		defaultTariffCategory:
+			settings.defaultTariffCategory === null
+				? ""
+				: String(settings.defaultTariffCategory),
+	};
+}
 
-	function updateForm(values: Partial<ZoneSettings>) {
+function ZoneSettingsForm({ settings }: { settings: ZoneSettingsDto }) {
+	const [form, setForm] = useState(() => toFormState(settings));
+	const [error, setError] = useState("");
+	const { error: toastError, success: toastSuccess } = useToast();
+
+	function updateForm(values: Partial<ZoneSettingsFormState>) {
 		setForm((current) => ({ ...current, ...values }));
 		setError("");
-		setSaved(false);
 	}
 
-	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		const highConsumption =
+			form.highConsumption === "" ? null : Number(form.highConsumption);
+		const tariffCategory =
+			form.defaultTariffCategory === "" ? null : Number(form.defaultTariffCategory);
+
 		if (
-			form.highConsumptionThresholdKwh <= 0
-			|| form.lowVoltageThresholdVolts <= 0
-			|| form.highVoltageThresholdVolts <= form.lowVoltageThresholdVolts
+			highConsumption !== null
+			&& (!Number.isFinite(highConsumption) || highConsumption <= 0)
 		) {
-			setError(
-				"Thresholds must be positive, and the high voltage threshold must exceed the low voltage threshold.",
-			);
-			setSaved(false);
+			const message = "High consumption threshold must be a positive number.";
+			setError(message);
+			toastError(message);
+			return;
+		}
+		if (
+			tariffCategory !== null
+			&& ![0, 1, 2, 3].includes(tariffCategory)
+		) {
+			const message = "Select a valid default tariff category.";
+			setError(message);
+			toastError(message);
 			return;
 		}
 
 		setError("");
-		try {
-			const updated = await onSave(form);
-			setForm(updated);
-			setSaved(true);
-		} catch (saveError) {
-			setError(getErrorMessage(saveError));
-			setSaved(false);
-		}
+		toastSuccess("Settings validated. Changes are not saved in read-only Phase 1.");
 	}
 
 	return (
-		<form className="zone-settings__form" onSubmit={(event) => void handleSubmit(event)}>
+		<form
+			className="zone-settings__form"
+			onSubmit={(event) => handleSubmit(event)}
+		>
 			<fieldset className="zone-settings__fieldset">
-				<legend>Alert thresholds</legend>
+				<legend>Supported zone settings</legend>
 				<p className="zone-settings__help">
-					Set the limits used by the zone team when reviewing meter alerts.
+					Review and validate these values. Settings are read-only in Phase 1.
 				</p>
 				<div className="zone-settings__thresholds">
 					<label className="zone-settings__field">
-						<span>High daily consumption (kWh)</span>
+						<span>High consumption threshold (kWh)</span>
 						<input
 							type="number"
-							min="0.1"
+							min="0"
 							step="0.1"
-							value={form.highConsumptionThresholdKwh}
+							value={form.highConsumption}
 							onChange={(event) =>
-								updateForm({ highConsumptionThresholdKwh: Number(event.target.value) })
+								updateForm({ highConsumption: event.target.value })
 							}
 						/>
 					</label>
 					<label className="zone-settings__field">
-						<span>Low voltage limit (V)</span>
-						<input
-							type="number"
-							min="1"
-							step="1"
-							value={form.lowVoltageThresholdVolts}
+						<span>Alert notifications</span>
+						<select
+							value={form.alertNotificationsEnabled}
 							onChange={(event) =>
-								updateForm({ lowVoltageThresholdVolts: Number(event.target.value) })
+								updateForm({
+									alertNotificationsEnabled: event.target.value,
+								})
 							}
-						/>
+						>
+							<option value="">Not configured</option>
+							<option value="enabled">Enabled</option>
+							<option value="disabled">Disabled</option>
+						</select>
 					</label>
 					<label className="zone-settings__field">
-						<span>High voltage limit (V)</span>
-						<input
-							type="number"
-							min="1"
-							step="1"
-							value={form.highVoltageThresholdVolts}
+						<span>Default tariff category</span>
+						<select
+							value={form.defaultTariffCategory}
 							onChange={(event) =>
-								updateForm({ highVoltageThresholdVolts: Number(event.target.value) })
+								updateForm({
+									defaultTariffCategory: event.target.value,
+								})
 							}
-						/>
+						>
+							<option value="">Not configured</option>
+							<option value="0">Residential</option>
+							<option value="1">Commercial</option>
+							<option value="2">Industrial</option>
+							<option value="3">Agricultural</option>
+						</select>
 					</label>
 				</div>
 			</fieldset>
 
-			<fieldset className="zone-settings__fieldset">
-				<legend>Notification channels</legend>
+			{settings.unsupportedFields.length > 0 && (
 				<p className="zone-settings__help">
-					Choose which channels are enabled for alerts in this zone.
+					Not supported by the current API: {settings.unsupportedFields.join(", ")}.
 				</p>
-				<div className="zone-settings__channels">
-					<label className="zone-settings__toggle">
-						<input
-							type="checkbox"
-							checked={form.emailNotificationsEnabled}
-							onChange={(event) =>
-								updateForm({ emailNotificationsEnabled: event.target.checked })
-							}
-						/>
-						<span>
-							<strong>Email notifications</strong>
-							<small>Send alert notices by email.</small>
-						</span>
-					</label>
-					<label className="zone-settings__toggle">
-						<input
-							type="checkbox"
-							checked={form.smsNotificationsEnabled}
-							onChange={(event) =>
-								updateForm({ smsNotificationsEnabled: event.target.checked })
-							}
-						/>
-						<span>
-							<strong>SMS notifications</strong>
-							<small>Send urgent alert notices by SMS.</small>
-						</span>
-					</label>
-					<label className="zone-settings__toggle">
-						<input
-							type="checkbox"
-							checked={form.inAppNotificationsEnabled}
-							onChange={(event) =>
-								updateForm({ inAppNotificationsEnabled: event.target.checked })
-							}
-						/>
-						<span>
-							<strong>In-app notifications</strong>
-							<small>Show alerts in the MDMS application.</small>
-						</span>
-					</label>
-				</div>
-			</fieldset>
-
+			)}
 			{error && <p className="zone-settings__error" role="alert">{error}</p>}
-			{saved && <p className="zone-settings__success" role="status">Zone settings saved.</p>}
-			<button className="zone-settings__save" type="submit" disabled={isSaving}>
-				{isSaving ? "Saving…" : "Save settings"}
+			<button className="zone-settings__save" type="submit">
+				Validate settings
 			</button>
 		</form>
 	);
 }
 
 export default function SettingsPage() {
-	const [zones, setZones] = useState<ZoneOption[]>([]);
-	const [zonesError, setZonesError] = useState("");
-	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const zoneId = useActiveZoneId();
 	const [settingsResult, setSettingsResult] = useState<{
-		zoneId: number;
-		data?: ZoneSettings;
+		zoneId: string;
+		data?: ZoneSettingsDto;
 		error?: string;
 	} | null>(null);
-	const [isSaving, setIsSaving] = useState(false);
 
 	useEffect(() => {
-		const controller = new AbortController();
-		getZones(controller.signal)
-			.then((items) => setZones(items))
-			.catch((error: unknown) => {
-				if (!controller.signal.aborted) {
-					setZonesError(getErrorMessage(error));
-				}
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) {
-					setIsLoadingZones(false);
-				}
-			});
-		return () => controller.abort();
-	}, []);
-
-	const zoneId = selectedZoneId ?? zones[0]?.id ?? null;
-
-	useEffect(() => {
-		if (zoneId === null) return;
+		if (!zoneId) return;
 		const controller = new AbortController();
 		getZoneSettings(zoneId, controller.signal)
 			.then((data) => {
@@ -201,66 +158,43 @@ export default function SettingsPage() {
 					setSettingsResult({ zoneId, data });
 				}
 			})
-			.catch((error: unknown) => {
+			.catch((requestError: unknown) => {
 				if (!controller.signal.aborted) {
-					setSettingsResult({ zoneId, error: getErrorMessage(error) });
+					setSettingsResult({
+						zoneId,
+						error: getErrorMessage(requestError),
+					});
 				}
 			});
 		return () => controller.abort();
 	}, [zoneId]);
 
-	async function saveSettings(settings: ZoneSettings): Promise<ZoneSettings> {
-		setIsSaving(true);
-		try {
-			const updated = await updateZoneSettings(settings);
-			setSettingsResult({ zoneId: updated.zoneId, data: updated });
-			return updated;
-		} finally {
-			setIsSaving(false);
-		}
-	}
-
 	const settings =
 		settingsResult?.zoneId === zoneId ? (settingsResult.data ?? null) : null;
 	const settingsError =
 		settingsResult?.zoneId === zoneId ? (settingsResult.error ?? "") : "";
+	const isLoading = Boolean(zoneId) && settingsResult?.zoneId !== zoneId;
 
 	return (
 		<section className="zone-settings">
 			<PageHeader
 				title="Zone Settings"
-				subtitle="Configure alert thresholds and notification channels for a zone."
-				actions={
-					<label className="zone-settings__zone-picker">
-						<span>Zone</span>
-						<select
-							aria-label="Select settings zone"
-							value={zoneId ?? ""}
-							onChange={(event) => setSelectedZoneId(Number(event.target.value))}
-							disabled={isLoadingZones || zones.length === 0}
-						>
-							{zones.map((zone) => (
-								<option key={zone.id} value={zone.id}>{zone.name}</option>
-							))}
-						</select>
-					</label>
-				}
+				subtitle="Review configuration for your assigned zone."
 			/>
 
-			{zonesError && <p className="zone-settings__error" role="alert">{zonesError}</p>}
-			{settingsError && <p className="zone-settings__error" role="alert">{settingsError}</p>}
-			{isLoadingZones || (zoneId !== null && !settings && !settingsError) ? (
+			{!zoneId ? (
+				<p className="zone-settings__error" role="alert">
+					A signed-in zone-admin account is required to load settings.
+				</p>
+			) : isLoading ? (
 				<p className="zone-settings__state" role="status">Loading zone settings…</p>
+			) : settingsError ? (
+				<p className="zone-settings__error" role="alert">{settingsError}</p>
 			) : settings ? (
-				<ZoneSettingsForm
-					key={settings.zoneId}
-					settings={settings}
-					isSaving={isSaving}
-					onSave={saveSettings}
-				/>
-			) : !zonesError && !settingsError ? (
-				<p className="zone-settings__state">No zones are available.</p>
-			) : null}
+				<ZoneSettingsForm key={zoneId} settings={settings} />
+			) : (
+				<p className="zone-settings__state">No settings are available for this zone.</p>
+			)}
 		</section>
 	);
 }

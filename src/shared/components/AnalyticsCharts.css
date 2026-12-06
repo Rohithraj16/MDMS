@@ -1,0 +1,29 @@
+.analytics-chart {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 20rem;
+}
+
+.analytics-chart--doughnut {
+  max-width: 26rem;
+  height: 18rem;
+  margin: 0 auto;
+}
+
+.analytics-chart__empty {
+  margin: 0;
+  padding: 2rem 1rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .analytics-chart {
+    height: 16rem;
+  }
+
+  .analytics-chart--doughnut {
+    height: 15rem;
+  }
+}

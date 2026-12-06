@@ -1,4 +1,5 @@
 import type { UserRole } from "../../types/auth";
+import type { DevRole } from "../session/DevSession";
 
 export type Role = UserRole;
 
@@ -18,6 +19,19 @@ export const ROLE_DASHBOARD_PATHS: Record<Role, string> = {
 	ZoneAdmin: "/zone/dashboard",
 	Enterprise: "/enterprise/dashboard",
 };
+
+export const DEV_ROLE_TO_ROLE: Record<DevRole, Role> = {
+	"end-user": "EndUser",
+	zone: "ZoneAdmin",
+	enterprise: "Enterprise",
+};
+
+export function getActiveRole(
+	userRole: Role | null,
+	devRole: DevRole | null,
+): Role | null {
+	return devRole ? DEV_ROLE_TO_ROLE[devRole] : userRole;
+}
 
 export const MENUS: Record<Role, MenuItem[]> = {
 	EndUser: [

@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { getErrorMessage } from "../../../services/http";
 import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
+import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
-import StatCard from "../../../shared/components/StatCard";
-import {
-	getZoneMeters,
-	getZoneReport,
-	getZones,
-	type MeterUsageSummary,
-	type ZoneOption,
-	type ZoneReport,
-} from "../services/zoneApi";
-import type { Meter } from "../types/Meter";
+import { useActiveZoneId } from "../hooks/useActiveZoneId";
+import { getMeters } from "../services/metersApi";
+import { getZoneTrend } from "../services/zoneApi";
+import type { MeterListItemDto } from "../types/Meter";
+import type { PagedResultDto } from "../types/common";
+import type { MeterUsageSummaryDto, ZoneTrendDto } from "../types/Zone";
 import "./ReportsPage.css";
 
 function localDate(value: Date): string {
@@ -27,38 +24,33 @@ function formatKwh(value: number | null): string {
 		: `${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWh`;
 }
 
-const meterColumns: DataTableColumn<MeterUsageSummary>[] = [
+const meterColumns: DataTableColumn<MeterUsageSummaryDto>[] = [
 	{ key: "meterNumber", header: "Meter number" },
-	{ key: "customerName", header: "Customer" },
-	{ key: "status", header: "Status" },
 	{
-		key: "totalUsageKwh",
+		key: "totalKwh",
 		header: "Total usage",
-		render: (meter) => formatKwh(meter.totalUsageKwh),
+		render: (meter) => formatKwh(meter.totalKwh),
 	},
 	{
-		key: "averageDailyUsageKwh",
+		key: "averageDailyKwh",
 		header: "Daily average",
-		render: (meter) => formatKwh(meter.averageDailyUsageKwh),
+		render: (meter) => formatKwh(meter.averageDailyKwh),
 	},
 	{
-		key: "latestReadingKwh",
-		header: "Latest reading",
-		render: (meter) => formatKwh(meter.latestReadingKwh),
+		key: "peakDailyKwh",
+		header: "Peak daily usage",
+		render: (meter) => formatKwh(meter.peakDailyKwh),
 	},
 ];
 
 export default function ReportsPage() {
-	const [zones, setZones] = useState<ZoneOption[]>([]);
-	const [zonesError, setZonesError] = useState("");
-	const [isLoadingZones, setIsLoadingZones] = useState(true);
-	const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null);
+	const zoneId = useActiveZoneId();
 	const [metersResult, setMetersResult] = useState<{
-		zoneId: number;
-		meters: Meter[];
+		zoneId: string;
+		data?: PagedResultDto<MeterListItemDto>;
 		error?: string;
 	} | null>(null);
-	const [meterNumber, setMeterNumber] = useState("");
+	const [meterId, setMeterId] = useState("");
 	const [toDate, setToDate] = useState(() => localDate(new Date()));
 	const [fromDate, setFromDate] = useState(() => {
 		const date = new Date();
@@ -67,37 +59,22 @@ export default function ReportsPage() {
 	});
 	const [reportResult, setReportResult] = useState<{
 		key: string;
-		data?: ZoneReport;
+		data?: ZoneTrendDto;
 		error?: string;
 	}>({ key: "" });
 
 	useEffect(() => {
+		if (!zoneId) return;
 		const controller = new AbortController();
-		getZones(controller.signal)
-			.then((items) => setZones(items))
-			.catch((error: unknown) => {
+		getMeters({ zoneId, page: 1, pageSize: 100 }, controller.signal)
+			.then((data) => {
 				if (!controller.signal.aborted) {
-					setZonesError(getErrorMessage(error));
+					setMetersResult({ zoneId, data });
 				}
 			})
-			.finally(() => {
-				if (!controller.signal.aborted) {
-					setIsLoadingZones(false);
-				}
-			});
-		return () => controller.abort();
-	}, []);
-
-	const zoneId = selectedZoneId ?? zones[0]?.id ?? null;
-
-	useEffect(() => {
-		if (zoneId === null) return;
-		const controller = new AbortController();
-		getZoneMeters(zoneId, controller.signal)
-			.then((meters) => setMetersResult({ zoneId, meters }))
 			.catch((error: unknown) => {
 				if (!controller.signal.aborted) {
-					setMetersResult({ zoneId, meters: [], error: getErrorMessage(error) });
+					setMetersResult({ zoneId, error: getErrorMessage(error) });
 				}
 			});
 		return () => controller.abort();
@@ -108,26 +85,24 @@ export default function ReportsPage() {
 			? "The start date must be on or before the end date."
 			: "";
 	const reportKey =
-		zoneId !== null && fromDate && toDate && !rangeError
-			? `${zoneId}-${fromDate}-${toDate}-${meterNumber}`
+		zoneId && fromDate && toDate && !rangeError
+			? `${zoneId}-${fromDate}-${toDate}-${meterId}`
 			: "";
 	const report =
 		reportResult.key === reportKey ? (reportResult.data ?? null) : null;
 	const reportError =
 		reportResult.key === reportKey ? (reportResult.error ?? "") : "";
 	const isLoadingReport = Boolean(reportKey) && reportResult.key !== reportKey;
-	const meters = metersResult?.zoneId === zoneId ? metersResult.meters : [];
+	const meters = metersResult?.zoneId === zoneId
+		? (metersResult.data?.items ?? []).filter((meter) => meter.zoneId === zoneId)
+		: [];
 	const metersError =
 		metersResult?.zoneId === zoneId ? (metersResult.error ?? "") : "";
-	const maximumUsage = Math.max(
-		0,
-		...(report?.trend.map((point) => point.usageKwh) ?? []),
-	);
 
 	useEffect(() => {
-		if (!reportKey || zoneId === null) return;
+		if (!reportKey || !zoneId) return;
 		const controller = new AbortController();
-		getZoneReport(zoneId, fromDate, toDate, meterNumber, controller.signal)
+		getZoneTrend(zoneId, fromDate, toDate, meterId || undefined, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
 					setReportResult({ key: reportKey, data });
@@ -139,39 +114,21 @@ export default function ReportsPage() {
 				}
 			});
 		return () => controller.abort();
-	}, [fromDate, meterNumber, reportKey, toDate, zoneId]);
-
-	const zoneOptions = useMemo(
-		() => zones.map((zone) => ({ id: zone.id, name: zone.name })),
-		[zones],
-	);
+	}, [fromDate, meterId, reportKey, toDate, zoneId]);
 
 	return (
 		<section className="zone-reports">
 			<PageHeader
 				title="Zone Reports & Analytics"
-				subtitle="Explore meter consumption and usage trends for a selected period."
+				subtitle="Explore meter consumption and usage trends for your assigned zone."
 			/>
 
-			{zonesError && <p className="zone-reports__error" role="alert">{zonesError}</p>}
-
+			{!zoneId && (
+				<p className="zone-reports__error" role="alert">
+					A signed-in zone-admin account is required to load reports.
+				</p>
+			)}
 			<section className="zone-reports__filters" aria-label="Report filters">
-				<label>
-					<span>Zone</span>
-					<select
-						aria-label="Select report zone"
-						value={zoneId ?? ""}
-						onChange={(event) => {
-							setSelectedZoneId(Number(event.target.value));
-							setMeterNumber("");
-						}}
-						disabled={isLoadingZones || zoneOptions.length === 0}
-					>
-						{zoneOptions.map((zone) => (
-							<option key={zone.id} value={zone.id}>{zone.name}</option>
-						))}
-					</select>
-				</label>
 				<label>
 					<span>From date</span>
 					<input
@@ -196,13 +153,13 @@ export default function ReportsPage() {
 					<span>Meter</span>
 					<select
 						aria-label="Filter by meter"
-						value={meterNumber}
-						onChange={(event) => setMeterNumber(event.target.value)}
-						disabled={meters.length === 0}
+						value={meterId}
+						onChange={(event) => setMeterId(event.target.value)}
+						disabled={!meters.length}
 					>
 						<option value="">All meters</option>
 						{meters.map((meter) => (
-							<option key={meter.id} value={meter.id}>{meter.id}</option>
+							<option key={meter.id} value={meter.id}>{meter.meterNumber}</option>
 						))}
 					</select>
 				</label>
@@ -212,61 +169,33 @@ export default function ReportsPage() {
 			{rangeError && <p className="zone-reports__error" role="alert">{rangeError}</p>}
 			{reportError && <p className="zone-reports__error" role="alert">{reportError}</p>}
 
-			{isLoadingZones || isLoadingReport ? (
+			{!zoneId ? null : isLoadingReport ? (
 				<p className="zone-reports__state" role="status">Loading report…</p>
 			) : report ? (
 				<>
-					<section className="zone-reports__summary" aria-label="Report summary">
-						<StatCard
-							label="Total usage"
-							value={formatKwh(report.totalUsageKwh)}
-							description={`${report.fromDate} to ${report.toDate}`}
-							accent="blue"
-						/>
-						<StatCard
-							label="Average daily usage"
-							value={formatKwh(report.averageDailyUsageKwh)}
-							description="Combined usage across selected meters"
-							accent="green"
-						/>
-						<StatCard
-							label="Meters included"
-							value={String(report.meterCount)}
-							description={report.zoneName}
-							accent="orange"
-						/>
-					</section>
-
 					<section className="zone-reports__panel" aria-label="Usage trend">
 						<div className="zone-reports__panel-heading">
 							<div>
-								<h2>Daily usage trend</h2>
-								<p>{report.zoneName} · {report.fromDate} to {report.toDate}</p>
+								<h2>{meterId ? "Meter daily usage trend" : "Zone daily usage trend"}</h2>
+								<p>{fromDate} to {toDate}</p>
 							</div>
 						</div>
-						{report.trend.length === 0 ? (
+						{report.dailyUsage.length === 0 ? (
 							<p className="zone-reports__state">No readings for this date range.</p>
 						) : (
-							<div className="zone-reports__chart" role="img" aria-label="Daily meter usage trend in kilowatt-hours">
-								{report.trend.map((point) => {
-									const percent = maximumUsage === 0
-										? 0
-										: (point.usageKwh / maximumUsage) * 100;
-									return (
-										<div className="zone-reports__bar-column" key={point.date}>
-											<strong>{point.usageKwh.toLocaleString("en-IN", { maximumFractionDigits: 1 })}</strong>
-											<div className="zone-reports__bar-track">
-												<div
-													className="zone-reports__bar"
-													style={{ height: `${percent}%` }}
-													title={`${point.date}: ${formatKwh(point.usageKwh)}`}
-												/>
-											</div>
-											<span>{point.date.slice(5)}</span>
-										</div>
-									);
-								})}
-							</div>
+							<AnalyticsLineChart
+								title={`${meterId ? "Meter" : "Zone"} daily consumption`}
+								labels={report.dailyUsage.map((point) => point.date)}
+								datasets={[
+									{
+										label: "Daily consumption",
+										values: report.dailyUsage.map((point) => point.consumptionKwh),
+										color: "#0f766e",
+									},
+								]}
+								unit="kWh"
+								xAxisLabel="Date"
+							/>
 						)}
 					</section>
 
@@ -277,17 +206,21 @@ export default function ReportsPage() {
 								<p>Consumption totals for each meter in this report.</p>
 							</div>
 						</div>
-						<DataTable
-							data={report.meters}
-							columns={meterColumns}
-							getRowKey={(meter) => meter.meterNumber}
-							pageSize={10}
-						/>
+						{report.meterSummaries.length > 0 ? (
+							<DataTable
+								data={report.meterSummaries}
+								columns={meterColumns}
+								getRowKey={(meter) => meter.meterId}
+								pageSize={10}
+							/>
+						) : (
+							<p className="zone-reports__state">No meter summaries are available.</p>
+						)}
 					</section>
 				</>
-			) : !zonesError && !rangeError && !reportError ? (
-				<p className="zone-reports__state" role="status">Select a zone and date range to view a report.</p>
-			) : null}
+			) : rangeError || reportError ? null : (
+				<p className="zone-reports__state" role="status">Select a date range to view a report.</p>
+			)}
 		</section>
 	);
 }

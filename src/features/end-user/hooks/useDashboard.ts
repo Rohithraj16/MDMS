@@ -1,32 +1,69 @@
 import { useCallback, useEffect, useState } from "react";
 import { getErrorMessage } from "../../../services/http";
-import { getDashboard } from "../services/dashboardService";
+import { useActiveCustomerId } from "./useActiveCustomerId";
+import { getConsumption, getEndUserDashboard } from "../services/dashboardService";
 import type { DashboardData, Period } from "../types/dashboard";
 
 export function useDashboard(period: Period) {
-	const [data, setData] = useState<DashboardData | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState("");
+	const userId = useActiveCustomerId();
+	const [requestState, setRequestState] = useState<{
+		key: string;
+		data: DashboardData | null;
+		error: string;
+		loading: boolean;
+	}>({ key: "", data: null, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
+	const requestKey = `${userId ?? ""}:${period}:${attempt}`;
+	const isCurrentRequest = requestState.key === requestKey;
+	const data = isCurrentRequest ? requestState.data : null;
+	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
+	const error = userId
+		? isCurrentRequest
+			? requestState.error
+			: ""
+		: "A signed-in end-user account is required to load dashboard data.";
 
 	useEffect(() => {
-		let cancelled = false;
-		setLoading(true);
-		setError("");
-		getDashboard(period)
-			.then((result) => {
-				if (!cancelled) setData(result);
+		const controller = new AbortController();
+		if (!userId) {
+			return () => {
+				controller.abort();
+			};
+		}
+
+		Promise.all([
+			getEndUserDashboard(userId, controller.signal),
+			getConsumption(userId, period, controller.signal),
+		])
+			.then(([dashboard, consumption]) => {
+				setRequestState({
+					key: requestKey,
+					data: {
+						userName: dashboard.userName,
+						currentConsumption: dashboard.currentConsumptionKwh,
+						currentBill: dashboard.thisMonthBillAmount,
+						activeMeters: null,
+						unreadAlerts: null,
+						consumption,
+					},
+					error: "",
+					loading: false,
+				});
 			})
 			.catch((err) => {
-				if (!cancelled) setError(getErrorMessage(err));
-			})
-			.finally(() => {
-				if (!cancelled) setLoading(false);
+				if (!controller.signal.aborted) {
+					setRequestState({
+						key: requestKey,
+						data: null,
+						error: getErrorMessage(err),
+						loading: false,
+					});
+				}
 			});
 		return () => {
-			cancelled = true;
+			controller.abort();
 		};
-	}, [period, attempt]);
+	}, [period, attempt, userId, requestKey]);
 
 	const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
