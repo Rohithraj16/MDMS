@@ -58,6 +58,24 @@ builder.Services
                     "Unauthorized",
                     "Authentication is required to access this resource.");
             },
+            OnTokenValidated = async context =>
+            {
+                var subject = context.Principal?.FindFirst("sub")?.Value;
+                if (!Guid.TryParse(subject, out var userId))
+                {
+                    context.Fail("The token subject is invalid.");
+                    return;
+                }
+
+                var dbContext = context.HttpContext.RequestServices
+                    .GetRequiredService<ApplicationDbContext>();
+                var isActive = await JwtTokenAccountStatusValidator.IsActiveAsync(
+                    dbContext,
+                    userId,
+                    context.HttpContext.RequestAborted);
+                if (!isActive)
+                    context.Fail("The token account is inactive or no longer exists.");
+            },
             OnForbidden = context => JwtProblemDetailsWriter.WriteAsync(
                 context.HttpContext,
                 StatusCodes.Status403Forbidden,
@@ -124,12 +142,22 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders()
     .AddSignInManager();
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? [];
+if (allowedOrigins.Length == 0)
+{
+    throw new InvalidOperationException(
+        "Cors:AllowedOrigins must contain at least one allowed frontend origin.");
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy => policy
-        .WithOrigins("http://localhost:5173")
-        .AllowAnyHeader()
-        .AllowAnyMethod());
+        .WithOrigins(allowedOrigins)
+        .WithHeaders("Authorization", "Content-Type")
+        .WithMethods("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        .WithExposedHeaders("Content-Disposition"));
 });
 
 if (builder.Environment.IsDevelopment())
@@ -145,7 +173,13 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
 
+app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
