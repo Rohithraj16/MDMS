@@ -1,5 +1,6 @@
 using MDMS.Application.Accounts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace MDMS.API.Security;
 
@@ -29,19 +30,17 @@ public static class PasswordWorkflowResultExtensions
                 title: "Account already set up",
                 detail: "This account already has a password. Use password reset if needed."),
             PasswordWorkflowStatus.CurrentPasswordIncorrect => controller.ValidationProblem(
-                new Dictionary<string, string[]>
-                {
-                    ["currentPassword"] = ["The current password is incorrect."]
-                },
+                modelStateDictionary: CreateModelState(
+                    "currentPassword",
+                    ["The current password is incorrect."]),
                 title: "Password change failed.",
                 statusCode: StatusCodes.Status400BadRequest),
             PasswordWorkflowStatus.PasswordPolicyFailed => controller.ValidationProblem(
-                new Dictionary<string, string[]>
-                {
-                    ["newPassword"] = result.Errors.Count > 0
-                        ? result.Errors.ToArray()
-                        : ["The password does not meet the required policy."]
-                },
+                modelStateDictionary: CreateModelState(
+                    "newPassword",
+                    result.Errors.Count > 0
+                        ? result.Errors
+                        : ["The password does not meet the required policy."]),
                 title: "Password does not meet the requirements.",
                 statusCode: StatusCodes.Status400BadRequest),
             _ => controller.Problem(
@@ -51,4 +50,14 @@ public static class PasswordWorkflowResultExtensions
                     ? string.Join(" ", result.Errors)
                     : "The password operation could not be completed.")
         };
+
+    private static ModelStateDictionary CreateModelState(
+        string key,
+        IEnumerable<string> errors)
+    {
+        var modelState = new ModelStateDictionary();
+        foreach (var error in errors)
+            modelState.AddModelError(key, error);
+        return modelState;
+    }
 }

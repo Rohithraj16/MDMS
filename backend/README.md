@@ -81,7 +81,11 @@ In Development, the API applies migrations and seeds sample data on startup when
 
 ## Endpoints
 
-- `GET /api/zones`
+- Zone management endpoints below are restricted to `EnterpriseAdmin`. Zone status changes use a two-step confirmation: send `status: 1` (Inactive) with `confirmDeactivation: false` and the current `version` to receive the active-meter count, then repeat with `confirmDeactivation: true`, the returned version, and that count as `expectedAffectedMeters`. The server rechecks both before deactivating the zone and active meters. Zones and meters are soft-deactivated. A stale version returns `409 Conflict`.
+- `GET /api/zones` (paged) and `GET /api/zones/{id}`
+- `POST /api/zones`, `PUT /api/zones/{id}`, and `PATCH /api/zones/{id}/status`
+- Zone create/update requires `name`, `location`, `pincode`, `latitude`, and `longitude`. Coordinates are decimal degrees; `latitude` must be between -90 and 90 and `longitude` between -180 and 180. Supplying an optional `admin` object creates a passwordless Identity `ZoneAdmin`, assigns the role, and sends an account setup link.
+- Existing zones retain null coordinates until an administrator supplies them through the update endpoint; the API requires coordinates for every create and update.
 - `GET /api/customers` (optional `zoneId` query parameter)
 - `GET /api/customers/{customerId}` (customer and associated meter details)
 - `GET /api/meters` (optional `zoneId` and `status` query parameters)

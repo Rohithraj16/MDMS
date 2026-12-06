@@ -43,6 +43,21 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserConfiguration).Assembly);
 
+        if (Database.IsNpgsql())
+        {
+            modelBuilder.Entity<Zone>()
+                .Property(zone => zone.Version)
+                .HasColumnName("xmin")
+                .IsRowVersion();
+        }
+        else
+        {
+            modelBuilder.Entity<Zone>()
+                .Property(zone => zone.Version)
+                .HasDefaultValue(0u)
+                .IsConcurrencyToken();
+        }
+
         modelBuilder.Entity<ApplicationUser>(entity =>
         {
             entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();

@@ -1,4 +1,5 @@
-﻿using MDMS.Application.Common;
+using System.ComponentModel.DataAnnotations;
+using MDMS.Application.Common;
 using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
@@ -14,10 +15,12 @@ namespace MDMS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class ZonesController(
     IZoneQueries zoneQueries,
+    IZoneManagementService zoneManagementService,
     IDashboardQueries dashboardQueries,
     IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(PagedResult<ZoneDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<ZoneDto>>> GetPaged(
@@ -30,6 +33,7 @@ public sealed class ZonesController(
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -43,6 +47,94 @@ public sealed class ZonesController(
         if (zone is null) return NotFound(CreateNotFoundProblem(id));
 
         return Ok(zone);
+    }
+
+    [HttpPost]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Create(
+        [FromBody] CreateZoneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneManagementService.CreateAsync(
+            new CreateZoneCommand(
+                request.Name,
+                request.Location,
+                request.Pincode,
+                request.Latitude!.Value,
+                request.Longitude!.Value,
+                request.Description,
+                request.Admin is null
+                    ? null
+                    : new ZoneAdminAssignment(
+                        request.Admin.FullName,
+                        request.Admin.Email,
+                        request.Admin.PhoneNumber)),
+            cancellationToken);
+
+        if (result.Outcome == ZoneManagementOutcome.Success && result.Value is not null)
+        {
+            return CreatedAtAction(
+                nameof(GetById),
+                new { id = result.Value.Id },
+                result.Value);
+        }
+
+        return ToProblem(result.Outcome, result.Errors);
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] UpdateZoneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneManagementService.UpdateAsync(
+            new UpdateZoneCommand(
+                id,
+                request.Name,
+                request.Location,
+                request.Pincode,
+                request.Latitude!.Value,
+                request.Longitude!.Value,
+                request.Description,
+                request.Version!.Value),
+            cancellationToken);
+        return result.Outcome == ZoneManagementOutcome.Success && result.Value is not null
+            ? Ok(result.Value)
+            : ToProblem(result.Outcome, result.Errors);
+    }
+
+    [HttpPatch("{id:guid}/status")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(ZoneStatusChangeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ChangeStatus(
+        Guid id,
+        [FromBody] ChangeZoneStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneManagementService.ChangeStatusAsync(
+            new ChangeZoneStatusCommand(
+                id,
+                request.Status,
+                request.Version!.Value,
+                request.ConfirmDeactivation,
+                request.ExpectedAffectedMeters),
+            cancellationToken);
+        return (result.Outcome is ZoneManagementOutcome.Success or ZoneManagementOutcome.ConfirmationRequired)
+               && result.Value is not null
+            ? Ok(result.Value)
+            : ToProblem(result.Outcome, result.Errors);
     }
 
     [HttpGet("{id:guid}/dashboard")]
@@ -116,4 +208,73 @@ public sealed class ZonesController(
             StatusCodes.Status404NotFound,
             "Zone not found",
             $"No zone exists with id '{id}'."));
+
+    private IActionResult ToProblem(ZoneManagementOutcome outcome, IReadOnlyList<string>? errors)
+    {
+        var (statusCode, title, detail) = outcome switch
+        {
+            ZoneManagementOutcome.NotFound =>
+                (StatusCodes.Status404NotFound, "Zone not found", "The requested zone does not exist."),
+            ZoneManagementOutcome.Conflict =>
+                (StatusCodes.Status409Conflict, "Zone changed", "Refresh the zone and retry with its latest version."),
+            ZoneManagementOutcome.InvalidAdmin =>
+                (StatusCodes.Status409Conflict, "Zone Admin conflict", "The supplied Zone Admin email is already in use."),
+            ZoneManagementOutcome.Failed =>
+                (StatusCodes.Status500InternalServerError, "Zone operation failed", "The zone operation could not be completed."),
+            _ =>
+                (StatusCodes.Status400BadRequest, "Invalid zone request", "The zone request could not be completed.")
+        };
+        var problem = CreateProblem(statusCode, title, detail);
+        if (errors is { Count: > 0 })
+            problem.Extensions["errors"] = errors;
+        return StatusCode(statusCode, problem);
+    }
 }
+
+public sealed record CreateZoneRequest(
+    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Name,
+    [property: Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Location,
+    [property: Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Pincode,
+    [property: Required, Range(typeof(decimal), "-90", "90")]
+    decimal? Latitude,
+    [property: Required, Range(typeof(decimal), "-180", "180")]
+    decimal? Longitude,
+    [property: StringLength(2000)]
+    string? Description,
+    ZoneAdminAssignmentRequest? Admin);
+
+public sealed record UpdateZoneRequest(
+    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Name,
+    [property: Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Location,
+    [property: Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string Pincode,
+    [property: Required, Range(typeof(decimal), "-90", "90")]
+    decimal? Latitude,
+    [property: Required, Range(typeof(decimal), "-180", "180")]
+    decimal? Longitude,
+    [property: StringLength(2000)]
+    string? Description,
+    [property: Required]
+    uint? Version);
+
+public sealed record ChangeZoneStatusRequest(
+    [property: EnumDataType(typeof(ZoneStatus))]
+    ZoneStatus Status,
+    [property: Required]
+    uint? Version,
+    bool ConfirmDeactivation,
+    [property: Range(0, int.MaxValue)]
+    int? ExpectedAffectedMeters);
+
+public sealed record ZoneAdminAssignmentRequest(
+    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    string FullName,
+    [property: Required, EmailAddress, StringLength(256)]
+    string Email,
+    [property: StringLength(32)]
+    string? PhoneNumber);

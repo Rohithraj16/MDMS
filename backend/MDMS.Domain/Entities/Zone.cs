@@ -8,9 +8,12 @@ public sealed class Zone
     public string Name { get; set; } = string.Empty;
     public string Location { get; set; } = string.Empty;
     public string Pincode { get; set; } = string.Empty;
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
     public string? Description { get; set; }
-    public Guid AdminUserId { get; set; }
+    public Guid? AdminUserId { get; set; }
     public ZoneStatus Status { get; set; } = ZoneStatus.Active;
+    public uint Version { get; set; }
 
     public User? AdminUser { get; set; }
     public ICollection<User> Users { get; set; } = new List<User>();

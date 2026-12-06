@@ -12,10 +12,13 @@ export interface ZoneDto {
   name: string;
   location: string;
   pincode: string;
+  latitude: number | null;
+  longitude: number | null;
   description: string | null;
-  adminName: string;
+  adminName: string | null;
   totalMeters: number;
   status: ZoneStatus;
+  version: number;
 }
 
 export interface MeterListItemDto {
