@@ -57,16 +57,16 @@ public sealed class PasswordResetController(IPasswordWorkflowService passwordWor
 }
 
 public sealed record ForgotPasswordRequest(
-    [property: Required, EmailAddress, MaxLength(320)] string Email);
+    [param: Required, EmailAddress, MaxLength(320)] string Email);
 
 public sealed record ForgotPasswordResponse(string Message);
 
 public sealed record ResetPasswordRequest(
-    [property: Required, EmailAddress, MaxLength(320)] string Email,
-    [property: Required] string Token,
-    [property: Required, PasswordRequirements] string NewPassword);
+    [param: Required, EmailAddress, MaxLength(320)] string Email,
+    [param: Required] string Token,
+    [param: Required, PasswordRequirements] string NewPassword);
 
 public sealed record SetupAccountRequest(
-    [property: Required, EmailAddress, MaxLength(320)] string Email,
-    [property: Required] string Token,
-    [property: Required, PasswordRequirements] string NewPassword);
+    [param: Required, EmailAddress, MaxLength(320)] string Email,
+    [param: Required] string Token,
+    [param: Required, PasswordRequirements] string NewPassword);

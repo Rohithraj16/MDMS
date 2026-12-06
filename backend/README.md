@@ -7,11 +7,11 @@ The API targets ASP.NET Core 10 and uses Entity Framework Core with the Npgsql P
 Run commands from the repository root. Start a PostgreSQL server on `localhost:5432`, then store the connection string with .NET User Secrets:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=MDMS_Development;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Authentication:DemoSeedPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=mdms_db;Username=postgres;Password=YOUR_LOCAL_PASSWORD" --project backend\MDMS.API
+dotnet user-secrets set "Seed:DefaultPassword" "YOUR_LOCAL_DEMO_PASSWORD" --project backend\MDMS.API
 ```
 
-The development seeder uses `Authentication:DemoSeedPassword` for its demo accounts; it must meet the configured Identity policy (at least 8 characters with uppercase, lowercase, digit, and symbol). Legacy Phase 1 records store BCrypt hashes, while the parallel Identity accounts use the ASP.NET Core Identity password hasher. Alternatively, set `ConnectionStrings__DefaultConnection` and `Authentication__DemoSeedPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
+The Development seeder uses `Seed:DefaultPassword` for its demo accounts; it must meet the configured Identity policy (at least 8 characters with uppercase, lowercase, digit, and symbol). Identity passwords are created through `UserManager`; legacy Phase 1 records remain intact. Alternatively, set `ConnectionStrings__DefaultConnection` and `Seed__DefaultPassword` as environment variables. Do not put credentials in tracked settings files. `appsettings.Example.json` contains placeholders only.
 
 Configure JWT settings locally in User Secrets before starting the API:
 
@@ -40,7 +40,7 @@ The API fails during startup if any JWT setting is missing or invalid. User Secr
 
 The API exposes `POST /api/auth/login` and bearer-protected `GET /api/auth/me`. Login uses ASP.NET Core Identity, returns a generic `Invalid email or password` response for unknown emails, incorrect passwords, and locked accounts, and returns `403` for a deactivated account after valid credentials are supplied.
 
-ASP.NET Core Identity stores its accounts and roles in the `AspNet*` tables. The existing Phase 1 `Users` table and records are retained; production records are not automatically converted. In Development, the seeder creates parallel Identity demo accounts from `Authentication:DemoSeedPassword`, keeping their user IDs aligned with the sample records. The Identity migration adds the three standard roles and the nullable `ApplicationUser.ZoneId` relationship to `Zones`.
+ASP.NET Core Identity stores its accounts and roles in the `AspNet*` tables. The existing Phase 1 `Users` table and records are retained; production records are not automatically converted. In Development, the seeder ensures two zones, one EnterpriseAdmin, one ZoneAdmin per zone, two EndUsers per zone (including a deactivated test account), and meters for each customer. It uses `Seed:DefaultPassword` to create Identity accounts through `UserManager`; existing Phase 1 data is never deleted. The Identity migration adds the three standard roles and the nullable `ApplicationUser.ZoneId` relationship to `Zones`.
 
 ## Development email
 
@@ -77,7 +77,7 @@ Run the API on the frontend's default development URL:
 dotnet run --project backend\MDMS.API --urls http://localhost:5247
 ```
 
-In Development, the API applies migrations and seeds sample data on startup when the database has no zones. The seeder is restricted to a database named `MDMS_Development` to avoid changing other databases. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
+In Development, the API applies migrations and idempotently seeds sample data on startup. The hosted seeder is restricted to a database named `mdms_db` to avoid changing other databases. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
 
 ## Endpoints
 
