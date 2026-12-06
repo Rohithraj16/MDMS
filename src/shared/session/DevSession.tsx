@@ -6,8 +6,8 @@ export type DevRole = "end-user" | "zone" | "enterprise";
 
 export type DevSession =
 	| { role: "end-user"; userId: string; token: string; expiresAt: string }
-	| { role: "zone"; zoneId: string; token: string; expiresAt: string }
-	| { role: "enterprise"; token: string; expiresAt: string };
+	| { role: "zone"; zoneId: string; userId?: string; token: string; expiresAt: string }
+	| { role: "enterprise"; userId?: string; token: string; expiresAt: string };
 
 interface DevSessionContextValue {
 	session: DevSession | null;
@@ -56,9 +56,17 @@ function isDevSession(value: unknown): value is DevSession {
 		case "end-user":
 			return typeof session.userId === "string" && session.userId.length > 0;
 		case "zone":
-			return typeof session.zoneId === "string" && session.zoneId.length > 0;
+			return (
+				typeof session.zoneId === "string" &&
+				session.zoneId.length > 0 &&
+				(session.userId === undefined ||
+					(typeof session.userId === "string" && session.userId.length > 0))
+			);
 		case "enterprise":
-			return true;
+			return (
+				session.userId === undefined ||
+				(typeof session.userId === "string" && session.userId.length > 0)
+			);
 		default:
 			return false;
 	}

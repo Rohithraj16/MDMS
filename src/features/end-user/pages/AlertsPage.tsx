@@ -3,12 +3,12 @@ import { getErrorMessage } from "../../../services/http";
 import EmptyState from "../../../shared/components/EmptyState";
 import PageHeader from "../../../shared/components/PageHeader";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
-import { getNotifications } from "../services/notificationsApi";
+import { getNotifications } from "../../../services/notificationsService";
 import type {
 	NotificationDto,
 	NotificationFilter,
 	NotificationType,
-} from "../types/notifications";
+} from "../../../types/notifications";
 import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
 import "./AlertsPage.css";
 
@@ -79,7 +79,11 @@ export default function AlertsPage() {
 			return () => controller.abort();
 		}
 
-		getNotifications(userId, filter === "unread" ? false : undefined, controller.signal)
+		getNotifications(
+			userId,
+			{ isRead: filter === "unread" ? false : undefined },
+			controller.signal,
+		)
 			.then((result) => {
 				setRequestState({
 					key: requestKey,

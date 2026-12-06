@@ -3,6 +3,7 @@ import { useAuth } from "../../context";
 import { ROLE_LABELS } from "./menuConfig";
 import ThemeToggle from "../theme/ThemeToggle";
 import { useDevSession } from "../session/DevSession";
+import NotificationBell from "../components/NotificationBell";
 
 interface HeaderProps {
 	menuOpen: boolean;
@@ -39,6 +40,7 @@ export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 			<div className="app-header__right">
 				{roleLabel && <span className="app-header__badge">{roleLabel}</span>}
 				<ThemeToggle />
+				<NotificationBell />
 				<Link to="/profile">Profile</Link>
 				<button
 					type="button"

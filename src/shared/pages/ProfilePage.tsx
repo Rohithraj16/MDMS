@@ -11,6 +11,7 @@ import {
 import { getErrorMessage } from "../../services/http";
 import { validateConfirm, validateEmail, validatePassword } from "../../features/auth/utils/validators";
 import PageHeader from "../components/PageHeader";
+import NotificationPreferencesPanel from "../components/NotificationPreferencesPanel";
 import "./ProfilePage.css";
 
 type ProfileTab = "profile" | "security" | "notifications";
@@ -49,11 +50,7 @@ export default function ProfilePage() {
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
-	const [emailAlerts, setEmailAlerts] = useState(true);
-	const [billReminders, setBillReminders] = useState(true);
-	const [smsAlerts, setSmsAlerts] = useState(false);
 	const [errors, setErrors] = useState<ProfileFormErrors>(emptyErrors);
-	const [feedback, setFeedback] = useState("");
 	const [submitError, setSubmitError] = useState("");
 	const [profileLoadError, setProfileLoadError] = useState("");
 	const [isLoadingProfile, setIsLoadingProfile] = useState(true);
@@ -87,7 +84,6 @@ export default function ProfilePage() {
 
 	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		setFeedback("");
 		setSubmitError("");
 
 		if (tab === "profile") {
@@ -161,7 +157,6 @@ export default function ProfilePage() {
 		}
 
 		setErrors(emptyErrors);
-		setFeedback("Notification preferences are ready. Changes are not saved in Phase 1.");
 	};
 
 	return (
@@ -183,7 +178,6 @@ export default function ProfilePage() {
 						className={tab === item.id ? "profile-tabs__tab is-active" : "profile-tabs__tab"}
 						onClick={() => {
 							setTab(item.id);
-							setFeedback("");
 							setSubmitError("");
 							setErrors(emptyErrors);
 						}}
@@ -289,30 +283,21 @@ export default function ProfilePage() {
 					)}
 
 					{tab === "notifications" && (
-						<>
-							<h2>Notification preferences</h2>
-							<p className="profile-description">Choose how you want to hear about account activity.</p>
-							<label className="profile-toggle"><span><strong>Email alerts</strong><small>Important meter and account updates</small></span><input type="checkbox" checked={emailAlerts} onChange={(event) => { setEmailAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-							<label className="profile-toggle"><span><strong>Bill reminders</strong><small>Due dates and payment confirmations</small></span><input type="checkbox" checked={billReminders} onChange={(event) => { setBillReminders(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-							<label className="profile-toggle"><span><strong>SMS notifications</strong><small>Time-sensitive alerts by text message</small></span><input type="checkbox" checked={smsAlerts} onChange={(event) => { setSmsAlerts(event.target.checked); setFeedback(""); }} /><span className="profile-toggle__track" aria-hidden="true" /></label>
-						</>
+						<NotificationPreferencesPanel />
 					)}
 				</div>
 
 				{submitError && <p className="profile-error" role="alert">{submitError}</p>}
-				{feedback && <p className="profile-success" role="status">{feedback}</p>}
-				<SubmitButton
-					isSaving={isSaving}
-					className="profile-save"
-					disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
-					savingText="Saving..."
-				>
-					{tab === "notifications"
-						? "Save preferences"
-						: tab === "security"
-							? "Update password"
-							: "Save changes"}
-				</SubmitButton>
+				{tab !== "notifications" && (
+					<SubmitButton
+						isSaving={isSaving}
+						className="profile-save"
+						disabled={tab === "profile" && (isLoadingProfile || !!profileLoadError)}
+						savingText="Saving..."
+					>
+						{tab === "security" ? "Update password" : "Save changes"}
+					</SubmitButton>
+				)}
 			</form>
 		</section>
 	);
