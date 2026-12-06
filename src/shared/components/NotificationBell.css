@@ -194,8 +194,9 @@
 	.notification-bell__panel {
 		position: fixed;
 		top: 64px;
+		left: 12px;
 		right: 12px;
-		width: calc(100vw - 24px);
+		width: auto;
 	}
 
 	.notification-bell__header {
