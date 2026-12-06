@@ -3,6 +3,7 @@ import "../../../shared/components/DataTable.css";
 
 export interface EnterpriseDataTableColumn<T extends object> {
   key: keyof T;
+  id?: string;
   header: string;
   sortBy?: string;
   render?: (row: T) => ReactNode;
@@ -48,7 +49,7 @@ export default function EnterpriseDataTable<T extends object>({
               const activeSort = column.sortBy === sortBy;
               return (
                 <th
-                  key={String(column.key)}
+                  key={String(column.id ?? column.key)}
                   scope="col"
                   aria-sort={
                     activeSort
@@ -89,7 +90,7 @@ export default function EnterpriseDataTable<T extends object>({
             data.map((row) => (
               <tr key={getRowKey(row)}>
                 {columns.map((column) => (
-                  <td key={String(column.key)}>
+                  <td key={String(column.id ?? column.key)}>
                     {column.render
                       ? column.render(row)
                       : String(row[column.key] ?? "—")}

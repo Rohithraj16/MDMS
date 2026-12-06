@@ -48,6 +48,7 @@ const columns: EnterpriseDataTableColumn<ZoneDto>[] = [
   },
   {
     key: "id",
+    id: "actions",
     header: "Action",
     render: (zone) => (
       <Link
