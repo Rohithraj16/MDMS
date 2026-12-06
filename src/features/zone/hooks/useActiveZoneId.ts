@@ -1,6 +1,13 @@
+import { useAuth } from "../../../context";
 import { useDevSession } from "../../../shared/session/DevSession";
 
 export function useActiveZoneId(): string | null {
 	const { session } = useDevSession();
-	return session?.role === "zone" ? session.zoneId : null;
+	const { user } = useAuth();
+
+	if (session) {
+		return session.role === "zone" ? session.zoneId : null;
+	}
+
+	return user?.role === "ZoneAdmin" ? user.zoneId : null;
 }

@@ -4,6 +4,26 @@ export const AUTH_SESSION_KEY = "mdms_auth_session";
 export const AUTH_SESSION_CHANGED_EVENT = "mdms:auth-session-changed";
 
 const userRoles: UserRole[] = ["EndUser", "ZoneAdmin", "Enterprise"];
+let legacyAuthStorageState: "pending" | "cleared" | "failed" = "pending";
+
+function clearLegacyAuthSession(): boolean {
+  if (legacyAuthStorageState === "cleared") {
+    return true;
+  }
+  if (legacyAuthStorageState === "failed") {
+    return false;
+  }
+
+  try {
+    window.localStorage.removeItem(AUTH_SESSION_KEY);
+    legacyAuthStorageState = "cleared";
+    return true;
+  } catch {
+    legacyAuthStorageState = "failed";
+    console.error("Could not remove the legacy authentication session.");
+    return false;
+  }
+}
 
 function isAuthUser(value: unknown): value is AuthUser {
   if (typeof value !== "object" || value === null) {
@@ -27,7 +47,13 @@ function isAuthSession(value: unknown): value is AuthSession {
   }
 
   const session = value as Record<string, unknown>;
-  return typeof session.token === "string" && session.token.length > 0 && isAuthUser(session.user);
+  return (
+    typeof session.token === "string" &&
+    session.token.length > 0 &&
+    typeof session.expiresAt === "string" &&
+    Number.isFinite(Date.parse(session.expiresAt)) &&
+    isAuthUser(session.user)
+  );
 }
 
 function notifySessionChanged(): void {
@@ -39,7 +65,18 @@ export function getStoredAuthSession(): AuthSession | null {
     return null;
   }
 
-  const storedSession = window.localStorage.getItem(AUTH_SESSION_KEY);
+  if (!clearLegacyAuthSession()) {
+    return null;
+  }
+
+  let storedSession: string | null;
+  try {
+    storedSession = window.sessionStorage.getItem(AUTH_SESSION_KEY);
+  } catch {
+    clearAuthSession();
+    return null;
+  }
+
   if (!storedSession) {
     return null;
   }
@@ -52,7 +89,10 @@ export function getStoredAuthSession(): AuthSession | null {
     return null;
   }
 
-  if (!isAuthSession(parsedSession)) {
+  if (
+    !isAuthSession(parsedSession) ||
+    Date.parse(parsedSession.expiresAt) <= Date.now()
+  ) {
     clearAuthSession();
     return null;
   }
@@ -61,7 +101,11 @@ export function getStoredAuthSession(): AuthSession | null {
 }
 
 export function storeAuthSession(session: AuthSession): void {
-  window.localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+  if (!clearLegacyAuthSession()) {
+    throw new Error("Could not safely store the authentication session.");
+  }
+
+  window.sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
   notifySessionChanged();
 }
 
@@ -71,8 +115,17 @@ export function clearAuthSession(): void {
   }
 
   try {
-    window.localStorage.removeItem(AUTH_SESSION_KEY);
-  } finally {
-    notifySessionChanged();
+    window.sessionStorage.removeItem(AUTH_SESSION_KEY);
+  } catch {
+    console.error("Could not clear the stored authentication session.");
   }
+
+  try {
+    window.localStorage.removeItem(AUTH_SESSION_KEY);
+    legacyAuthStorageState = "cleared";
+  } catch {
+    console.error("Could not clear the legacy authentication session.");
+  }
+
+  notifySessionChanged();
 }
