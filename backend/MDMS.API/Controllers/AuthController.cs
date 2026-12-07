@@ -4,6 +4,7 @@ using MDMS.API.Security;
 using MDMS.Application.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MDMS.API.Controllers;
 
@@ -13,6 +14,7 @@ namespace MDMS.API.Controllers;
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [AllowAnonymous]
+    [EnableRateLimiting("auth-login")]
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -24,6 +26,8 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         var result = await authService.LoginAsync(
             request.Email,
             request.Password,
+            request.Role,
+            request.RememberMe,
             cancellationToken);
 
         if (result.Code == LoginResultCode.Success && result.Response is not null)
@@ -31,22 +35,10 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
             return Ok(result.Response);
         }
 
-        return result.Code switch
-        {
-            LoginResultCode.InvalidCredentials => Problem(
-                statusCode: StatusCodes.Status401Unauthorized,
-                title: "Invalid email or password",
-                detail: "Invalid email or password"),
-            LoginResultCode.AccountDeactivated => Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Account deactivated",
-                detail: "This account has been deactivated."),
-            LoginResultCode.AccountNotConfigured => Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Account not configured",
-                detail: "This account is not configured for access."),
-            _ => throw new InvalidOperationException("The authentication service returned an invalid result.")
-        };
+        return Problem(
+            statusCode: StatusCodes.Status401Unauthorized,
+            title: "Invalid email, password or role",
+            detail: "Invalid email, password or role");
     }
 
     [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
@@ -78,7 +70,9 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
 public sealed record LoginRequest(
     [param: Required, EmailAddress, MaxLength(320)] string Email,
-    [param: Required] string Password);
+    [param: Required] string Password,
+    [param: Required] string Role = "EndUser",
+    bool RememberMe = false);
 
 public sealed record AuthUserResponse(Guid Id, string Name, string Email, string Role, Guid? ZoneId);
 

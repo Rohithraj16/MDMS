@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<IPasswordWorkflowService, IdentityPasswordWorkflowService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IEmailSender, MailKitEmailSender>();
+        services.Configure<SmtpEmailSettings>(configuration.GetSection(SmtpEmailSettings.SectionName));
         services.AddScoped<IResourceAccessService, ResourceAccessService>();
 
         return services;

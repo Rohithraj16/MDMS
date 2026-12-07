@@ -40,12 +40,12 @@ public sealed class AuthControllerTests
 
         var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result).Value);
         Assert.Equal(StatusCodes.Status401Unauthorized, problem.Status);
-        Assert.Equal("Invalid email or password", problem.Detail);
-        Assert.Equal("Invalid email or password", problem.Title);
+        Assert.Equal("Invalid email, password or role", problem.Detail);
+        Assert.Equal("Invalid email, password or role", problem.Title);
     }
 
     [Fact]
-    public async Task Login_ReturnsForbiddenProblemForDeactivatedAccount()
+    public async Task Login_ReturnsGenericUnauthorizedProblemForDeactivatedAccount()
     {
         var controller = new AuthController(new StubAuthService(
             new LoginResult(LoginResultCode.AccountDeactivated)));
@@ -55,8 +55,8 @@ public sealed class AuthControllerTests
             CancellationToken.None);
 
         var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result).Value);
-        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
-        Assert.Equal("This account has been deactivated.", problem.Detail);
+        Assert.Equal(StatusCodes.Status401Unauthorized, problem.Status);
+        Assert.Equal("Invalid email, password or role", problem.Detail);
     }
 
     [Fact]
@@ -101,6 +101,8 @@ public sealed class AuthControllerTests
         public Task<LoginResult> LoginAsync(
             string email,
             string password,
+            string? role = null,
+            bool rememberMe = false,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(loginResult);
 

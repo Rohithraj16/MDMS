@@ -9,5 +9,4 @@ public sealed class PasswordResetToken
     public DateTimeOffset? UsedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public User? User { get; set; }
 }

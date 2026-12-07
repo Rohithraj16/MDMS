@@ -48,7 +48,7 @@ Apply the existing PostgreSQL migrations:
 dotnet ef database update --project backend/MDMS.Infrastructure/MDMS.Infrastructure.csproj --startup-project backend/MDMS.API/MDMS.API.csproj
 ```
 
-In Development, starting the API runs pending migrations and idempotently ensures two demo zones, their administrators and customers, and sample meters. Existing Phase 1 data is retained. The hosted seeder only runs in Development and is restricted to the `mdms_db` database.
+In Development, starting the API applies pending migrations. Demo account and sample data seeding is disabled by default; opt in locally with `dotnet user-secrets set "SeedDevUsers" "true" --project backend/MDMS.API/MDMS.API.csproj` and configure `Seed:DefaultPassword`. The hosted seeder is restricted to the `mdms_db` database.
 
 ```powershell
 dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5247
@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API_URL` (default: `http://localhost:5247`); keep backend secrets in .NET User Secrets, not in frontend environment files. Run `npm run build` for a production type-check and build, and `npm run lint` for ESLint.
+The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API_URL` (default: `http://localhost:5247`) and `VITE_ENABLE_DEV_LOGIN=false`; keep backend secrets in .NET User Secrets, not in frontend environment files. Run `npm run build` for a production type-check and build, and `npm run lint` for ESLint.
 
 ### Environment variables
 
@@ -73,6 +73,7 @@ The checked-in `.env.example` contains the frontend setting:
 | Variable | Used by | Purpose |
 | --- | --- | --- |
 | `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5247` |
+| `VITE_ENABLE_DEV_LOGIN` | React/Vite | Optional dev shortcuts; set to `true` only for local development |
 | `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
 | `Seed__DefaultPassword` | API | Password assigned to seeded demo accounts |
 | `Authentication__Jwt__Key` | API | JWT signing key; at least 32 characters |
@@ -80,7 +81,7 @@ The checked-in `.env.example` contains the frontend setting:
 | `Authentication__Jwt__Audience` | API | JWT audience |
 | `Authentication__Jwt__AccessTokenMinutes` | API | Positive access-token lifetime in minutes |
 
-Use the colon-separated equivalents with `dotnet user-secrets`. Optional SMTP configuration uses `Email__Smtp__Host`, `Email__Smtp__Port`, `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__Smtp__Sender`.
+Use the colon-separated equivalents with `dotnet user-secrets`. Optional SMTP configuration uses `Email__Smtp__Host`, `Email__Smtp__Port`, `Email__Smtp__Username`, `Email__Smtp__Password`, `Email__Smtp__SenderEmail`, `Email__Smtp__FromName`, `Email__Smtp__UseSsl`, and `Email__Smtp__StartTls`.
 
 ## Repository structure
 
@@ -116,7 +117,7 @@ Operational zone and enterprise screens are read-only. Add, edit, and activate c
 
 ## Demo accounts
 
-The Development seeder uses the same password for all listed accounts: the local value configured as `Seed:DefaultPassword`. Set it before the first API startup and use that value to sign in; no demo password is committed to this repository. Existing seeded accounts are not automatically assigned a new password if you later change the setting.
+When `SeedDevUsers=true` is enabled in Development, the seeder uses the same password for all listed accounts: the local value configured as `Seed:DefaultPassword`. No demo password is committed to this repository. Existing seeded accounts are not automatically assigned a new password if you later change the setting.
 
 | Email | Role | Account state | Password |
 | --- | --- | --- | --- |
@@ -130,7 +131,7 @@ The Development seeder uses the same password for all listed accounts: the local
 
 ## Authentication and access
 
-- Login uses `POST /api/auth/login` with `{ email, password }`; the response contains a JWT, `expiresAt`, and a user with `id`, `name`, `email`, `role`, and nullable `zoneId`. The React auth context keeps the active user and token in memory and stores the session in browser `sessionStorage` so a refresh in the same tab can revalidate through `GET /api/auth/me`.
+- Login uses `POST /api/auth/login` with `{ email, password, role, rememberMe }`; role must match the account's assigned role. The response contains a JWT, `expiresAt`, and a user with `id`, `name`, `email`, `role`, and nullable `zoneId`. Remember me issues a 30-day JWT; otherwise the configured access-token lifetime applies. The React auth context keeps the active user and token in memory and stores the session in browser `sessionStorage` so a refresh in the same tab can revalidate through `GET /api/auth/me`.
 - JWTs are not stored in `localStorage`. `sessionStorage` is cleared when the tab's session ends and on logout, expiry, or an authentication 401; legacy auth-session entries in `localStorage` are removed and require a fresh sign-in. The development role-switcher session is also tab-scoped.
 - `sessionStorage` reduces persistence compared with `localStorage`, but it is still readable by JavaScript running on this origin and therefore does not protect tokens from XSS. The API currently issues bearer JWTs rather than an HttpOnly cookie; use a `Secure`, `HttpOnly`, `SameSite` cookie flow if the backend later supports it. The frontend never stores passwords; “Remember me” stores only the email address.
 - API controllers protect role-specific areas with server-side authorization. `EndUser`, `ZoneAdmin`, and `Enterprise` access is checked on the server, not just hidden in navigation.
@@ -139,28 +140,38 @@ The Development seeder uses the same password for all listed accounts: the local
 
 ## Email and password recovery (Approach B)
 
-The .NET API sends SMTP email through MailKit. For development, create a test account at [Ethereal Email](https://ethereal.email/create). Ethereal captures messages for preview and does not deliver them to real recipients. Store its SMTP settings and the frontend URL in User Secrets:
+The .NET API sends SMTP email through MailKit. For local testing, install and run smtp4dev (`dotnet tool install -g Rnwood.Smtp4dev`, then `smtp4dev`); inspect messages at `http://localhost:5000`. Set local SMTP settings in User Secrets:
 
 ```powershell
-dotnet user-secrets set "Email:Smtp:Host" "smtp.ethereal.email" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Port" "587" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Username" "YOUR_ETHEREAL_USERNAME" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Password" "YOUR_ETHEREAL_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:SenderEmail" "YOUR_SENDER_EMAIL" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Host" "localhost" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Port" "25" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Username" "" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:Password" "" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:SenderEmail" "no-reply@mdms.local" --project backend\MDMS.API
+dotnet user-secrets set "Email:Smtp:StartTls" "false" --project backend\MDMS.API
 dotnet user-secrets set "FrontendBaseUrl" "http://localhost:5173" --project backend\MDMS.API
+```
+
+For real inbox delivery, use Gmail SMTP (`smtp.gmail.com`, port `587`, with an app password), Brevo, SendGrid, Resend, or Amazon SES and set the provider's SMTP host, port, username, and password in User Secrets locally or environment variables in production. Never commit SMTP credentials. Ethereal Email is another preview option that does not deliver to recipients.
+
+Create the first real Enterprise Admin after migrations with the API CLI (the password must have at least 10 characters, uppercase, lowercase, and a number):
+
+```powershell
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -- --create-enterprise-admin admin@example.com "A-Strong-Password123"
 ```
 
 To test the full reset flow:
 
 1. Start PostgreSQL, apply migrations, and run the API and frontend.
 2. Open `/forgot-password` and submit an active demo account email.
-3. Open the Ethereal inbox and follow the reset link. It points to `/reset-password?email=...&token=...` and expires after 30 minutes.
+3. Open the smtp4dev inbox and follow the reset link. It expires after 30 minutes.
 4. Choose a new password, then sign in with it. The reset token is single-use; revisiting or reusing it is rejected.
 
 ## Security notes
 
 - Passwords are stored using ASP.NET Core Identity's password hasher; password input is never logged.
-- Reset and setup tokens are ASP.NET Core Identity data-protection tokens, expire after 30 minutes, and cannot be reused.
+- Password reset tokens are cryptographically random, stored only as SHA-256 hashes, expire after 30 minutes, and cannot be reused. Resetting a password rotates the Identity security stamp so JWTs issued before reset are rejected.
+- Reset emails are queued in memory after the token is saved; delivery happens in a background worker. The API rate-limits recovery by IP and by a hashed, normalized email key.
 - Keep JWT secrets, SMTP credentials, database passwords, and other secrets in .NET User Secrets or environment files. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.
 
 ## Manasa — charts, map, notifications, reports, CSV & bulk APIs

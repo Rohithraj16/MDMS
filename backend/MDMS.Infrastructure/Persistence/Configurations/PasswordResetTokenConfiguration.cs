@@ -1,4 +1,5 @@
 using MDMS.Domain.Entities;
+using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,9 +16,9 @@ public sealed class PasswordResetTokenConfiguration : IEntityTypeConfiguration<P
         builder.Property(token => token.UsedAt).IsConcurrencyToken();
         builder.HasIndex(token => token.TokenHash).IsUnique();
         builder.HasIndex(token => token.UserId);
-        builder.HasOne(token => token.User)
+        builder.HasOne<ApplicationUser>()
             .WithMany()
-            .HasForeignKey(token => token.UserId)
+            .HasForeignKey(nameof(PasswordResetToken.UserId))
             .OnDelete(DeleteBehavior.Cascade)
             .IsRequired();
     }

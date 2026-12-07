@@ -107,8 +107,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.clearTimeout(timer);
   }, [logout, session]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const response = await authenticate(email, password);
+  const login = useCallback(async (email: string, password: string, role: import("../types/auth").LoginRole, rememberMe: boolean) => {
+    const response = await authenticate(email, password, role, rememberMe);
     const nextSession: AuthSession = {
       user: response.user,
       token: response.token,

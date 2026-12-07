@@ -11,7 +11,12 @@ public sealed class JwtTokenService(JwtSettings settings, TimeProvider timeProvi
     private static readonly HashSet<string> SupportedRoles =
         ["EnterpriseAdmin", "ZoneAdmin", "EndUser"];
 
-    public IssuedJwt CreateToken(Guid userId, string role, Guid? zoneId, TimeSpan? lifetime = null)
+    public IssuedJwt CreateToken(
+        Guid userId,
+        string role,
+        Guid? zoneId,
+        TimeSpan? lifetime = null,
+        string? securityStamp = null)
     {
         if (!SupportedRoles.Contains(role))
         {
@@ -38,6 +43,8 @@ public sealed class JwtTokenService(JwtSettings settings, TimeProvider timeProvi
         {
             claims.Add(new Claim("zone_id", zoneId!.Value.ToString()));
         }
+        if (!string.IsNullOrWhiteSpace(securityStamp))
+            claims.Add(new Claim("security_stamp", securityStamp));
 
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Key)),

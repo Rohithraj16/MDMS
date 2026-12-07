@@ -355,8 +355,7 @@ public sealed class ZoneManagementServiceTests
             Task.CompletedTask;
 
         public Task<PasswordWorkflowResult> ResetPasswordAsync(
-            string email,
-            string encodedToken,
+            string token,
             string newPassword,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
