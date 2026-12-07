@@ -1,4 +1,4 @@
-﻿using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
