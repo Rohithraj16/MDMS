@@ -16,13 +16,123 @@ public sealed class UserBulkService(
 {
     private const int MaxBatchSize = 200;
 
-    public async Task<BulkDeactivateUsersResult> BulkDeactivateAsync(
+    public Task<BulkDeactivateUsersResult> BulkDeactivateAsync(
         BulkDeactivateUsersRequest request,
+        CancellationToken cancellationToken = default) =>
+        BulkChangeStatusAsync(request, activate: false, cancellationToken);
+
+    public Task<BulkDeactivateUsersResult> BulkActivateAsync(
+        BulkDeactivateUsersRequest request,
+        CancellationToken cancellationToken = default) =>
+        BulkChangeStatusAsync(request, activate: true, cancellationToken);
+
+    public async Task<UserStatusMutationResult> UpdateStatusAsync(
+        Guid userId,
+        UserStatus targetStatus,
         CancellationToken cancellationToken = default)
     {
         if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise) || currentUser.UserId is not Guid actorId)
         {
-            throw new InvalidPagedQueryException("role", "Only ZoneAdmin or Enterprise users can deactivate accounts.");
+            return new UserStatusMutationResult(
+                UserStatusMutationOutcome.Forbidden,
+                Error: "Only ZoneAdmin or Enterprise users can manage user status.");
+        }
+
+        if (!Enum.IsDefined(targetStatus))
+        {
+            return new UserStatusMutationResult(
+                UserStatusMutationOutcome.ValidationError,
+                Error: "The requested user status is invalid.");
+        }
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var target = await dbContext.DomainUsers
+            .Include(user => user.Zone)
+            .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
+        if (target is null)
+        {
+            return new UserStatusMutationResult(
+                UserStatusMutationOutcome.NotFound,
+                Error: $"No user exists with id '{userId}'.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (target.Id == actorId && targetStatus == UserStatus.Inactive)
+        {
+            dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorId,
+                Action = "UserDeactivateDenied",
+                Resource = $"User:{target.Email}",
+                Status = AuditLogStatus.Failure,
+                Timestamp = now
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new UserStatusMutationResult(
+                UserStatusMutationOutcome.ValidationError,
+                Error: "You cannot deactivate your own account.");
+        }
+
+        if (currentUser.Role == Role.ZoneAdmin &&
+            (target.Role != Role.EndUser || !currentUser.ZoneId.HasValue || target.ZoneId != currentUser.ZoneId.Value))
+        {
+            dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorId,
+                Action = targetStatus == UserStatus.Active ? "UserActivateDenied" : "UserDeactivateDenied",
+                Resource = $"User:{target.Email}",
+                Status = AuditLogStatus.Failure,
+                Timestamp = now
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new UserStatusMutationResult(
+                UserStatusMutationOutcome.Forbidden,
+                Error: "Zone admins can only manage end users in their assigned zone.");
+        }
+
+        var identityTarget = await dbContext.Users
+            .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
+
+        var shouldActivate = targetStatus == UserStatus.Active;
+        if (target.IsActive != shouldActivate)
+        {
+            ApplyAccountStatus(target, identityTarget, activate: shouldActivate, now);
+            dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorId,
+                Action = shouldActivate ? "UserActivated" : "UserDeactivated",
+                Resource = $"User:{target.Email}",
+                Status = AuditLogStatus.Success,
+                Timestamp = now
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return new UserStatusMutationResult(
+            UserStatusMutationOutcome.Success,
+            new UserListItemDto(
+                target.Id,
+                target.Name,
+                target.Email,
+                target.Role,
+                target.Zone?.Name,
+                target.IsActive ? UserStatus.Active : UserStatus.Inactive));
+    }
+
+    private async Task<BulkDeactivateUsersResult> BulkChangeStatusAsync(
+        BulkDeactivateUsersRequest request,
+        bool activate,
+        CancellationToken cancellationToken)
+    {
+        var verb = activate ? "activate" : "deactivate";
+        if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise) || currentUser.UserId is not Guid actorId)
+        {
+            throw new InvalidPagedQueryException("role", $"Only ZoneAdmin or Enterprise users can {verb} accounts.");
         }
 
         if (request.UserIds is null || request.UserIds.Count == 0)
@@ -52,8 +162,8 @@ public sealed class UserBulkService(
 
         var now = timeProvider.GetUtcNow();
         var results = new List<BulkDeactivateUserItemResult>(distinctIds.Count);
-        var deactivatedCount = 0;
-        var alreadyDeactivatedCount = 0;
+        var updatedCount = 0;
+        var unchangedCount = 0;
         var failedCount = 0;
 
         foreach (var targetId in distinctIds)
@@ -70,7 +180,7 @@ public sealed class UserBulkService(
                 continue;
             }
 
-            if (target.Id == actorId)
+            if (target.Id == actorId && !activate)
             {
                 failedCount++;
                 results.Add(new BulkDeactivateUserItemResult(
@@ -99,11 +209,11 @@ public sealed class UserBulkService(
                     target.Email,
                     "Forbidden",
                     false,
-                    "Zone admins can only deactivate end users in their assigned zone."));
+                    $"Zone admins can only {verb} end users in their assigned zone."));
                 dbContext.AuditLogs.Add(new AuditLog
                 {
                     UserId = actorId,
-                    Action = "BulkDeactivateDenied",
+                    Action = activate ? "BulkActivateDenied" : "BulkDeactivateDenied",
                     Resource = $"User:{target.Email}",
                     Status = AuditLogStatus.Failure,
                     Timestamp = now
@@ -111,32 +221,26 @@ public sealed class UserBulkService(
                 continue;
             }
 
-            if (!target.IsActive)
+            if (target.IsActive == activate)
             {
-                alreadyDeactivatedCount++;
+                unchangedCount++;
                 results.Add(new BulkDeactivateUserItemResult(
                     target.Id,
                     target.Email,
-                    "AlreadyDeactivated",
+                    activate ? "AlreadyActive" : "AlreadyDeactivated",
                     false,
-                    "User is already deactivated."));
+                    activate ? "User is already active." : "User is already deactivated."));
                 continue;
             }
 
-            target.IsActive = false;
-            target.DeactivatedAt ??= now;
-            if (identityTargets.TryGetValue(target.Id, out var identityTarget))
-            {
-                identityTarget.IsActive = false;
-                identityTarget.DeactivatedAtUtc ??= now;
-                identityTarget.SecurityStamp = Guid.NewGuid().ToString("N");
-            }
-            deactivatedCount++;
+            identityTargets.TryGetValue(target.Id, out var identityTarget);
+            ApplyAccountStatus(target, identityTarget, activate, now);
+            updatedCount++;
 
             dbContext.AuditLogs.Add(new AuditLog
             {
                 UserId = actorId,
-                Action = "BulkDeactivated",
+                Action = activate ? "BulkActivated" : "BulkDeactivated",
                 Resource = $"User:{target.Email}",
                 Status = AuditLogStatus.Success,
                 Timestamp = now
@@ -145,9 +249,9 @@ public sealed class UserBulkService(
             results.Add(new BulkDeactivateUserItemResult(
                 target.Id,
                 target.Email,
-                "Deactivated",
+                activate ? "Activated" : "Deactivated",
                 true,
-                "User deactivated."));
+                activate ? "User activated." : "User deactivated."));
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -155,9 +259,41 @@ public sealed class UserBulkService(
 
         return new BulkDeactivateUsersResult(
             distinctIds.Count,
-            deactivatedCount,
-            alreadyDeactivatedCount,
+            updatedCount,
+            unchangedCount,
             failedCount,
             results);
+    }
+
+    private static void ApplyAccountStatus(
+        User target,
+        ApplicationUser? identityTarget,
+        bool activate,
+        DateTimeOffset now)
+    {
+        if (activate)
+        {
+            target.IsActive = true;
+            target.DeactivatedAt = null;
+            if (identityTarget is not null)
+            {
+                identityTarget.IsActive = true;
+                identityTarget.DeactivatedAtUtc = null;
+                identityTarget.LockoutEnd = null;
+                identityTarget.AccessFailedCount = 0;
+                identityTarget.SecurityStamp = Guid.NewGuid().ToString("N");
+            }
+        }
+        else
+        {
+            target.IsActive = false;
+            target.DeactivatedAt ??= now;
+            if (identityTarget is not null)
+            {
+                identityTarget.IsActive = false;
+                identityTarget.DeactivatedAtUtc ??= now;
+                identityTarget.SecurityStamp = Guid.NewGuid().ToString("N");
+            }
+        }
     }
 }

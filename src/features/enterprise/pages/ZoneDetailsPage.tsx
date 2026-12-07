@@ -251,7 +251,7 @@ export default function ZoneDetailsPage() {
   }
 
   async function initiateStatusToggle() {
-    if (!zone) return;
+    if (!zone || isUpdatingStatus) return;
     const targetStatus = zone.status === 0 ? "Inactive" : "Active";
     if (targetStatus === "Active") {
       setStatusPrompt({ targetStatus: "Active", version: zone.version, activeMeterCount: 0 });
@@ -284,7 +284,7 @@ export default function ZoneDetailsPage() {
   }
 
   async function handleConfirmStatus() {
-    if (!zone || !statusPrompt) return;
+    if (!zone || !statusPrompt || isUpdatingStatus) return;
     setIsUpdatingStatus(true);
     try {
       const res = await changeZoneStatus(zone.id, {

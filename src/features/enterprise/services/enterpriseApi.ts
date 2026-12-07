@@ -596,20 +596,30 @@ export async function changeZoneStatus(
 ): Promise<ZoneStatusChangeDto> {
 	const { data } = await http.patch<{
 		zone: ZoneApiDto | null;
-		activeMeterCount: number;
+		affectedMeters?: number;
+		activeMeterCount?: number;
 		confirmationRequired: boolean;
-		statusChanged: boolean;
+		changed?: boolean;
+		statusChanged?: boolean;
 	}>(`/api/zones/${encodeURIComponent(zoneId)}/status`, {
 		status: toZoneStatusApiValue(payload.status),
 		version: payload.version,
 		confirmDeactivation: payload.confirmDeactivation ?? false,
 		expectedAffectedMeters: payload.expectedAffectedMeters ?? null,
 	});
+	const rawMeterCount = data.affectedMeters ?? data.activeMeterCount;
+	if (typeof rawMeterCount !== "number" || !Number.isFinite(rawMeterCount)) {
+		throw new Error("Zone status response did not include a valid active meter count.");
+	}
+	const statusChanged =
+		typeof data.changed === "boolean"
+			? data.changed
+			: Boolean(data.statusChanged);
 	return {
 		zone: data.zone ? mapZoneApiDto(data.zone) : null,
-		activeMeterCount: data.activeMeterCount,
-		confirmationRequired: data.confirmationRequired,
-		statusChanged: data.statusChanged,
+		activeMeterCount: rawMeterCount,
+		confirmationRequired: Boolean(data.confirmationRequired),
+		statusChanged,
 	};
 }
 

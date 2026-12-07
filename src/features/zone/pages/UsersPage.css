@@ -3,7 +3,17 @@
 	min-width: 0;
 }
 
+.zone-users__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
 .zone-users__details-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	padding: 6px 10px;
 	border: 1px solid var(--border-color, #e5e7eb);
 	border-radius: 6px;
@@ -12,7 +22,14 @@
 	font: inherit;
 	font-size: 12px;
 	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
 	cursor: pointer;
+}
+
+.zone-users__details-button:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
 }
 
 .zone-users__details-button:hover {

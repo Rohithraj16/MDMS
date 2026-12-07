@@ -6,156 +6,23 @@ import { getErrorMessage } from "../../../services/http";
 import CsvImportModal, { type CsvImportPreviewView } from "../../../shared/components/CsvImportModal";
 import "../../../shared/components/DataTable.css";
 import PageHeader from "../../../shared/components/PageHeader";
-import StatusBadge, { type StatusBadgeTone } from "../../../shared/components/StatusBadge";
+import StatusBadge from "../../../shared/components/StatusBadge";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
 import {
+	bulkActivateUsers,
 	bulkDeactivateUsers,
 	confirmCustomerImport,
-	getCustomerDetails,
 	getCustomers,
 	previewCustomerImport,
+	updateUserStatus,
 	type BulkDeactivateUsersResponse,
 	type CustomerImportPreviewResponse,
 } from "../services/zoneApi";
-import type { MeterStatus } from "../types/Meter";
 import type { PagedResultDto } from "../types/common";
-import type { CustomerDetailsDto, CustomerListItemDto } from "../types/Zone";
+import type { CustomerListItemDto } from "../types/Zone";
 import "./UsersPage.css";
 
 const PAGE_SIZE = 20;
-
-const meterStatusLabel: Record<MeterStatus, string> = {
-	0: "Active",
-	1: "Inactive",
-	2: "Faulty",
-	3: "Retired",
-};
-
-const meterStatusTone: Record<MeterStatus, StatusBadgeTone> = {
-	0: "active",
-	1: "inactive",
-	2: "danger",
-	3: "neutral",
-};
-
-function formatLastUpdated(value: string | null): string {
-	return value ? new Date(value).toLocaleString("en-IN") : "—";
-}
-
-function CustomerDetailsDialog({
-	customerId,
-	zoneId,
-	onClose,
-}: {
-	customerId: string;
-	zoneId: string;
-	onClose: () => void;
-}) {
-	const [result, setResult] = useState<{
-		id: string;
-		data?: CustomerDetailsDto;
-		error?: string;
-	} | null>(null);
-	const customer = result?.id === customerId ? (result.data ?? null) : null;
-	const error = result?.id === customerId ? (result.error ?? null) : null;
-	const isLoading = result?.id !== customerId;
-	const visibleMeters = customer?.meters.filter((meter) => meter.zoneId === zoneId) ?? [];
-
-	useEffect(() => {
-		const controller = new AbortController();
-		getCustomerDetails(customerId, controller.signal)
-			.then((data) => {
-				if (!controller.signal.aborted) {
-					setResult({ id: customerId, data });
-				}
-			})
-			.catch((requestError: unknown) => {
-				if (!controller.signal.aborted) {
-					setResult({ id: customerId, error: getErrorMessage(requestError) });
-				}
-			});
-		return () => controller.abort();
-	}, [customerId]);
-
-	return (
-		<div className="zone-users__dialog-backdrop" role="presentation" onClick={onClose}>
-			<div
-				className="zone-users__dialog"
-				role="dialog"
-				aria-modal="true"
-				aria-labelledby="customer-details-title"
-				onClick={(event) => event.stopPropagation()}
-			>
-				<div className="zone-users__dialog-header">
-					<div>
-						<h2 id="customer-details-title">
-							{customer ? customer.name : "Customer details"}
-						</h2>
-						{customer && <p>{customer.email}</p>}
-					</div>
-					<button
-						type="button"
-						className="zone-users__close-button"
-						onClick={onClose}
-						aria-label="Close"
-					>
-						×
-					</button>
-				</div>
-
-				{isLoading ? (
-					<p className="zone-users__message" role="status">Loading customer details…</p>
-				) : error ? (
-					<p className="zone-users__error" role="alert">{error}</p>
-				) : customer ? (
-					<>
-						<dl className="zone-users__meta">
-							<div><dt>Phone</dt><dd>{customer.phone || "—"}</dd></div>
-							<div><dt>Zone</dt><dd>{customer.zoneName ?? "—"}</dd></div>
-							<div><dt>Status</dt><dd>{customer.status === 0 ? "Active" : "Inactive"}</dd></div>
-						</dl>
-						<h3>Registered meters</h3>
-						{visibleMeters.length ? (
-							<div className="zone-users__table-wrap">
-								<table className="data-table">
-									<thead>
-										<tr>
-											<th>Meter Number</th>
-											<th>Status</th>
-											<th>Reading (kWh)</th>
-											<th>Last Updated</th>
-										</tr>
-									</thead>
-									<tbody>
-										{visibleMeters.map((meter) => (
-											<tr key={meter.id}>
-												<td>
-													<Link to={`/zone/meters/${encodeURIComponent(meter.id)}`}>
-														{meter.meterNumber}
-													</Link>
-												</td>
-												<td>
-													<StatusBadge
-														label={meterStatusLabel[meter.status]}
-														tone={meterStatusTone[meter.status]}
-													/>
-												</td>
-												<td>{meter.lastReading.toLocaleString("en-IN")}</td>
-												<td>{formatLastUpdated(meter.lastReadingAt)}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						) : (
-							<p>No meters registered in this zone.</p>
-						)}
-					</>
-				) : null}
-			</div>
-		</div>
-	);
-}
 
 export default function UsersPage() {
 	const { error: toastError, success: toastSuccess } = useToast();
@@ -167,12 +34,18 @@ export default function UsersPage() {
 		data?: PagedResultDto<CustomerListItemDto>;
 		error?: string;
 	}>({ key: "" });
-	const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 	const [isImportOpen, setIsImportOpen] = useState(false);
-	const [isConfirmBulkOpen, setIsConfirmBulkOpen] = useState(false);
-	const [isBulkSaving, setIsBulkSaving] = useState(false);
-	const [bulkSummary, setBulkSummary] = useState<BulkDeactivateUsersResponse | null>(null);
+	const [bulkAction, setBulkAction] = useState<"Active" | "Inactive" | null>(null);
+	const [singleTarget, setSingleTarget] = useState<{
+		customer: CustomerListItemDto;
+		targetStatus: "Active" | "Inactive";
+	} | null>(null);
+	const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+	const [bulkSummary, setBulkSummary] = useState<{
+		action: "Active" | "Inactive";
+		result: BulkDeactivateUsersResponse;
+	} | null>(null);
 	const lastPreviewRef = useRef<CustomerImportPreviewResponse | null>(null);
 
 	const requestKey = `${zoneId ?? ""}:${page}:${refreshKey}`;
@@ -215,24 +88,60 @@ export default function UsersPage() {
 		});
 	}
 
-	async function handleBulkDeactivate() {
-		if (selectedIds.size === 0) return;
-		setIsBulkSaving(true);
+	async function handleSingleStatusChange() {
+		if (!singleTarget || isUpdatingStatus) return;
+		setIsUpdatingStatus(true);
 		try {
-			const res = await bulkDeactivateUsers(Array.from(selectedIds));
-			setBulkSummary(res);
-			setSelectedIds(new Set());
-			setIsConfirmBulkOpen(false);
+			const updated = await updateUserStatus(singleTarget.customer.id, singleTarget.targetStatus);
+			setSelectedIds((prev) => {
+				if (!prev.has(updated.id)) return prev;
+				const next = new Set(prev);
+				next.delete(updated.id);
+				return next;
+			});
+			setSingleTarget(null);
 			setRefreshKey((k) => k + 1);
 			toastSuccess(
-				`Deactivated ${res.deactivatedCount} user(s)` +
-					(res.alreadyDeactivatedCount > 0 ? `, ${res.alreadyDeactivatedCount} already inactive` : "") +
-					(res.failedCount > 0 ? `, ${res.failedCount} failed` : ""),
+				`Customer "${updated.name}" marked as ${singleTarget.targetStatus === "Active" ? "Active" : "Inactive"}.`,
 			);
 		} catch (err: unknown) {
 			toastError(getErrorMessage(err));
 		} finally {
-			setIsBulkSaving(false);
+			setIsUpdatingStatus(false);
+		}
+	}
+
+	async function handleBulkStatusChange() {
+		if (selectedIds.size === 0 || !bulkAction || isUpdatingStatus) return;
+		setIsUpdatingStatus(true);
+		try {
+			const ids = Array.from(selectedIds);
+			const res =
+				bulkAction === "Active"
+					? await bulkActivateUsers(ids)
+					: await bulkDeactivateUsers(ids);
+			setBulkSummary({ action: bulkAction, result: res });
+			setSelectedIds(new Set());
+			setBulkAction(null);
+			setRefreshKey((k) => k + 1);
+			const verb = bulkAction === "Active" ? "Activated" : "Deactivated";
+			const unchangedLabel = bulkAction === "Active" ? "already active" : "already inactive";
+			if (res.deactivatedCount === 0 && res.failedCount > 0) {
+				const firstFailure = res.results.find(
+					(item) => !item.succeeded && item.outcome !== "AlreadyActive" && item.outcome !== "AlreadyDeactivated",
+				);
+				toastError(firstFailure?.message || `${verb} 0 user(s), ${res.failedCount} failed.`);
+			} else {
+				toastSuccess(
+					`${verb} ${res.deactivatedCount} user(s)` +
+						(res.alreadyDeactivatedCount > 0 ? `, ${res.alreadyDeactivatedCount} ${unchangedLabel}` : "") +
+						(res.failedCount > 0 ? `, ${res.failedCount} failed` : ""),
+				);
+			}
+		} catch (err: unknown) {
+			toastError(getErrorMessage(err));
+		} finally {
+			setIsUpdatingStatus(false);
 		}
 	}
 
@@ -280,8 +189,16 @@ export default function UsersPage() {
 						<button
 							type="button"
 							className="zone-users__details-button"
-							disabled={selectedIds.size === 0 || isBulkSaving}
-							onClick={() => setIsConfirmBulkOpen(true)}
+							disabled={selectedIds.size === 0 || isUpdatingStatus}
+							onClick={() => setBulkAction("Active")}
+						>
+							Activate Selected ({selectedIds.size})
+						</button>
+						<button
+							type="button"
+							className="zone-users__details-button"
+							disabled={selectedIds.size === 0 || isUpdatingStatus}
+							onClick={() => setBulkAction("Inactive")}
 						>
 							Deactivate Selected ({selectedIds.size})
 						</button>
@@ -291,8 +208,14 @@ export default function UsersPage() {
 
 			{bulkSummary && (
 				<div className="zone-users__message" role="status">
-					<strong>Bulk Deactivation Result:</strong> {bulkSummary.deactivatedCount} deactivated,{" "}
-					{bulkSummary.alreadyDeactivatedCount} already inactive, {bulkSummary.failedCount} failed.
+					<strong>
+						{bulkSummary.action === "Active" ? "Bulk Activation Result:" : "Bulk Deactivation Result:"}
+					</strong>{" "}
+					{bulkSummary.result.deactivatedCount}{" "}
+					{bulkSummary.action === "Active" ? "activated" : "deactivated"},{" "}
+					{bulkSummary.result.alreadyDeactivatedCount}{" "}
+					{bulkSummary.action === "Active" ? "already active" : "already inactive"},{" "}
+					{bulkSummary.result.failedCount} failed.
 				</div>
 			)}
 
@@ -319,22 +242,23 @@ export default function UsersPage() {
 									<th scope="col">Phone</th>
 									<th scope="col">Meters</th>
 									<th scope="col">Status</th>
-									<th scope="col">Details</th>
+									<th scope="col">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{visibleCustomers.length ? (
 									visibleCustomers.map((customer) => {
-										const canSelect = customer.status === 0;
+										const nextStatus: "Active" | "Inactive" =
+											customer.status === 0 ? "Inactive" : "Active";
 										return (
 											<tr key={customer.id}>
 												<td>
 													<input
 														type="checkbox"
 														aria-label={`Select ${customer.name}`}
-														disabled={!canSelect}
-														checked={canSelect && selectedIds.has(customer.id)}
-														onChange={() => canSelect && toggleSelect(customer.id)}
+														disabled={isUpdatingStatus}
+														checked={selectedIds.has(customer.id)}
+														onChange={() => toggleSelect(customer.id)}
 													/>
 												</td>
 												<td>{customer.name}</td>
@@ -348,13 +272,24 @@ export default function UsersPage() {
 													/>
 												</td>
 												<td>
-													<button
-														className="zone-users__details-button"
-														type="button"
-														onClick={() => setSelectedCustomerId(customer.id)}
-													>
-														View details
-													</button>
+													<div className="zone-users__actions">
+														<Link
+															className="zone-users__details-button"
+															to={`/zone/users/${encodeURIComponent(customer.id)}`}
+														>
+															View details
+														</Link>
+														<button
+															type="button"
+															className="zone-users__details-button"
+															disabled={isUpdatingStatus}
+															onClick={() =>
+																setSingleTarget({ customer, targetStatus: nextStatus })
+															}
+														>
+															{customer.status === 0 ? "Deactivate" : "Activate"}
+														</button>
+													</div>
 												</td>
 											</tr>
 										);
@@ -391,14 +326,6 @@ export default function UsersPage() {
 				</>
 			)}
 
-			{selectedCustomerId !== null && zoneId && (
-				<CustomerDetailsDialog
-					customerId={selectedCustomerId}
-					zoneId={zoneId}
-					onClose={() => setSelectedCustomerId(null)}
-				/>
-			)}
-
 			<CsvImportModal
 				isOpen={isImportOpen}
 				title="Import Customers from CSV"
@@ -411,14 +338,41 @@ export default function UsersPage() {
 			/>
 
 			<ConfirmDialog
-				isOpen={isConfirmBulkOpen}
-				title="Deactivate selected customers?"
-				message={`You are about to deactivate ${selectedIds.size} selected account(s). Deactivated users will no longer be able to log in.`}
-				confirmText="Deactivate"
-				loadingText="Deactivating…"
-				loading={isBulkSaving}
-				onCancel={() => setIsConfirmBulkOpen(false)}
-				onConfirm={() => void handleBulkDeactivate()}
+				isOpen={Boolean(singleTarget)}
+				title={
+					singleTarget?.targetStatus === "Active"
+						? `Activate "${singleTarget.customer.name}"?`
+						: `Deactivate "${singleTarget?.customer.name}"?`
+				}
+				message={
+					singleTarget?.targetStatus === "Active"
+						? `Activating ${singleTarget.customer.email} restores their ability to sign in to MDMS.`
+						: `Deactivating ${singleTarget?.customer.email} prevents them from signing in to MDMS.`
+				}
+				confirmText={singleTarget?.targetStatus === "Active" ? "Activate" : "Deactivate"}
+				loadingText={singleTarget?.targetStatus === "Active" ? "Activating…" : "Deactivating…"}
+				loading={isUpdatingStatus}
+				onCancel={() => {
+					if (!isUpdatingStatus) setSingleTarget(null);
+				}}
+				onConfirm={() => void handleSingleStatusChange()}
+			/>
+
+			<ConfirmDialog
+				isOpen={bulkAction !== null}
+				title={bulkAction === "Active" ? "Activate selected customers?" : "Deactivate selected customers?"}
+				message={
+					bulkAction === "Active"
+						? `You are about to activate ${selectedIds.size} selected account(s).`
+						: `You are about to deactivate ${selectedIds.size} selected account(s). Deactivated users will no longer be able to log in.`
+				}
+				confirmText={bulkAction === "Active" ? "Activate" : "Deactivate"}
+				loadingText={bulkAction === "Active" ? "Activating…" : "Deactivating…"}
+				loading={isUpdatingStatus}
+				onCancel={() => {
+					if (!isUpdatingStatus) setBulkAction(null);
+				}}
+				onConfirm={() => void handleBulkStatusChange()}
 			/>
 		</section>
 	);
