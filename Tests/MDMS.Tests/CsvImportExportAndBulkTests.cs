@@ -5,6 +5,7 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Imports;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
 using MDMS.Infrastructure.Users;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -205,6 +206,146 @@ public sealed class CsvImportExportAndBulkTests
         Assert.True(refreshedCrossZone.IsActive);
 
         Assert.Equal(3, await dbContext.AuditLogs.CountAsync());
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_EnforcesScope_SyncsIdentity_IsIdempotent_AndDoesNotAlterMeterStatus()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var ent = NewUser("Enterprise", Role.Enterprise);
+        var adminA = NewUser("Admin A", Role.ZoneAdmin);
+        var adminB = NewUser("Admin B", Role.ZoneAdmin);
+        dbContext.DomainUsers.AddRange(ent, adminA, adminB);
+        await dbContext.SaveChangesAsync();
+
+        var zoneA = NewZone("Zone A", adminA.Id);
+        var zoneB = NewZone("Zone B", adminB.Id);
+        dbContext.Zones.AddRange(zoneA, zoneB);
+        await dbContext.SaveChangesAsync();
+
+        var customerA = NewUser("Customer A", Role.EndUser, zoneA.Id);
+        var customerB = NewUser("Customer B", Role.EndUser, zoneB.Id);
+        dbContext.DomainUsers.AddRange(customerA, customerB);
+        dbContext.Users.AddRange(
+            new ApplicationUser { Id = adminA.Id, UserName = adminA.Email, Email = adminA.Email, FullName = adminA.Name, ZoneId = zoneA.Id, IsActive = true, SecurityStamp = "stamp-adminA" },
+            new ApplicationUser { Id = customerA.Id, UserName = customerA.Email, Email = customerA.Email, FullName = customerA.Name, ZoneId = zoneA.Id, CustomerId = customerA.Id, IsActive = true, SecurityStamp = "stamp-custA" });
+        dbContext.Meters.Add(new Meter
+        {
+            Id = Guid.NewGuid(),
+            MeterNumber = "STAT-001",
+            OwnerUserId = customerA.Id,
+            ZoneId = zoneA.Id,
+            Status = MeterStatus.Active,
+            LastReading = 10,
+            InstalledDate = DateTimeOffset.UtcNow,
+            TariffCategory = TariffCategory.Residential
+        });
+        await dbContext.SaveChangesAsync();
+
+        var entService = new UserBulkService(dbContext, new TestCurrentUser(Role.Enterprise, ent.Id), TimeProvider.System);
+
+        // Enterprise deactivates ZoneAdmin, idempotently repeats, then reactivates
+        var deactAdmin = await entService.UpdateStatusAsync(adminA.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.Success, deactAdmin.Outcome);
+        Assert.Equal(UserStatus.Inactive, deactAdmin.User!.Status);
+        var identityAdmin = await dbContext.Users.SingleAsync(u => u.Id == adminA.Id);
+        Assert.False(identityAdmin.IsActive);
+        Assert.NotNull(identityAdmin.DeactivatedAtUtc);
+        Assert.NotEqual("stamp-adminA", identityAdmin.SecurityStamp);
+
+        var repeatDeact = await entService.UpdateStatusAsync(adminA.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.Success, repeatDeact.Outcome);
+
+        identityAdmin.AccessFailedCount = 3;
+        identityAdmin.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(10);
+        await dbContext.SaveChangesAsync();
+
+        var reactAdmin = await entService.UpdateStatusAsync(adminA.Id, UserStatus.Active);
+        Assert.Equal(UserStatusMutationOutcome.Success, reactAdmin.Outcome);
+        Assert.Equal(UserStatus.Active, reactAdmin.User!.Status);
+        Assert.True(identityAdmin.IsActive);
+        Assert.Null(identityAdmin.DeactivatedAtUtc);
+        Assert.Null(identityAdmin.LockoutEnd);
+        Assert.Equal(0, identityAdmin.AccessFailedCount);
+
+        // Self-deactivation blocked
+        var selfResult = await entService.UpdateStatusAsync(ent.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.ValidationError, selfResult.Outcome);
+
+        // ZoneAdmin manages EndUser in own zone cleanly without changing meter status
+        var zaService = new UserBulkService(dbContext, new TestCurrentUser(Role.ZoneAdmin, adminA.Id, zoneA.Id), TimeProvider.System);
+        var deactCust = await zaService.UpdateStatusAsync(customerA.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.Success, deactCust.Outcome);
+        Assert.False((await dbContext.Users.SingleAsync(u => u.Id == customerA.Id)).IsActive);
+        Assert.Equal(MeterStatus.Active, (await dbContext.Meters.SingleAsync()).Status);
+
+        var reactCust = await zaService.UpdateStatusAsync(customerA.Id, UserStatus.Active);
+        Assert.Equal(UserStatusMutationOutcome.Success, reactCust.Outcome);
+        Assert.True((await dbContext.Users.SingleAsync(u => u.Id == customerA.Id)).IsActive);
+
+        // ZoneAdmin blocked across zones and on other ZoneAdmins
+        var crossZone = await zaService.UpdateStatusAsync(customerB.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.Forbidden, crossZone.Outcome);
+        var otherAdmin = await zaService.UpdateStatusAsync(adminB.Id, UserStatus.Inactive);
+        Assert.Equal(UserStatusMutationOutcome.Forbidden, otherAdmin.Outcome);
+    }
+
+    [Fact]
+    public async Task BulkActivate_EnforcesZoneScope_UpdatesIdentity_AndWritesAuditLogs()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var dbContext = new ApplicationDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var adminA = NewUser("Admin A", Role.ZoneAdmin);
+        var adminB = NewUser("Admin B", Role.ZoneAdmin);
+        dbContext.DomainUsers.AddRange(adminA, adminB);
+        await dbContext.SaveChangesAsync();
+
+        var zoneA = NewZone("Zone A", adminA.Id);
+        var zoneB = NewZone("Zone B", adminB.Id);
+        dbContext.Zones.AddRange(zoneA, zoneB);
+        await dbContext.SaveChangesAsync();
+
+        var activeUser = NewUser("Active User", Role.EndUser, zoneA.Id);
+        var inactiveUser = NewUser("Inactive User", Role.EndUser, zoneA.Id);
+        inactiveUser.IsActive = false;
+        inactiveUser.DeactivatedAt = DateTimeOffset.UtcNow.AddDays(-2);
+        var crossZoneUser = NewUser("Cross Zone", Role.EndUser, zoneB.Id);
+        crossZoneUser.IsActive = false;
+        dbContext.DomainUsers.AddRange(activeUser, inactiveUser, crossZoneUser);
+        dbContext.Users.Add(new ApplicationUser
+        {
+            Id = inactiveUser.Id,
+            UserName = inactiveUser.Email,
+            Email = inactiveUser.Email,
+            FullName = inactiveUser.Name,
+            ZoneId = zoneA.Id,
+            CustomerId = inactiveUser.Id,
+            IsActive = false,
+            DeactivatedAtUtc = inactiveUser.DeactivatedAt
+        });
+        await dbContext.SaveChangesAsync();
+
+        var service = new UserBulkService(dbContext, new TestCurrentUser(Role.ZoneAdmin, adminA.Id, zoneA.Id), TimeProvider.System);
+        var result = await service.BulkActivateAsync(new BulkDeactivateUsersRequest([activeUser.Id, inactiveUser.Id, crossZoneUser.Id]));
+
+        Assert.Equal(3, result.TotalRequested);
+        Assert.Equal(1, result.DeactivatedCount);
+        Assert.Equal(1, result.AlreadyDeactivatedCount);
+        Assert.Equal(1, result.FailedCount);
+        Assert.True((await dbContext.DomainUsers.SingleAsync(u => u.Id == inactiveUser.Id)).IsActive);
+        Assert.Null((await dbContext.DomainUsers.SingleAsync(u => u.Id == inactiveUser.Id)).DeactivatedAt);
+        Assert.True((await dbContext.Users.SingleAsync(u => u.Id == inactiveUser.Id)).IsActive);
+        Assert.False((await dbContext.DomainUsers.SingleAsync(u => u.Id == crossZoneUser.Id)).IsActive);
+        Assert.Equal(2, await dbContext.AuditLogs.CountAsync());
     }
 
     private static User NewUser(string name, Role role, Guid? zoneId = null, string? email = null) => new()

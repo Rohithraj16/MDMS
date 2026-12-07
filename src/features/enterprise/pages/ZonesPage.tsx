@@ -150,6 +150,7 @@ export default function ZonesPage() {
 
   const initiateStatusChange = useCallback(
     async (zone: ZoneDto) => {
+      if (isUpdatingStatus) return;
       const targetStatus = zone.status === 0 ? "Inactive" : "Active";
       if (targetStatus === "Active") {
         setStatusPrompt({
@@ -192,11 +193,11 @@ export default function ZonesPage() {
         setIsUpdatingStatus(false);
       }
     },
-    [request, summaryRequest, toastError, toastSuccess],
+    [isUpdatingStatus, request, summaryRequest, toastError, toastSuccess],
   );
 
   async function handleConfirmStatusToggle() {
-    if (!statusPrompt) return;
+    if (!statusPrompt || isUpdatingStatus) return;
     setIsUpdatingStatus(true);
     try {
       const res = await changeZoneStatus(statusPrompt.zoneId, {

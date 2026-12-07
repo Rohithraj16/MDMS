@@ -258,6 +258,24 @@ export async function bulkDeactivateUsers(userIds: string[]): Promise<BulkDeacti
 	return data;
 }
 
+export async function bulkActivateUsers(userIds: string[]): Promise<BulkDeactivateUsersResponse> {
+	const { data } = await http.post<BulkDeactivateUsersResponse>("/api/users/bulk-activate", {
+		userIds,
+	});
+	return data;
+}
+
+export async function updateUserStatus(
+	userId: string,
+	status: "Active" | "Inactive",
+): Promise<CustomerListItemDto> {
+	const { data } = await http.patch<CustomerListItemDto>(
+		`/api/users/${encodeURIComponent(userId)}/status`,
+		{ status },
+	);
+	return data;
+}
+
 export async function getZoneAlerts(
 	zoneId: string,
 	status?: AlertStatusFilter,

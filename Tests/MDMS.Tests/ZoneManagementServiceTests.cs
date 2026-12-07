@@ -147,6 +147,47 @@ public sealed class ZoneManagementServiceTests
             meter => Assert.NotEqual(MeterStatus.Inactive, meter.Status));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DeactivationWithZeroOrOneActiveMeterPreviewsCountAndCompletesOnConfirm(int activeCount)
+    {
+        await using var fixture = await ZoneFixture.CreateAsync();
+        var zone = await fixture.CreateZoneWithActiveMetersAsync(activeCount);
+        var version = await fixture.DbContext.Zones
+            .Where(item => item.Id == zone.Id)
+            .Select(item => item.Version)
+            .SingleAsync();
+
+        var preview = await fixture.Service.ChangeStatusAsync(new ChangeZoneStatusCommand(
+            zone.Id,
+            ZoneStatus.Inactive,
+            version,
+            ConfirmDeactivation: false,
+            ExpectedAffectedMeters: null));
+
+        Assert.Equal(ZoneManagementOutcome.ConfirmationRequired, preview.Outcome);
+        Assert.NotNull(preview.Value);
+        Assert.Equal(activeCount, preview.Value.AffectedMeters);
+        Assert.True(preview.Value.ConfirmationRequired);
+        Assert.False(preview.Value.Changed);
+        Assert.Equal(ZoneStatus.Active, preview.Value.Zone.Status);
+
+        var confirmed = await fixture.Service.ChangeStatusAsync(new ChangeZoneStatusCommand(
+            zone.Id,
+            ZoneStatus.Inactive,
+            preview.Value.Zone.Version,
+            ConfirmDeactivation: true,
+            ExpectedAffectedMeters: preview.Value.AffectedMeters));
+
+        Assert.Equal(ZoneManagementOutcome.Success, confirmed.Outcome);
+        Assert.NotNull(confirmed.Value);
+        Assert.Equal(activeCount, confirmed.Value.AffectedMeters);
+        Assert.False(confirmed.Value.ConfirmationRequired);
+        Assert.True(confirmed.Value.Changed);
+        Assert.Equal(ZoneStatus.Inactive, confirmed.Value.Zone.Status);
+    }
+
     [Fact]
     public async Task UpdateRejectsAnOldXminVersionWithConflictAudit()
     {
@@ -258,6 +299,42 @@ public sealed class ZoneManagementServiceTests
                 NewMeter("ACTIVE-001", owner.Id, zone.Id, MeterStatus.Active),
                 NewMeter("ACTIVE-002", owner.Id, zone.Id, MeterStatus.Active),
                 NewMeter("RETIRED-001", owner.Id, zone.Id, MeterStatus.Retired));
+            await DbContext.SaveChangesAsync();
+            return zone;
+        }
+
+        public async Task<Zone> CreateZoneWithActiveMetersAsync(int activeCount)
+        {
+            var owner = new User
+            {
+                Role = Role.EndUser,
+                ZoneId = null,
+                Name = "Meter Owner",
+                Email = $"meter.owner.{Guid.NewGuid():N}@example.test",
+                PasswordHash = "legacy-hash",
+                Phone = "+910000000001"
+            };
+            DbContext.DomainUsers.Add(owner);
+            await DbContext.SaveChangesAsync();
+
+            var zone = new Zone
+            {
+                Name = $"Zone-{activeCount}",
+                Location = "District",
+                Pincode = "575001",
+                Latitude = 12.9141m,
+                Longitude = 74.8560m,
+                AdminUserId = null
+            };
+            DbContext.Zones.Add(zone);
+            await DbContext.SaveChangesAsync();
+
+            owner.ZoneId = zone.Id;
+            for (var i = 0; i < activeCount; i++)
+            {
+                DbContext.Meters.Add(NewMeter($"ACTIVE-{i + 1:000}", owner.Id, zone.Id, MeterStatus.Active));
+            }
+
             await DbContext.SaveChangesAsync();
             return zone;
         }

@@ -16,7 +16,12 @@ import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
 import { useApiRequest } from "../hooks/useApiRequest";
-import { getUsers, getUserStatusSummary } from "../services/usersApi";
+import {
+  bulkActivateUsers,
+  getUsers,
+  getUserStatusSummary,
+  updateUserStatus,
+} from "../services/usersApi";
 import type {
   UserListItemDto,
   UserRole,
@@ -58,10 +63,16 @@ export default function UsersPage() {
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [isConfirmBulkOpen, setIsConfirmBulkOpen] = useState(false);
-  const [singleTarget, setSingleTarget] = useState<UserListItemDto | null>(null);
-  const [isBulkSaving, setIsBulkSaving] = useState(false);
-  const [bulkSummary, setBulkSummary] = useState<BulkDeactivateUsersResponse | null>(null);
+  const [bulkAction, setBulkAction] = useState<"Active" | "Inactive" | null>(null);
+  const [singleTarget, setSingleTarget] = useState<{
+    user: UserListItemDto;
+    targetStatus: "Active" | "Inactive";
+  } | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [bulkSummary, setBulkSummary] = useState<{
+    action: "Active" | "Inactive";
+    result: BulkDeactivateUsersResponse;
+  } | null>(null);
 
   const roleFilter =
     activeTab === "admins"
@@ -105,34 +116,68 @@ export default function UsersPage() {
     });
   }, []);
 
-  const deactivateIds = useCallback(
-    async (ids: string[]) => {
-      if (ids.length === 0) return;
-      setIsBulkSaving(true);
+  const handleSingleStatusChange = useCallback(async () => {
+    if (!singleTarget || isUpdatingStatus) return;
+    setIsUpdatingStatus(true);
+    try {
+      const updated = await updateUserStatus(singleTarget.user.id, singleTarget.targetStatus);
+      setSelectedIds((prev) => {
+        if (!prev.has(updated.id)) return prev;
+        const next = new Set(prev);
+        next.delete(updated.id);
+        return next;
+      });
+      setSingleTarget(null);
+      usersRequest.retry();
+      summaryRequest.retry();
+      toastSuccess(
+        `User "${updated.name}" marked as ${singleTarget.targetStatus === "Active" ? "Active" : "Inactive"}.`,
+      );
+    } catch (err: unknown) {
+      toastError(getErrorMessage(err));
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }, [isUpdatingStatus, singleTarget, summaryRequest, toastError, toastSuccess, usersRequest]);
+
+  const handleBulkStatusChange = useCallback(
+    async (ids: string[], targetStatus: "Active" | "Inactive") => {
+      if (ids.length === 0 || isUpdatingStatus) return;
+      setIsUpdatingStatus(true);
       try {
-        const res = await bulkDeactivateUsers(ids);
-        setBulkSummary(res);
+        const res =
+          targetStatus === "Active"
+            ? await bulkActivateUsers(ids)
+            : await bulkDeactivateUsers(ids);
+        setBulkSummary({ action: targetStatus, result: res });
         setSelectedIds((prev) => {
           const next = new Set(prev);
           ids.forEach((id) => next.delete(id));
           return next;
         });
-        setIsConfirmBulkOpen(false);
-        setSingleTarget(null);
+        setBulkAction(null);
         usersRequest.retry();
         summaryRequest.retry();
-        toastSuccess(
-          `Deactivated ${res.deactivatedCount} user(s)` +
-            (res.alreadyDeactivatedCount > 0 ? `, ${res.alreadyDeactivatedCount} already inactive` : "") +
-            (res.failedCount > 0 ? `, ${res.failedCount} failed` : ""),
-        );
+        const verb = targetStatus === "Active" ? "Activated" : "Deactivated";
+        const unchangedLabel =
+          targetStatus === "Active" ? "already active" : "already inactive";
+        if (res.deactivatedCount === 0 && res.failedCount > 0) {
+          const firstFailure = res.results.find((item) => !item.succeeded && item.outcome !== "AlreadyActive" && item.outcome !== "AlreadyDeactivated");
+          toastError(firstFailure?.message || `${verb} 0 user(s), ${res.failedCount} failed.`);
+        } else {
+          toastSuccess(
+            `${verb} ${res.deactivatedCount} user(s)` +
+              (res.alreadyDeactivatedCount > 0 ? `, ${res.alreadyDeactivatedCount} ${unchangedLabel}` : "") +
+              (res.failedCount > 0 ? `, ${res.failedCount} failed` : ""),
+          );
+        }
       } catch (err: unknown) {
         toastError(getErrorMessage(err));
       } finally {
-        setIsBulkSaving(false);
+        setIsUpdatingStatus(false);
       }
     },
-    [summaryRequest, toastError, toastSuccess, usersRequest],
+    [isUpdatingStatus, summaryRequest, toastError, toastSuccess, usersRequest],
   );
 
   const columns = useMemo<EnterpriseDataTableColumn<UserListItemDto>[]>(
@@ -143,14 +188,13 @@ export default function UsersPage() {
         header: "Select",
         render: (u) => {
           const isSelf = currentUser?.id === u.id;
-          const canDeactivate = u.status === 0 && !isSelf;
           return (
             <input
               type="checkbox"
               aria-label={`Select ${u.name}`}
-              disabled={!canDeactivate}
-              checked={canDeactivate && selectedIds.has(u.id)}
-              onChange={() => canDeactivate && toggleSelect(u.id)}
+              disabled={isSelf || isUpdatingStatus}
+              checked={!isSelf && selectedIds.has(u.id)}
+              onChange={() => !isSelf && toggleSelect(u.id)}
             />
           );
         },
@@ -195,26 +239,24 @@ export default function UsersPage() {
         id: "action",
         header: "Action",
         render: (user) => {
-          if (user.status !== 0) {
-            return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Deactivated</span>;
-          }
           if (currentUser?.id === user.id) {
             return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Current user</span>;
           }
+          const nextStatus: "Active" | "Inactive" = user.status === 0 ? "Inactive" : "Active";
           return (
             <button
               type="button"
               className="zones-inline-btn"
-              disabled={isBulkSaving}
-              onClick={() => setSingleTarget(user)}
+              disabled={isUpdatingStatus}
+              onClick={() => setSingleTarget({ user, targetStatus: nextStatus })}
             >
-              Deactivate
+              {user.status === 0 ? "Deactivate" : "Activate"}
             </button>
           );
         },
       },
     ],
-    [currentUser?.id, isBulkSaving, selectedIds, toggleSelect],
+    [currentUser?.id, isUpdatingStatus, selectedIds, toggleSelect],
   );
 
   return (
@@ -223,13 +265,24 @@ export default function UsersPage() {
         title="User & Role Management"
         subtitle="Monitor enterprise administrators, zone administrators and consumers."
         actions={
-          <button
-            type="button"
-            disabled={selectedIds.size === 0 || isBulkSaving}
-            onClick={() => setIsConfirmBulkOpen(true)}
-          >
-            Deactivate Selected ({selectedIds.size})
-          </button>
+          <div className="zones-action-group">
+            <button
+              type="button"
+              className="zones-inline-btn"
+              disabled={selectedIds.size === 0 || isUpdatingStatus}
+              onClick={() => setBulkAction("Active")}
+            >
+              Activate Selected ({selectedIds.size})
+            </button>
+            <button
+              type="button"
+              className="zones-inline-btn"
+              disabled={selectedIds.size === 0 || isUpdatingStatus}
+              onClick={() => setBulkAction("Inactive")}
+            >
+              Deactivate Selected ({selectedIds.size})
+            </button>
+          </div>
         }
       />
 
@@ -299,8 +352,11 @@ export default function UsersPage() {
 
       {bulkSummary && (
         <div role="status" style={{ padding: "12px", borderRadius: "8px", background: "var(--surface-muted)", marginBottom: "14px" }}>
-          <strong>Bulk Deactivation:</strong> {bulkSummary.deactivatedCount} deactivated,{" "}
-          {bulkSummary.alreadyDeactivatedCount} already inactive, {bulkSummary.failedCount} failed.
+          <strong>{bulkSummary.action === "Active" ? "Bulk Activation:" : "Bulk Deactivation:"}</strong>{" "}
+          {bulkSummary.result.deactivatedCount} {bulkSummary.action === "Active" ? "activated" : "deactivated"},{" "}
+          {bulkSummary.result.alreadyDeactivatedCount}{" "}
+          {bulkSummary.action === "Active" ? "already active" : "already inactive"},{" "}
+          {bulkSummary.result.failedCount} failed.
         </div>
       )}
 
@@ -456,28 +512,44 @@ export default function UsersPage() {
 
       <ConfirmDialog
         isOpen={Boolean(singleTarget)}
-        title={`Deactivate "${singleTarget?.name}"?`}
-        message={`Deactivating ${singleTarget?.email} prevents them from signing in to MDMS.`}
-        confirmText="Deactivate"
-        loadingText="Deactivating…"
-        loading={isBulkSaving}
+        title={
+          singleTarget?.targetStatus === "Active"
+            ? `Activate "${singleTarget.user.name}"?`
+            : `Deactivate "${singleTarget?.user.name}"?`
+        }
+        message={
+          singleTarget?.targetStatus === "Active"
+            ? `Activating ${singleTarget.user.email} restores their ability to sign in to MDMS.`
+            : `Deactivating ${singleTarget?.user.email} prevents them from signing in to MDMS.`
+        }
+        confirmText={singleTarget?.targetStatus === "Active" ? "Activate" : "Deactivate"}
+        loadingText={singleTarget?.targetStatus === "Active" ? "Activating…" : "Deactivating…"}
+        loading={isUpdatingStatus}
         onCancel={() => {
-          if (!isBulkSaving) setSingleTarget(null);
+          if (!isUpdatingStatus) setSingleTarget(null);
         }}
         onConfirm={() => {
-          if (singleTarget) void deactivateIds([singleTarget.id]);
+          void handleSingleStatusChange();
         }}
       />
 
       <ConfirmDialog
-        isOpen={isConfirmBulkOpen}
-        title="Deactivate selected users?"
-        message={`You are about to deactivate ${selectedIds.size} selected user account(s).`}
-        confirmText="Deactivate"
-        loadingText="Deactivating…"
-        loading={isBulkSaving}
-        onCancel={() => setIsConfirmBulkOpen(false)}
-        onConfirm={() => void deactivateIds(Array.from(selectedIds))}
+        isOpen={bulkAction !== null}
+        title={bulkAction === "Active" ? "Activate selected users?" : "Deactivate selected users?"}
+        message={
+          bulkAction === "Active"
+            ? `You are about to activate ${selectedIds.size} selected user account(s).`
+            : `You are about to deactivate ${selectedIds.size} selected user account(s).`
+        }
+        confirmText={bulkAction === "Active" ? "Activate" : "Deactivate"}
+        loadingText={bulkAction === "Active" ? "Activating…" : "Deactivating…"}
+        loading={isUpdatingStatus}
+        onCancel={() => {
+          if (!isUpdatingStatus) setBulkAction(null);
+        }}
+        onConfirm={() => {
+          if (bulkAction) void handleBulkStatusChange(Array.from(selectedIds), bulkAction);
+        }}
       />
     </main>
   );

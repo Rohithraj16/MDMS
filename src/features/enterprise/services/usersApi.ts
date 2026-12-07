@@ -1,4 +1,5 @@
 import http from "../../../services/http";
+import type { BulkDeactivateUsersResponse } from "../../zone/services/zoneApi";
 import type { PagedQueryDto, PagedResultDto } from "../types/common";
 import type {
   UserListItemDto,
@@ -42,6 +43,27 @@ export async function getUserStatusSummary(
   const { data } = await http.get<UserStatusSummaryDto>(
     "/api/users/status-summary",
     { params: { year }, signal },
+  );
+  return data;
+}
+
+export async function updateUserStatus(
+  userId: string,
+  status: "Active" | "Inactive",
+): Promise<UserListItemDto> {
+  const { data } = await http.patch<UserListItemDto>(
+    `/api/users/${encodeURIComponent(userId)}/status`,
+    { status },
+  );
+  return data;
+}
+
+export async function bulkActivateUsers(
+  userIds: string[],
+): Promise<BulkDeactivateUsersResponse> {
+  const { data } = await http.post<BulkDeactivateUsersResponse>(
+    "/api/users/bulk-activate",
+    { userIds },
   );
   return data;
 }
