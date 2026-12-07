@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ConfirmDialog, useToast } from "../../../components/common";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge, {
@@ -9,7 +10,16 @@ import Tabs from "../../../shared/components/Tabs";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
+import ZoneLocationMap from "../components/ZoneLocationMap";
 import { useApiRequest } from "../hooks/useApiRequest";
+import {
+  changeZoneStatus,
+  extractApiValidation,
+  formatZoneCoordinates,
+  hasValidZoneCoordinates,
+  parseZoneCoordinates,
+  updateZone,
+} from "../services/enterpriseApi";
 import { getMeters } from "../services/metersApi";
 import { getUsers } from "../services/usersApi";
 import { getZone } from "../services/zonesApi";
@@ -21,6 +31,7 @@ import type {
   UserStatus,
 } from "../types/Enterprise";
 import "./ZoneDetailsPage.css";
+import "./ZonesPage.css";
 
 const PAGE_SIZE = 10;
 
@@ -52,7 +63,16 @@ const userStatusLabel: Record<UserStatus, string> = {
 };
 
 const meterColumns: EnterpriseDataTableColumn<MeterListItemDto>[] = [
-  { key: "meterNumber", header: "Meter", sortBy: "meterNumber" },
+  {
+    key: "meterNumber",
+    header: "Meter",
+    sortBy: "meterNumber",
+    render: (meter) => (
+      <Link to={`/enterprise/meters/${encodeURIComponent(meter.id)}`} className="zone-view-link">
+        <strong>{meter.meterNumber}</strong>
+      </Link>
+    ),
+  },
   { key: "ownerName", header: "Customer", sortBy: "ownerName" },
   { key: "zoneName", header: "Zone", sortBy: "zoneName" },
   {
@@ -98,78 +118,220 @@ const userColumns: EnterpriseDataTableColumn<UserListItemDto>[] = [
 ];
 
 export default function ZoneDetailsPage() {
-  const { zoneId } = useParams<{ zoneId: string }>();
+  const { zoneId = "" } = useParams();
+  const { success: showSuccess, error: showError } = useToast();
+
   const [activeTab, setActiveTab] = useState<ZoneDetailTab>("meters");
-  const [meterPage, setMeterPage] = useState(1);
   const [meterSearch, setMeterSearch] = useState("");
+  const [meterPage, setMeterPage] = useState(1);
   const [meterSortBy, setMeterSortBy] = useState("meterNumber");
   const [meterSortDir, setMeterSortDir] = useState<"asc" | "desc">("asc");
-  const [userPage, setUserPage] = useState(1);
+
   const [userSearch, setUserSearch] = useState("");
+  const [userPage, setUserPage] = useState(1);
   const [userSortBy, setUserSortBy] = useState("name");
   const [userSortDir, setUserSortDir] = useState<"asc" | "desc">("asc");
 
-  const zoneRequest = useApiRequest(zoneId ?? "", (signal) =>
-    getZone(zoneId ?? "", signal),
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    location: "",
+    pincode: "",
+    latitude: "",
+    longitude: "",
+    description: "",
+  });
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [statusPrompt, setStatusPrompt] = useState<{
+    targetStatus: "Active" | "Inactive";
+    version: number;
+    activeMeterCount: number;
+  } | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
+  const zoneRequest = useApiRequest(`zone-details:${zoneId}`, (signal) =>
+    getZone(zoneId, signal),
   );
-  const meterKey = zoneId
-    ? JSON.stringify(["zone-meters", zoneId, meterPage, meterSearch, meterSortBy, meterSortDir])
-    : "";
-  const meterRequest = useApiRequest(meterKey, (signal) =>
-    getMeters(
-      {
-        page: meterPage,
-        pageSize: PAGE_SIZE,
-        search: meterSearch.trim() || undefined,
-        zoneId,
-        sortBy: meterSortBy,
-        sortDir: meterSortDir,
-      },
-      signal,
-    ),
+  const meterRequest = useApiRequest(
+    JSON.stringify(["zone-meters", zoneId, meterSearch, meterPage, meterSortBy, meterSortDir]),
+    (signal) =>
+      getMeters(
+        {
+          zoneId,
+          page: meterPage,
+          pageSize: PAGE_SIZE,
+          search: meterSearch.trim() || undefined,
+          sortBy: meterSortBy,
+          sortDir: meterSortDir,
+        },
+        signal,
+      ),
   );
-  const userKey = zoneId
-    ? JSON.stringify(["zone-users", zoneId, userPage, userSearch, userSortBy, userSortDir])
-    : "";
-  const userRequest = useApiRequest(userKey, (signal) =>
-    getUsers(
-      {
-        page: userPage,
-        pageSize: PAGE_SIZE,
-        search: userSearch.trim() || undefined,
-        zoneId,
-        sortBy: userSortBy,
-        sortDir: userSortDir,
-      },
-      signal,
-    ),
+  const userRequest = useApiRequest(
+    JSON.stringify(["zone-users", zoneId, userSearch, userPage, userSortBy, userSortDir]),
+    (signal) =>
+      getUsers(
+        {
+          zoneId,
+          page: userPage,
+          pageSize: PAGE_SIZE,
+          search: userSearch.trim() || undefined,
+          sortBy: userSortBy,
+          sortDir: userSortDir,
+        },
+        signal,
+      ),
   );
 
   const zone = zoneRequest.data;
   const meters = meterRequest.data;
   const users = userRequest.data;
-  const tabs = [
-    { value: "meters" as const, label: "Meters" },
-    { value: "users" as const, label: "Users" },
-  ];
+
+  function openEdit() {
+    if (!zone) return;
+    const validCoords = hasValidZoneCoordinates(zone.latitude, zone.longitude);
+    setEditForm({
+      name: zone.name,
+      location: zone.location,
+      pincode: zone.pincode,
+      latitude: validCoords ? String(zone.latitude) : "",
+      longitude: validCoords ? String(zone.longitude) : "",
+      description: zone.description ?? "",
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setShowEditModal(true);
+  }
+
+  async function handleEditSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!zone) return;
+
+    const clientErrors: Record<string, string> = {};
+    if (editForm.name.trim().length < 2) clientErrors.name = "Zone name must be at least 2 characters.";
+    if (editForm.location.trim().length < 2) clientErrors.location = "Location must be at least 2 characters.";
+    if (!/^\d{6}$/.test(editForm.pincode.trim())) clientErrors.pincode = "Pincode must be a 6-digit number.";
+
+    const coords = parseZoneCoordinates(editForm.latitude, editForm.longitude, true);
+    Object.assign(clientErrors, coords.fieldErrors);
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setFormError("Please fix the highlighted fields.");
+      return;
+    }
+
+    setIsSaving(true);
+    setFieldErrors({});
+    setFormError(null);
+    try {
+      await updateZone(zone.id, {
+        name: editForm.name.trim(),
+        location: editForm.location.trim(),
+        pincode: editForm.pincode.trim(),
+        latitude: coords.latitude!,
+        longitude: coords.longitude!,
+        description: editForm.description.trim() || null,
+        version: zone.version,
+      });
+      showSuccess(`Zone "${editForm.name.trim()}" updated.`);
+      setShowEditModal(false);
+      zoneRequest.retry();
+    } catch (err: unknown) {
+      const parsed = extractApiValidation(err);
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed.message);
+      showError(parsed.message);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function initiateStatusToggle() {
+    if (!zone) return;
+    const targetStatus = zone.status === 0 ? "Inactive" : "Active";
+    if (targetStatus === "Active") {
+      setStatusPrompt({ targetStatus: "Active", version: zone.version, activeMeterCount: 0 });
+      return;
+    }
+
+    setIsUpdatingStatus(true);
+    try {
+      const preview = await changeZoneStatus(zone.id, {
+        status: "Inactive",
+        version: zone.version,
+        confirmDeactivation: false,
+      });
+      if (preview.statusChanged) {
+        showSuccess(`Zone "${zone.name}" deactivated.`);
+        zoneRequest.retry();
+        meterRequest.retry();
+      } else {
+        setStatusPrompt({
+          targetStatus: "Inactive",
+          version: preview.zone?.version ?? zone.version,
+          activeMeterCount: preview.activeMeterCount,
+        });
+      }
+    } catch (err: unknown) {
+      showError(extractApiValidation(err).message);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
+  async function handleConfirmStatus() {
+    if (!zone || !statusPrompt) return;
+    setIsUpdatingStatus(true);
+    try {
+      const res = await changeZoneStatus(zone.id, {
+        status: statusPrompt.targetStatus,
+        version: statusPrompt.version,
+        confirmDeactivation: statusPrompt.targetStatus === "Inactive",
+        expectedAffectedMeters:
+          statusPrompt.targetStatus === "Inactive" ? statusPrompt.activeMeterCount : null,
+      });
+      if (res.confirmationRequired && !res.statusChanged) {
+        setStatusPrompt((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: res.zone?.version ?? prev.version,
+                activeMeterCount: res.activeMeterCount,
+              }
+            : null,
+        );
+        showError("Active meter count changed; please confirm again.");
+        return;
+      }
+      showSuccess(`Zone "${zone.name}" marked as ${statusPrompt.targetStatus}.`);
+      setStatusPrompt(null);
+      zoneRequest.retry();
+      meterRequest.retry();
+    } catch (err: unknown) {
+      showError(extractApiValidation(err).message);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
+  const hasCoords = Boolean(zone && hasValidZoneCoordinates(zone.latitude, zone.longitude));
+  const previewEditCoords = parseZoneCoordinates(editForm.latitude, editForm.longitude, false);
+  const editPickerLatitude =
+    Object.keys(previewEditCoords.fieldErrors).length === 0 ? previewEditCoords.latitude : null;
+  const editPickerLongitude =
+    Object.keys(previewEditCoords.fieldErrors).length === 0 ? previewEditCoords.longitude : null;
 
   return (
     <main className="zone-details-page">
       <div className="zone-breadcrumb">
         <Link to="/enterprise/zones">Zone Management</Link>
         <span>/</span>
-        <span>{zone?.name ?? "Zone details"}</span>
+        <span>{zone?.name ?? "Zone"}</span>
       </div>
-
-      <PageHeader
-        title={zone ? `${zone.name} Zone` : "Zone Details"}
-        subtitle="Zone overview, meter activity and assigned users."
-        actions={
-          <Link to="/enterprise/zones" className="zone-back-button">
-            ← All Zones
-          </Link>
-        }
-      />
 
       {zoneRequest.isLoading ? (
         <p role="status">Loading zone details…</p>
@@ -178,10 +340,31 @@ export default function ZoneDetailsPage() {
           <p>{zoneRequest.error}</p>
           <button type="button" onClick={zoneRequest.retry}>Try again</button>
         </div>
-      ) : !zone ? (
-        <p role="status">No zone data is available.</p>
-      ) : (
+      ) : zone && (
         <>
+          <PageHeader
+            title={`${zone.name} Zone`}
+            subtitle="Zone overview, coordinates, assigned meters and zone users."
+            actions={
+              <div className="zones-action-group">
+                <button type="button" className="zones-inline-btn" onClick={openEdit}>
+                  Edit Zone
+                </button>
+                <button
+                  type="button"
+                  className="zones-inline-btn"
+                  disabled={isUpdatingStatus}
+                  onClick={() => void initiateStatusToggle()}
+                >
+                  {zone.status === 0 ? "Deactivate" : "Activate"}
+                </button>
+                <Link to="/enterprise/zones" className="zone-back-button">
+                  ← All Zones
+                </Link>
+              </div>
+            }
+          />
+
           <section className="zone-overview-card">
             <div className="zone-overview-main">
               <div className="zone-overview-icon">📍</div>
@@ -189,16 +372,62 @@ export default function ZoneDetailsPage() {
                 <span className="zone-overview-label">OPERATIONAL ZONE</span>
                 <h2>{zone.name}</h2>
                 <p>{zone.location}</p>
+                {zone.description && <p style={{ marginTop: "4px" }}>{zone.description}</p>}
               </div>
             </div>
+
             <StatusBadge
               label={zone.status === 0 ? "Active" : "Inactive"}
               tone={zone.status === 0 ? "active" : "inactive"}
             />
+
             <div className="zone-overview-meta">
-              <div><span>Zone ID</span><strong>{zone.id}</strong></div>
-              <div><span>Assigned Admin</span><strong>{zone.adminName || "—"}</strong></div>
-              <div><span>Pincode</span><strong>{zone.pincode}</strong></div>
+              <div>
+                <span>Zone ID</span>
+                <strong>{zone.id}</strong>
+              </div>
+              <div>
+                <span>Assigned Admin</span>
+                <strong>{zone.adminName || "Not assigned"}</strong>
+              </div>
+              <div>
+                <span>Pincode</span>
+                <strong>{zone.pincode}</strong>
+              </div>
+              <div>
+                <span>Coordinates (Lat, Lng)</span>
+                {hasCoords ? (
+                  <strong>
+                    {formatZoneCoordinates(zone.latitude, zone.longitude)}
+                  </strong>
+                ) : (
+                  <div className="zones-action-group">
+                    <strong className="zone-coords-missing">Location not added</strong>
+                    <button type="button" className="zones-inline-btn" onClick={openEdit}>
+                      Add coordinates
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="zone-overview-map">
+              {hasCoords ? (
+                <ZoneLocationMap
+                  interactive={false}
+                  height={210}
+                  latitude={zone.latitude}
+                  longitude={zone.longitude}
+                  label={zone.name}
+                />
+              ) : (
+                <div className="zone-overview-map__empty">
+                  <span>Location not added</span>
+                  <button type="button" className="zones-inline-btn" onClick={openEdit}>
+                    Select on map
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 
@@ -211,47 +440,37 @@ export default function ZoneDetailsPage() {
               accent="blue"
             />
             <StatCard
-              label="Meters matching search"
-              value={meterRequest.isLoading ? "…" : (meters?.totalCount ?? 0)}
-              description="Server-filtered meter records"
-              icon="✓"
-              accent="green"
-            />
-            <StatCard
-              label="Users matching search"
-              value={userRequest.isLoading ? "…" : (users?.totalCount ?? 0)}
-              description="Server-filtered user records"
+              label="Zone Users"
+              value={users ? users.totalCount.toLocaleString("en-IN") : "…"}
+              description="Customers and zone admin"
               icon="👥"
-              accent="blue"
+              accent="green"
             />
           </section>
 
-          <section className="zone-records-panel">
-            <div className="zone-records-heading">
-              <div>
-                <h2>Zone Records</h2>
-                <p>Explore the meters and users associated with this zone.</p>
-              </div>
-            </div>
+          <section className="zone-details-panel">
             <Tabs
-              items={tabs}
+              items={[
+                { value: "meters" as const, label: `Meters (${meters?.totalCount ?? zone.totalMeters})` },
+                { value: "users" as const, label: `Users & Customers (${users?.totalCount ?? "…"})` },
+              ]}
               value={activeTab}
               onChange={setActiveTab}
-              ariaLabel="Zone records"
+              ariaLabel="Zone inventory sections"
             />
 
-            <div className="zone-tab-content">
+            <div className="zone-tab-body">
               {activeTab === "meters" ? (
                 <>
                   <div className="zone-tab-heading">
                     <div>
-                      <h3>Meter List</h3>
-                      <p>Meter status and latest reading.</p>
+                      <h3>Zone Meters</h3>
+                      <p>Smart meters assigned to this zone.</p>
                     </div>
                     {meters && <span className="zone-record-count">{meters.totalCount} records</span>}
                   </div>
                   <label>
-                    Search meters or customers
+                    Search meters
                     <input
                       type="search"
                       value={meterSearch}
@@ -269,25 +488,23 @@ export default function ZoneDetailsPage() {
                       <button type="button" onClick={meterRequest.retry}>Try again</button>
                     </div>
                   ) : meters ? (
-                    <>
-                      <EnterpriseDataTable
-                        data={meters.items}
-                        columns={meterColumns}
-                        getRowKey={(meter) => meter.id}
-                        page={meterPage}
-                        pageSize={PAGE_SIZE}
-                        totalCount={meters.totalCount}
-                        sortBy={meterSortBy}
-                        sortDir={meterSortDir}
-                        isLoading={meterRequest.isLoading}
-                        onPageChange={setMeterPage}
-                        onSortChange={(nextSortBy, nextSortDir) => {
-                          setMeterSortBy(nextSortBy);
-                          setMeterSortDir(nextSortDir);
-                          setMeterPage(1);
-                        }}
-                      />
-                    </>
+                    <EnterpriseDataTable
+                      data={meters.items}
+                      columns={meterColumns}
+                      getRowKey={(meter) => meter.id}
+                      page={meterPage}
+                      pageSize={PAGE_SIZE}
+                      totalCount={meters.totalCount}
+                      sortBy={meterSortBy}
+                      sortDir={meterSortDir}
+                      isLoading={meterRequest.isLoading}
+                      onPageChange={setMeterPage}
+                      onSortChange={(nextSortBy, nextSortDir) => {
+                        setMeterSortBy(nextSortBy);
+                        setMeterSortDir(nextSortDir);
+                        setMeterPage(1);
+                      }}
+                    />
                   ) : (
                     <p role="status">No meter data is available.</p>
                   )}
@@ -296,7 +513,7 @@ export default function ZoneDetailsPage() {
                 <>
                   <div className="zone-tab-heading">
                     <div>
-                      <h3>Assigned Users</h3>
+                      <h3>Assigned Users & Customers</h3>
                       <p>Administrators and consumers in this zone.</p>
                     </div>
                     {users && <span className="zone-record-count">{users.totalCount} records</span>}
@@ -344,6 +561,148 @@ export default function ZoneDetailsPage() {
               )}
             </div>
           </section>
+
+          {showEditModal && (
+            <div
+              className="zones-modal-overlay"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !isSaving) setShowEditModal(false);
+              }}
+            >
+              <section className="zones-modal" role="dialog" aria-modal="true" aria-labelledby="zone-edit-title">
+                <div className="zones-form-heading">
+                  <div>
+                    <h2 id="zone-edit-title">Edit Zone</h2>
+                    <p>Update zone properties and coordinates.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="zones-close-button"
+                    onClick={() => setShowEditModal(false)}
+                    disabled={isSaving}
+                    aria-label="Close"
+                  >
+                    ×
+                  </button>
+                </div>
+                <form onSubmit={handleEditSubmit} className="zones-form" noValidate>
+                  <label>
+                    Zone Name *
+                    <input
+                      value={editForm.name}
+                      onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                    />
+                    {fieldErrors.name && <span className="zones-field-error">{fieldErrors.name}</span>}
+                  </label>
+                  <label>
+                    Location *
+                    <input
+                      value={editForm.location}
+                      onChange={(e) => setEditForm((f) => ({ ...f, location: e.target.value }))}
+                    />
+                    {fieldErrors.location && <span className="zones-field-error">{fieldErrors.location}</span>}
+                  </label>
+                  <label>
+                    Pincode *
+                    <input
+                      value={editForm.pincode}
+                      maxLength={6}
+                      onChange={(e) => setEditForm((f) => ({ ...f, pincode: e.target.value }))}
+                    />
+                    {fieldErrors.pincode && <span className="zones-field-error">{fieldErrors.pincode}</span>}
+                  </label>
+                  <label>
+                    Latitude * (-90 to 90)
+                    <input
+                      value={editForm.latitude}
+                      onChange={(e) => setEditForm((f) => ({ ...f, latitude: e.target.value }))}
+                    />
+                    {fieldErrors.latitude && <span className="zones-field-error">{fieldErrors.latitude}</span>}
+                  </label>
+                  <label>
+                    Longitude * (-180 to 180)
+                    <input
+                      value={editForm.longitude}
+                      onChange={(e) => setEditForm((f) => ({ ...f, longitude: e.target.value }))}
+                    />
+                    {fieldErrors.longitude && <span className="zones-field-error">{fieldErrors.longitude}</span>}
+                  </label>
+                  <div className="zones-form-full zones-map-picker">
+                    <div className="zones-map-picker__header">
+                      <span>Select Location on Map</span>
+                      <small>Click the map to update Latitude &amp; Longitude, or enter values above.</small>
+                    </div>
+                    <ZoneLocationMap
+                      interactive
+                      height={230}
+                      latitude={editPickerLatitude}
+                      longitude={editPickerLongitude}
+                      label={editForm.name.trim() || zone.name}
+                      onSelectCoordinates={(lat, lng) => {
+                        setEditForm((f) => ({
+                          ...f,
+                          latitude: String(lat),
+                          longitude: String(lng),
+                        }));
+                        setFieldErrors((prev) => {
+                          if (!prev.latitude && !prev.longitude) return prev;
+                          const next = { ...prev };
+                          delete next.latitude;
+                          delete next.longitude;
+                          return next;
+                        });
+                      }}
+                    />
+                  </div>
+                  <label className="zones-form-full">
+                    Description
+                    <input
+                      value={editForm.description}
+                      onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                    />
+                  </label>
+                  <div className="zones-form-actions">
+                    <button
+                      type="button"
+                      className="zones-cancel-button"
+                      disabled={isSaving}
+                      onClick={() => setShowEditModal(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="zones-submit-button" disabled={isSaving}>
+                      {isSaving ? "Saving…" : "Save Changes"}
+                    </button>
+                  </div>
+                  {formError && (
+                    <p className="zones-form-error zones-form-full" role="alert">
+                      {formError}
+                    </p>
+                  )}
+                </form>
+              </section>
+            </div>
+          )}
+
+          <ConfirmDialog
+            isOpen={Boolean(statusPrompt)}
+            title={
+              statusPrompt?.targetStatus === "Inactive"
+                ? `Deactivate zone "${zone.name}"?`
+                : `Activate zone "${zone.name}"?`
+            }
+            message={
+              statusPrompt?.targetStatus === "Inactive"
+                ? `Deactivating this zone will also deactivate ${statusPrompt.activeMeterCount} active meter(s).`
+                : "Activating this zone restores it to operational status."
+            }
+            confirmText={statusPrompt?.targetStatus === "Inactive" ? "Deactivate" : "Activate"}
+            loading={isUpdatingStatus}
+            onCancel={() => {
+              if (!isUpdatingStatus) setStatusPrompt(null);
+            }}
+            onConfirm={() => void handleConfirmStatus()}
+          />
         </>
       )}
     </main>

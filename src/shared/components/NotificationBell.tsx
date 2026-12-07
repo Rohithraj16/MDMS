@@ -3,6 +3,9 @@ import { getErrorMessage } from "../../services/http";
 import {
 	getNotifications,
 	getUnreadNotificationCount,
+	markAllNotificationsRead,
+	markNotificationRead,
+	NOTIFICATIONS_CHANGED_EVENT,
 } from "../../services/notificationsService";
 import type {
 	NotificationDto,
@@ -32,7 +35,15 @@ function formatTimestamp(value: string): string {
 	});
 }
 
-function NotificationRow({ notification }: { notification: NotificationDto }) {
+function NotificationRow({
+	notification,
+	busyId,
+	onMarkRead,
+}: {
+	notification: NotificationDto;
+	busyId: string | null;
+	onMarkRead: (id: string) => void;
+}) {
 	return (
 		<li className={`notification-bell__item${notification.isRead ? "" : " is-unread"}`}>
 			<div className="notification-bell__item-heading">
@@ -49,10 +60,10 @@ function NotificationRow({ notification }: { notification: NotificationDto }) {
 				<button
 					type="button"
 					className="notification-bell__mark"
-					disabled
-					title="The current API does not provide a mark-as-read operation."
+					disabled={busyId === notification.id}
+					onClick={() => onMarkRead(notification.id)}
 				>
-					Mark as read
+					{busyId === notification.id ? "Marking…" : "Mark as read"}
 				</button>
 			)}
 		</li>
@@ -70,6 +81,8 @@ export default function NotificationBell() {
 	const [listError, setListError] = useState("");
 	const [isLoadingList, setIsLoadingList] = useState(false);
 	const [isRefreshing, setIsRefreshing] = useState(false);
+	const [busyId, setBusyId] = useState<string | null>(null);
+	const [markingAll, setMarkingAll] = useState(false);
 
 	useEffect(() => {
 		if (!userId) return;
@@ -137,6 +150,41 @@ export default function NotificationBell() {
 			window.removeEventListener("keydown", handleKeyDown);
 		};
 	}, [isOpen]);
+
+	useEffect(() => {
+		if (!userId) return;
+		const onChanged = () => {
+			void loadLatest(true);
+		};
+		window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+		return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+	}, [loadLatest, userId]);
+
+	async function handleMarkRead(id: string) {
+		setBusyId(id);
+		setListError("");
+		try {
+			await markNotificationRead(id);
+			await loadLatest(true);
+		} catch (error: unknown) {
+			setListError(getErrorMessage(error));
+		} finally {
+			setBusyId(null);
+		}
+	}
+
+	async function handleMarkAllRead() {
+		setMarkingAll(true);
+		setListError("");
+		try {
+			await markAllNotificationsRead();
+			await loadLatest(true);
+		} catch (error: unknown) {
+			setListError(getErrorMessage(error));
+		} finally {
+			setMarkingAll(false);
+		}
+	}
 
 	const unreadCount =
 		countResult?.userId === userId ? countResult.count : null;
@@ -208,10 +256,10 @@ export default function NotificationBell() {
 							</button>
 							<button
 								type="button"
-								disabled
-								title="The current API does not provide a mark-all-as-read operation."
+								disabled={!userId || markingAll || !unreadCount}
+								onClick={() => void handleMarkAllRead()}
 							>
-								Mark all as read
+								{markingAll ? "Marking…" : "Mark all as read"}
 							</button>
 						</div>
 					</div>
@@ -249,6 +297,8 @@ export default function NotificationBell() {
 								<NotificationRow
 									key={notification.id}
 									notification={notification}
+									busyId={busyId}
+									onMarkRead={(id) => void handleMarkRead(id)}
 								/>
 							))}
 						</ul>
@@ -259,10 +309,6 @@ export default function NotificationBell() {
 							Unread count: {countError}
 						</p>
 					)}
-
-					<p className="notification-bell__notice">
-						Read-status actions aren’t available in the current API.
-					</p>
 				</section>
 			)}
 		</div>

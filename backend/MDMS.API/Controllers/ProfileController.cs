@@ -86,6 +86,6 @@ public sealed class ProfileController(
 }
 
 public sealed record UpdateProfileRequest(
-    [property: Required, MinLength(1), MaxLength(200)] string Name,
-    [property: Required, EmailAddress, MaxLength(320)] string Email,
-    [property: Required, MaxLength(32)] string Phone);
+    [Required, MinLength(1), MaxLength(200)] string Name,
+    [Required, EmailAddress, MaxLength(320)] string Email,
+    [Required, MaxLength(32)] string Phone);

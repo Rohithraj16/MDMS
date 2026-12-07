@@ -12,6 +12,7 @@ namespace MDMS.API.Controllers;
 [Route("api/notifications")]
 public sealed class NotificationsController(
     INotificationQueries notificationQueries,
+    ICurrentUserService currentUser,
     IResourceAccessService resourceAccessService) : ControllerBase
 {
     [HttpGet]
@@ -34,8 +35,26 @@ public sealed class NotificationsController(
         if (access == ResourceAccessResult.NotFound)
             return NotFoundUserProblem(userId.Value);
 
-        var result = await notificationQueries.GetPagedAsync(userId.Value, query, isRead, cancellationToken);
-        return result is null ? NotFoundUserProblem(userId.Value) : Ok(result);
+        var targetUserId = userId.Value;
+
+        var result = await notificationQueries.GetPagedAsync(targetUserId, query, isRead, cancellationToken);
+        return result is null ? NotFoundUserProblem(targetUserId) : Ok(result);
+    }
+
+    [HttpGet("latest")]
+    [ProducesResponseType(typeof(IReadOnlyList<NotificationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<NotificationDto>>> GetLatest(
+        [FromQuery] Guid? userId,
+        [FromQuery] int count = 5,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryResolveOwnedUserId(userId, out var targetUserId, out var errorResult))
+            return errorResult!;
+
+        var result = await notificationQueries.GetLatestAsync(targetUserId, count, cancellationToken);
+        return result is null ? NotFoundUserProblem(targetUserId) : Ok(result);
     }
 
     [HttpGet("unread-count")]
@@ -56,8 +75,64 @@ public sealed class NotificationsController(
         if (access == ResourceAccessResult.NotFound)
             return NotFoundUserProblem(userId.Value);
 
-        var count = await notificationQueries.GetUnreadCountAsync(userId.Value, cancellationToken);
-        return count.HasValue ? Ok(count.Value) : NotFoundUserProblem(userId.Value);
+        var targetUserId = userId.Value;
+
+        var count = await notificationQueries.GetUnreadCountAsync(targetUserId, cancellationToken);
+        return count.HasValue ? Ok(count.Value) : NotFoundUserProblem(targetUserId);
+    }
+
+    [HttpPost("{id:guid}/read")]
+    [HttpPatch("{id:guid}/read")]
+    [ProducesResponseType(typeof(NotificationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<NotificationDto>> MarkAsRead(Guid id, CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not Guid actorId)
+            return Unauthorized();
+
+        var result = await notificationQueries.MarkAsReadAsync(id, actorId, cancellationToken);
+        return result.Status switch
+        {
+            NotificationMarkReadStatus.Success => Ok(result.Notification),
+            NotificationMarkReadStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
+                StatusCodes.Status403Forbidden, "Forbidden", "You can only update your own notifications.")),
+            _ => NotFound(CreateProblem(StatusCodes.Status404NotFound, "Notification not found", $"No notification exists with id '{id}'."))
+        };
+    }
+
+    [HttpPost("read-all")]
+    [HttpPatch("read-all")]
+    [ProducesResponseType(typeof(MarkAllNotificationsReadDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<MarkAllNotificationsReadDto>> MarkAllAsRead(CancellationToken cancellationToken)
+    {
+        if (currentUser.UserId is not Guid actorId)
+            return Unauthorized();
+
+        var count = await notificationQueries.MarkAllAsReadAsync(actorId, cancellationToken);
+        return Ok(new MarkAllNotificationsReadDto(count));
+    }
+
+    private bool TryResolveOwnedUserId(Guid? requestedUserId, out Guid targetUserId, out ActionResult? errorResult)
+    {
+        if (currentUser.UserId is not Guid actorId)
+        {
+            targetUserId = Guid.Empty;
+            errorResult = Unauthorized();
+            return false;
+        }
+
+        if (requestedUserId.HasValue && requestedUserId.Value != actorId)
+        {
+            targetUserId = Guid.Empty;
+            errorResult = StatusCode(StatusCodes.Status403Forbidden, CreateProblem(
+                StatusCodes.Status403Forbidden, "Forbidden", "You can only view your own notifications."));
+            return false;
+        }
+
+        targetUserId = actorId;
+        errorResult = null;
+        return true;
     }
 
     private BadRequestObjectResult BadRequestProblem(string detail) =>

@@ -7,7 +7,7 @@ import StatusBadge, {
 } from "../../../shared/components/StatusBadge";
 import { getMeterDetails } from "../services/metersApi";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
-import type { MeterDetailsDto, MeterStatus } from "../types/Meter";
+import type { MeterDetailsDto, MeterStatus, TariffCategory } from "../types/Meter";
 import "./MeterDetailsPage.css";
 
 const statusTones: Record<MeterStatus, StatusBadgeTone> = {
@@ -22,6 +22,13 @@ const statusLabels: Record<MeterStatus, string> = {
 	1: "Inactive",
 	2: "Faulty",
 	3: "Retired",
+};
+
+const tariffLabels: Record<TariffCategory, string> = {
+	0: "Residential",
+	1: "Commercial",
+	2: "Industrial",
+	3: "Agricultural",
 };
 
 export default function MeterDetailsPage() {
@@ -95,7 +102,7 @@ export default function MeterDetailsPage() {
 						<dl>
 							<div>
 								<dt>Meter ID</dt>
-							<dd>{meter.meterNumber}</dd>
+								<dd>{meter.meterNumber}</dd>
 							</div>
 							<div>
 								<dt>Status</dt>
@@ -133,7 +140,7 @@ export default function MeterDetailsPage() {
 								<dt>Customer</dt>
 								<dd>{meter.ownerName}</dd>
 							</div>
-							<div><dt>Tariff category</dt><dd>{meter.tariffCategory}</dd></div>
+							<div><dt>Tariff category</dt><dd>{tariffLabels[meter.tariffCategory] ?? meter.tariffCategory}</dd></div>
 						</dl>
 						<Link className="meter-details__customers-link" to="/zone/users">
 							View customer directory

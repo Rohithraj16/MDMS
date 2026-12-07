@@ -147,13 +147,13 @@
 }
 
 .zone-settings__error {
-	border: 1px solid #fecaca;
+	border: 1px solid var(--danger-border);
 	background: var(--danger-background);
 	color: var(--danger-text);
 }
 
 .zone-settings__success {
-	border: 1px solid #bbf7d0;
+	border: 1px solid var(--success-border);
 	background: var(--success-background);
 	color: var(--success-text);
 }

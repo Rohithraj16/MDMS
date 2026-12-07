@@ -162,6 +162,12 @@ export const router = createBrowserRouter([
 										),
 									},
 									{
+										path: "meters/:meterId",
+										lazy: page(
+											() => import("../features/enterprise/pages/MeterDetailsPage"),
+										),
+									},
+									{
 										path: "users",
 										lazy: page(
 											() => import("../features/enterprise/pages/UsersPage"),

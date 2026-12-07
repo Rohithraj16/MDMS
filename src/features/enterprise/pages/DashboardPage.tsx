@@ -1,11 +1,13 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import { AnalyticsBarChart } from "../../../shared/components/AnalyticsCharts";
 import type { ConsumptionRange } from "../../../types/consumption";
+import EnterpriseZoneMap from "../components/EnterpriseZoneMap";
 import { getEnterpriseConsumption, getEnterpriseDashboard } from "../services/dashboardApi";
+import { getEnterpriseMap } from "../services/enterpriseApi";
 import { useApiRequest } from "../hooks/useApiRequest";
 import "./DashboardPage.css";
 
@@ -14,6 +16,7 @@ function formatTimestamp(value: string): string {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const [range, setRange] = useState<ConsumptionRange>("month");
   const request = useApiRequest("enterprise-dashboard", (signal) =>
     getEnterpriseDashboard(signal),
@@ -22,7 +25,11 @@ export default function DashboardPage() {
     `enterprise-consumption:${range}`,
     (signal) => getEnterpriseConsumption(range, signal),
   );
+  const mapRequest = useApiRequest("enterprise-map", (signal) =>
+    getEnterpriseMap(signal),
+  );
   const dashboard = request.data;
+  const mapZones = mapRequest.data ?? [];
 
   return (
     <div className="enterprise-dashboard">
@@ -152,6 +159,66 @@ export default function DashboardPage() {
               />
             ) : (
               <p role="status">No enterprise consumption is available for this range.</p>
+            )}
+          </section>
+
+          <section className="dashboard-panel">
+            <div className="dashboard-panel__header">
+              <div>
+                <h2>Zone Map Telemetry</h2>
+                <p>
+                  Interactive OpenStreetMap view with API-persisted zone coordinates, customer counts, monthly consumption and critical alerts.
+                </p>
+              </div>
+            </div>
+            {mapRequest.isLoading ? (
+              <p role="status">Loading zone coordinates…</p>
+            ) : mapRequest.error ? (
+              <div role="alert">
+                <p>{mapRequest.error}</p>
+                <button type="button" onClick={mapRequest.retry}>
+                  Try again
+                </button>
+              </div>
+            ) : mapZones.length === 0 ? (
+              <p>No zones available.</p>
+            ) : (
+              <>
+                <EnterpriseZoneMap
+                  zones={mapZones}
+                  onSelectZone={(zoneId) => navigate(`/enterprise/zones/${encodeURIComponent(zoneId)}`)}
+                />
+                <div style={{ overflowX: "auto", marginTop: "14px" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: "left", padding: "8px" }}>Zone</th>
+                        <th style={{ textAlign: "left", padding: "8px" }}>Coordinates</th>
+                        <th style={{ textAlign: "right", padding: "8px" }}>Customers</th>
+                        <th style={{ textAlign: "right", padding: "8px" }}>Month Usage (kWh)</th>
+                        <th style={{ textAlign: "right", padding: "8px" }}>Critical Alerts</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mapZones.map((mz) => (
+                        <tr key={mz.zoneId} style={{ borderTop: "1px solid var(--border-color, #e5e7eb)" }}>
+                          <td style={{ padding: "8px" }}>{mz.zoneName}</td>
+                          <td style={{ padding: "8px" }}>
+                            {mz.latitude !== null && mz.longitude !== null
+                              ? `${mz.latitude.toFixed(4)}, ${mz.longitude.toFixed(4)}`
+                              : "No coordinates"}
+                          </td>
+                          <td style={{ textAlign: "right", padding: "8px" }}>{mz.customerCount}</td>
+                          <td style={{ textAlign: "right", padding: "8px" }}>
+                            {mz.currentMonthConsumptionKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                          </td>
+                          <td style={{ textAlign: "right", padding: "8px" }}>{mz.criticalAlertCount}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
 

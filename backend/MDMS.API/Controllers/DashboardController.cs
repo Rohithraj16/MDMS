@@ -50,10 +50,34 @@ public sealed class DashboardController(
     [HttpGet("enterprise")]
     [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
     [ProducesResponseType(typeof(EnterpriseDashboardDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EnterpriseDashboardDto>> GetEnterprise(
+        [FromQuery] string? range,
         CancellationToken cancellationToken)
     {
-        return Ok(await dashboardQueries.GetEnterpriseAsync(cancellationToken));
+        var parsedRange = string.IsNullOrWhiteSpace(range)
+            ? ConsumptionRange.Month
+            : range.Trim().ToLowerInvariant() switch
+            {
+                "day" => ConsumptionRange.Day,
+                "week" => ConsumptionRange.Week,
+                "month" => ConsumptionRange.Month,
+                "year" => ConsumptionRange.Year,
+                _ => (ConsumptionRange?)null
+            };
+        if (!parsedRange.HasValue)
+            return BadRequestProblem("range must be one of: day, week, month, year.");
+
+        return Ok(await dashboardQueries.GetEnterpriseAsync(parsedRange.Value, cancellationToken));
+    }
+
+    [HttpGet("enterprise-map")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(IReadOnlyList<EnterpriseMapZoneDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<EnterpriseMapZoneDto>>> GetEnterpriseMap(
+        CancellationToken cancellationToken)
+    {
+        return Ok(await dashboardQueries.GetEnterpriseMapAsync(cancellationToken));
     }
 
     [HttpGet("consumption")]

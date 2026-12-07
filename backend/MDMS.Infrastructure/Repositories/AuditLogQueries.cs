@@ -23,6 +23,75 @@ public sealed class AuditLogQueries(
         DateOnly? to = null,
         CancellationToken cancellationToken = default)
     {
+        var ordered = BuildOrderedQuery(query, userId, status, from, to, out var auditLogs);
+        var totalCount = await auditLogs.CountAsync(cancellationToken);
+        var page = query.Page;
+        var pageSize = query.PageSize;
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+        var items = await ordered.Skip(skip).Take(pageSize)
+            .Select(log => new AuditLogDto(
+                log.Id,
+                log.Timestamp,
+                log.User!.Name,
+                log.Action,
+                log.Resource,
+                log.Status))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<AuditLogDto>(items, totalCount, page, pageSize);
+    }
+
+    public async Task<IReadOnlyList<AuditLogDto>> GetFilteredAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        int maxRows = 10000,
+        CancellationToken cancellationToken = default)
+    {
+        var ordered = BuildOrderedQuery(query, userId, status, from, to, out _);
+        return await ordered
+            .Take(Math.Clamp(maxRows, 1, 10000))
+            .Select(log => new AuditLogDto(
+                log.Id,
+                log.Timestamp,
+                log.User!.Name,
+                log.Action,
+                log.Resource,
+                log.Status))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<byte[]> ExportCsvAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await GetFilteredAsync(query, userId, status, from, to, 10000, cancellationToken);
+        return CsvFormatting.BuildCsvBytes(
+            ["TimestampUtc", "UserName", "Action", "Resource", "Status"],
+            items.Select(log => new[]
+            {
+                CsvFormatting.FormatTimestamp(log.Timestamp),
+                CsvFormatting.EscapeText(log.UserName),
+                CsvFormatting.EscapeText(log.Action),
+                CsvFormatting.EscapeText(log.Resource),
+                CsvFormatting.EscapeText(log.Status.ToString())
+            }));
+    }
+
+    private IOrderedQueryable<AuditLog> BuildOrderedQuery(
+        PagedQuery query,
+        Guid? userId,
+        AuditLogStatus? status,
+        DateOnly? from,
+        DateOnly? to,
+        out IQueryable<AuditLog> filtered)
+    {
         var sortBy = string.IsNullOrWhiteSpace(query.SortBy) ? "timestamp" : query.SortBy.Trim();
         if (!AllowedSortFields.Contains(sortBy))
             throw new InvalidPagedQueryException("sortBy", "sortBy must be one of: action, status, timestamp, userName.");
@@ -63,8 +132,9 @@ public sealed class AuditLogQueries(
                 log.User!.Name.Contains(search));
         }
 
+        filtered = auditLogs;
         var descending = sortDir.Equals("desc", StringComparison.OrdinalIgnoreCase);
-        var ordered = sortBy.ToLowerInvariant() switch
+        return sortBy.ToLowerInvariant() switch
         {
             "timestamp" => descending
                 ? auditLogs.OrderByDescending(log => log.Timestamp).ThenBy(log => log.Id)
@@ -80,21 +150,5 @@ public sealed class AuditLogQueries(
                 : auditLogs.OrderBy(log => log.Status).ThenBy(log => log.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
-
-        var totalCount = await auditLogs.CountAsync(cancellationToken);
-        var page = query.Page;
-        var pageSize = query.PageSize;
-        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
-        var items = await ordered.Skip(skip).Take(pageSize)
-            .Select(log => new AuditLogDto(
-                log.Id,
-                log.Timestamp,
-                log.User!.Name,
-                log.Action,
-                log.Resource,
-                log.Status))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<AuditLogDto>(items, totalCount, page, pageSize);
     }
 }

@@ -162,3 +162,29 @@ To test the full reset flow:
 - Passwords are stored using ASP.NET Core Identity's password hasher; password input is never logged.
 - Reset and setup tokens are ASP.NET Core Identity data-protection tokens, expire after 30 minutes, and cannot be reused.
 - Keep JWT secrets, SMTP credentials, database passwords, and other secrets in .NET User Secrets or environment files. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.
+
+## Manasa — charts, map, notifications, reports, CSV & bulk APIs
+
+Implemented Phase 2 backend APIs, EF Core migrations, xUnit tests, and frontend integrations across End-User, ZoneAdmin, and Enterprise views.
+
+### Server Queries, CSV Import/Export & Bulk Operations
+
+- **Filtered Queries & Pagination:** Server-side search, filtering, allow-listed sorting with deterministic tie-breakers, and strict `ZoneAdmin` zone scoping across audit logs, users, meters, customers, and zones.
+- **CSV Import (`AllOrNothing`):** `POST /api/customers/import/preview|confirm` and `POST /api/meters/import/preview|confirm` validate headers, row formats, duplicates, and zone ownership before transactional persistence.
+- **Formula-Safe CSV Exports:** UTF-8 BOM CSV exports with spreadsheet formula-injection neutralization (`Content-Type: text/csv`) for meters, audit logs, and reports.
+- **Bulk User Deactivation & Snapshot Stats:** `POST /api/users/bulk-deactivate` (with cross-zone guard, `DeactivatedAt`, per-record results, and audit logging) and Enterprise-only year-end snapshot metrics (`GET /api/users/status-summary?year=`).
+
+### Charts & Interactive Map
+
+- `GET /api/dashboard/consumption` (`Day` = 24 hourly, `Week` = 7 daily, `Month` = 4–5 weekly, `Year` = 12 monthly zero-filled UTC buckets) rendered alongside Chart.js visualizations.
+- `GET /api/dashboard/enterprise-map` returns Enterprise-scoped zone coordinates (`Latitude`, `Longitude`) and live zone metrics from PostgreSQL rendered on an interactive Leaflet + OpenStreetMap map with popups and coordinate table.
+
+### Notifications & Preferences
+
+- Recipient-scoped notifications (`GET /api/notifications/latest`, `POST|PATCH /api/notifications/{id}/read`, `POST|PATCH /api/notifications/read-all`) powering the shared header notification bell and unread badge.
+- Alert status transitions (`PATCH /api/alerts/{id}/status`) with `ZoneAdmin` zone enforcement and audit logging.
+- Per-user persisted notification preferences (`GET|PUT /api/settings/notification-preferences`) and Zone/Enterprise settings (`PUT /api/settings/zone`, `PUT /api/settings/enterprise`).
+
+### Reports & PDF Generation
+
+- Reports endpoints under `/api/reports` (`/zone-comparison`, `/zone-trend`, `/zone-consumption`, `/meter`, `/enterprise-comparison`) with `/export` (CSV) and `/export-pdf` (PDF 1.4 via `SimplePdfDocument`), plus `GET /api/audit-logs/export`, `GET /api/audit-logs/export-pdf`, and `GET /api/bills/{id}/pdf`.

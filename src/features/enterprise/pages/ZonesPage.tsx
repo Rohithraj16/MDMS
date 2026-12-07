@@ -1,76 +1,82 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useToast } from "../../../components/common/ToastContext";
+import { ConfirmDialog, useToast } from "../../../components/common";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
+import ZoneLocationMap from "../components/ZoneLocationMap";
 import { useApiRequest } from "../hooks/useApiRequest";
+import {
+  changeZoneStatus,
+  createZone,
+  extractApiValidation,
+  formatZoneCoordinates,
+  getZoneSummary,
+  hasValidZoneCoordinates,
+  parseZoneCoordinates,
+  updateZone,
+  type EnterpriseZoneItem,
+} from "../services/enterpriseApi";
 import { getZones } from "../services/zonesApi";
-import type { ZoneDto } from "../types/Enterprise";
+import type { ZoneDto, ZoneStatusFilter } from "../types/Enterprise";
 import "./ZonesPage.css";
 
 const PAGE_SIZE = 10;
 
-const columns: EnterpriseDataTableColumn<ZoneDto>[] = [
-  { key: "id", header: "Zone ID" },
-  {
-    key: "name",
-    header: "Zone Name",
-    sortBy: "name",
-    render: (zone) => (
-      <div className="zone-name-cell">
-        <span className="zone-name-cell__icon">📍</span>
-        <strong>{zone.name}</strong>
-      </div>
-    ),
-  },
-  { key: "adminName", header: "Assigned Admin" },
-  {
-    key: "totalMeters",
-    header: "Total Meters",
-    sortBy: "totalMeters",
-    render: (zone) => zone.totalMeters.toLocaleString("en-IN"),
-  },
-  { key: "location", header: "Location", sortBy: "location" },
-  {
-    key: "status",
-    header: "Status",
-    sortBy: "status",
-    render: (zone) => (
-      <StatusBadge
-        label={zone.status === 0 ? "Active" : "Inactive"}
-        tone={zone.status === 0 ? "active" : "inactive"}
-      />
-    ),
-  },
-  {
-    key: "id",
-    id: "actions",
-    header: "Action",
-    render: (zone) => (
-      <Link
-        to={`/enterprise/zones/${encodeURIComponent(zone.id)}`}
-        className="zone-view-link"
-      >
-        View details <span>→</span>
-      </Link>
-    ),
-  },
-];
+interface ZoneFormState {
+  name: string;
+  location: string;
+  pincode: string;
+  latitude: string;
+  longitude: string;
+  description: string;
+  adminFullName: string;
+  adminEmail: string;
+  adminPhone: string;
+}
 
-type ZoneStatusFilter = "" | "Active" | "Inactive";
+const initialFormState: ZoneFormState = {
+  name: "",
+  location: "",
+  pincode: "",
+  latitude: "",
+  longitude: "",
+  description: "",
+  adminFullName: "",
+  adminEmail: "",
+  adminPhone: "",
+};
+
+interface DeactivationPromptState {
+  zoneId: string;
+  zoneName: string;
+  targetStatus: "Active" | "Inactive";
+  version: number;
+  activeMeterCount: number;
+  confirmationRequired: boolean;
+}
 
 export default function ZonesPage() {
-  const [statusFilter, setStatusFilter] = useState<ZoneStatusFilter>("");
+  const { success: toastSuccess, error: toastError } = useToast();
+  const [statusFilter, setStatusFilter] = useState<"" | ZoneStatusFilter>("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
   const [showForm, setShowForm] = useState(false);
-  const { success: toastSuccess, error: toastError } = useToast();
+  const [editingZone, setEditingZone] = useState<ZoneDto | null>(null);
+  const [formState, setFormState] = useState<ZoneFormState>(initialFormState);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [statusPrompt, setStatusPrompt] = useState<DeactivationPromptState | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
   const requestKey = JSON.stringify([
     search,
     statusFilter,
@@ -91,121 +97,410 @@ export default function ZonesPage() {
       signal,
     ),
   );
+  const summaryRequest = useApiRequest("zones-summary", (signal) =>
+    getZoneSummary(signal),
+  );
+
   const result = request.data;
-  const activeCount =
-    result?.items.filter((zone) => zone.status === 0).length ?? 0;
-  const inactiveCount =
-    result?.items.filter((zone) => zone.status === 1).length ?? 0;
+  const summary = summaryRequest.data;
+
+  const closeForm = useCallback(() => {
+    if (isSaving) return;
+    setShowForm(false);
+    setEditingZone(null);
+    setFieldErrors({});
+    setFormError(null);
+  }, [isSaving]);
 
   useEffect(() => {
     if (!showForm) return;
-
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setShowForm(false);
+      if (event.key === "Escape") closeForm();
     }
-
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [showForm]);
+  }, [closeForm, showForm]);
 
-  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+  function openAddModal() {
+    setEditingZone(null);
+    setFormState(initialFormState);
+    setFieldErrors({});
+    setFormError(null);
+    setShowForm(true);
+  }
+
+  const openEditModal = useCallback((zone: ZoneDto) => {
+    const validCoords = hasValidZoneCoordinates(zone.latitude, zone.longitude);
+    setEditingZone(zone);
+    setFormState({
+      name: zone.name,
+      location: zone.location,
+      pincode: zone.pincode,
+      latitude: validCoords ? String(zone.latitude) : "",
+      longitude: validCoords ? String(zone.longitude) : "",
+      description: zone.description ?? "",
+      adminFullName: "",
+      adminEmail: "",
+      adminPhone: "",
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setShowForm(true);
+  }, []);
+
+  const initiateStatusChange = useCallback(
+    async (zone: ZoneDto) => {
+      const targetStatus = zone.status === 0 ? "Inactive" : "Active";
+      if (targetStatus === "Active") {
+        setStatusPrompt({
+          zoneId: zone.id,
+          zoneName: zone.name,
+          targetStatus: "Active",
+          version: zone.version,
+          activeMeterCount: 0,
+          confirmationRequired: false,
+        });
+        return;
+      }
+
+      setIsUpdatingStatus(true);
+      try {
+        const preview = await changeZoneStatus(zone.id, {
+          status: "Inactive",
+          version: zone.version,
+          confirmDeactivation: false,
+          expectedAffectedMeters: null,
+        });
+        const latestVersion = (preview.zone as EnterpriseZoneItem | null)?.version ?? zone.version;
+        if (preview.statusChanged) {
+          toastSuccess(`Zone "${zone.name}" deactivated.`);
+          request.retry();
+          summaryRequest.retry();
+        } else {
+          setStatusPrompt({
+            zoneId: zone.id,
+            zoneName: zone.name,
+            targetStatus: "Inactive",
+            version: latestVersion,
+            activeMeterCount: preview.activeMeterCount,
+            confirmationRequired: preview.confirmationRequired,
+          });
+        }
+      } catch (err: unknown) {
+        toastError(extractApiValidation(err).message);
+      } finally {
+        setIsUpdatingStatus(false);
+      }
+    },
+    [request, summaryRequest, toastError, toastSuccess],
+  );
+
+  async function handleConfirmStatusToggle() {
+    if (!statusPrompt) return;
+    setIsUpdatingStatus(true);
+    try {
+      const res = await changeZoneStatus(statusPrompt.zoneId, {
+        status: statusPrompt.targetStatus,
+        version: statusPrompt.version,
+        confirmDeactivation: statusPrompt.targetStatus === "Inactive",
+        expectedAffectedMeters:
+          statusPrompt.targetStatus === "Inactive" ? statusPrompt.activeMeterCount : null,
+      });
+      if (res.confirmationRequired && !res.statusChanged) {
+        setStatusPrompt((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: res.zone?.version ?? prev.version,
+                activeMeterCount: res.activeMeterCount,
+              }
+            : null,
+        );
+        toastError("Active meter count changed; please confirm again.");
+        return;
+      }
+      toastSuccess(`Zone "${statusPrompt.zoneName}" marked as ${statusPrompt.targetStatus}.`);
+      setStatusPrompt(null);
+      request.retry();
+      summaryRequest.retry();
+    } catch (err: unknown) {
+      toastError(extractApiValidation(err).message);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
+  async function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const name = String(formData.get("name") ?? "").trim();
-    const adminName = String(formData.get("adminName") ?? "").trim();
-    const location = String(formData.get("location") ?? "").trim();
-    const pincode = String(formData.get("pincode") ?? "").trim();
+    const nextErrors: Record<string, string> = {};
+    if (formState.name.trim().length < 2) {
+      nextErrors.name = "Zone name must be at least 2 characters.";
+    }
+    if (formState.location.trim().length < 2) {
+      nextErrors.location = "Location must be at least 2 characters.";
+    }
+    if (!/^\d{6}$/.test(formState.pincode.trim())) {
+      nextErrors.pincode = "Pincode must be a 6-digit number.";
+    }
+    const coords = parseZoneCoordinates(formState.latitude, formState.longitude, true);
+    Object.assign(nextErrors, coords.fieldErrors);
 
-    if (!name || !adminName || !location || !/^\d{6}$/.test(pincode)) {
-      toastError("Enter a zone name, administrator, location, and valid 6-digit pincode.");
+    const hasAdminInput =
+      Boolean(formState.adminFullName.trim()) ||
+      Boolean(formState.adminEmail.trim()) ||
+      Boolean(formState.adminPhone.trim());
+
+    if (!editingZone && hasAdminInput) {
+      if (!formState.adminFullName.trim()) {
+        nextErrors.adminFullName = "Admin full name is required when assigning a Zone Admin.";
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.adminEmail.trim())) {
+        nextErrors.adminEmail = "Enter a valid Zone Admin email address.";
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError("Please correct the highlighted fields.");
       return;
     }
 
-    toastSuccess("Zone details validated. No changes were saved.");
-    setShowForm(false);
+    setIsSaving(true);
+    setFieldErrors({});
+    setFormError(null);
+    try {
+      if (editingZone) {
+        await updateZone(editingZone.id, {
+          name: formState.name.trim(),
+          location: formState.location.trim(),
+          pincode: formState.pincode.trim(),
+          latitude: coords.latitude!,
+          longitude: coords.longitude!,
+          description: formState.description.trim() || null,
+          version: editingZone.version,
+        });
+        toastSuccess(`Zone "${formState.name.trim()}" updated.`);
+      } else {
+        await createZone({
+          name: formState.name.trim(),
+          location: formState.location.trim(),
+          pincode: formState.pincode.trim(),
+          latitude: coords.latitude!,
+          longitude: coords.longitude!,
+          description: formState.description.trim() || null,
+          admin: hasAdminInput
+            ? {
+                fullName: formState.adminFullName.trim(),
+                email: formState.adminEmail.trim(),
+                phoneNumber: formState.adminPhone.trim() || null,
+              }
+            : null,
+        });
+        toastSuccess(`Zone "${formState.name.trim()}" created.`);
+      }
+      setShowForm(false);
+      setEditingZone(null);
+      request.retry();
+      summaryRequest.retry();
+    } catch (err: unknown) {
+      const parsed = extractApiValidation(err);
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed.message);
+      toastError(parsed.message);
+    } finally {
+      setIsSaving(false);
+    }
   }
+
+  const columns = useMemo<EnterpriseDataTableColumn<ZoneDto>[]>(
+    () => [
+      {
+        key: "name",
+        header: "Zone Name",
+        sortBy: "name",
+        render: (zone) => (
+          <div className="zone-name-cell">
+            <span className="zone-name-cell__icon">📍</span>
+            <strong>{zone.name}</strong>
+          </div>
+        ),
+      },
+      {
+        key: "adminName",
+        header: "Assigned Admin",
+        render: (zone) => zone.adminName || "Unassigned",
+      },
+      {
+        key: "totalMeters",
+        header: "Total Meters",
+        sortBy: "totalMeters",
+        render: (zone) => zone.totalMeters.toLocaleString("en-IN"),
+      },
+      { key: "location", header: "Location", sortBy: "location" },
+      {
+        key: "latitude",
+        id: "coordinates",
+        header: "Coordinates",
+        render: (zone) => {
+          const text = formatZoneCoordinates(zone.latitude, zone.longitude);
+          return hasValidZoneCoordinates(zone.latitude, zone.longitude) ? (
+            <span className="zone-coords-text">{text}</span>
+          ) : (
+            <span className="zone-coords-missing">{text}</span>
+          );
+        },
+      },
+      {
+        key: "status",
+        header: "Status",
+        sortBy: "status",
+        render: (zone) => (
+          <StatusBadge
+            label={zone.status === 0 ? "Active" : "Inactive"}
+            tone={zone.status === 0 ? "active" : "inactive"}
+          />
+        ),
+      },
+      {
+        key: "id",
+        id: "actions",
+        header: "Action",
+        render: (zone) => (
+          <div className="zones-action-group">
+            <Link
+              to={`/enterprise/zones/${encodeURIComponent(zone.id)}`}
+              className="zone-view-link"
+            >
+              Details
+            </Link>
+            <button
+              type="button"
+              className="zones-inline-btn"
+              onClick={() => openEditModal(zone)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="zones-inline-btn"
+              disabled={isUpdatingStatus}
+              onClick={() => void initiateStatusChange(zone)}
+            >
+              {zone.status === 0 ? "Deactivate" : "Activate"}
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [initiateStatusChange, isUpdatingStatus, openEditModal],
+  );
+
+  const previewCoords = parseZoneCoordinates(formState.latitude, formState.longitude, false);
+  const pickerLatitude =
+    Object.keys(previewCoords.fieldErrors).length === 0 ? previewCoords.latitude : null;
+  const pickerLongitude =
+    Object.keys(previewCoords.fieldErrors).length === 0 ? previewCoords.longitude : null;
 
   return (
     <main className="zones-page">
       <PageHeader
         title="Zone Management"
-        subtitle="View operational zones, administrators and meter distribution."
-        actions={
-          <button
-            type="button"
-            className="zones-add-button"
-            onClick={() => setShowForm(true)}
-          >
-            <span>＋</span> Add New Zone
-          </button>
-        }
+        subtitle="Administer operational zones, geographic coordinates, assigned administrators and meter distribution."
       />
 
       <section className="zones-stats" aria-label="Zone summary">
         <StatCard
-          label="Zones matching filters"
-          value={result?.totalCount.toLocaleString("en-IN") ?? "…"}
-          description="Server-filtered zone records"
+          label="Total Zones"
+          value={summary ? summary.totalZones : "…"}
+          description="Across the enterprise"
           icon="🌐"
           accent="blue"
         />
         <StatCard
-          label="Active on this page"
-          value={request.isLoading ? "…" : activeCount}
-          description="Current API page"
+          label="Active Zones"
+          value={summary ? summary.activeZones : "…"}
+          description="Currently operational"
           icon="✓"
           accent="green"
         />
         <StatCard
-          label="Inactive on this page"
-          value={request.isLoading ? "…" : inactiveCount}
-          description="Current API page"
+          label="Inactive Zones"
+          value={summary ? summary.inactiveZones : "…"}
+          description="Currently deactivated"
           icon="○"
           accent="orange"
         />
+        <StatCard
+          label="Total Meters"
+          value={summary ? summary.totalMeters.toLocaleString("en-IN") : "…"}
+          description="Meters across all zones"
+          icon="⚡"
+          accent="blue"
+        />
       </section>
 
-      <section className="zones-table-panel">
-        <div className="zones-table-heading">
-          <div>
-            <h2>All Zones</h2>
-            <p>Search, filter, sort and page through registered zones.</p>
+      <section className="zones-table-panel" aria-label="Registered zones">
+        <div className="zones-toolbar" role="region" aria-label="Zone table controls">
+          <div className="zones-toolbar__filters">
+            <div className="zones-search-box">
+              <svg
+                className="zones-search-box__icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="5.75" />
+                <path d="M13.5 13.5 17 17" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                className="zones-search-box__input"
+                aria-label="Search zones by name, location or admin"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search zones by name, location or admin..."
+              />
+            </div>
+
+            <label className="zones-filter">
+              <span className="zones-filter__label">Status</span>
+              <select
+                aria-label="Filter zones by status"
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value as "" | ZoneStatusFilter);
+                  setPage(1);
+                }}
+              >
+                <option value="">All statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </label>
           </div>
-          <label className="zones-filter">
-            <span>Status:</span>
-            <select
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value as ZoneStatusFilter);
-                setPage(1);
-              }}
-            >
-              <option value="">All statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </label>
+
+          <div className="zones-toolbar__actions">
+            <button type="button" className="zones-add-button" onClick={openAddModal}>
+              <span aria-hidden="true">＋</span> Add Zone
+            </button>
+          </div>
         </div>
 
-        <label className="zones-filter">
-          <span>Search zones:</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Search zone or location"
-          />
-        </label>
-
         {request.isLoading ? (
-          <p role="status">Loading zones…</p>
+          <div className="zones-state-box" role="status">
+            <span>Loading zones…</span>
+          </div>
         ) : request.error ? (
-          <div role="alert">
-            <p>{request.error}</p>
-            <button type="button" onClick={request.retry}>Try again</button>
+          <div className="zones-state-box zones-state-box--error" role="alert">
+            <span>{request.error}</span>
+            <button type="button" className="zones-inline-btn" onClick={request.retry}>
+              Try again
+            </button>
           </div>
         ) : result ? (
           <EnterpriseDataTable
@@ -226,7 +521,9 @@ export default function ZonesPage() {
             }}
           />
         ) : (
-          <p role="status">No zone data is available.</p>
+          <div className="zones-state-box" role="status">
+            <span>No zone data is available.</span>
+          </div>
         )}
       </section>
 
@@ -234,7 +531,7 @@ export default function ZonesPage() {
         <div
           className="zones-modal-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowForm(false);
+            if (event.target === event.currentTarget) closeForm();
           }}
         >
           <section
@@ -245,13 +542,18 @@ export default function ZonesPage() {
           >
             <div className="zones-form-heading">
               <div>
-                <h2 id="zones-modal-title">Add New Zone</h2>
-                <p>Validate the basic information for a new operational zone.</p>
+                <h2 id="zones-modal-title">{editingZone ? "Edit Zone" : "Add New Zone"}</h2>
+                <p>
+                  {editingZone
+                    ? "Update zone details and geographic coordinates."
+                    : "Create a new operational zone with coordinates and optional Zone Admin account."}
+                </p>
               </div>
               <button
                 type="button"
                 className="zones-close-button"
-                onClick={() => setShowForm(false)}
+                onClick={closeForm}
+                disabled={isSaving}
                 aria-label="Close form"
               >
                 ×
@@ -259,42 +561,189 @@ export default function ZonesPage() {
             </div>
             <form onSubmit={handleFormSubmit} className="zones-form" noValidate>
               <label>
-                Zone Name
-                <input name="name" autoFocus />
-              </label>
-              <label>
-                Assigned Admin
-                <input name="adminName" />
-              </label>
-              <label>
-                Location
-                <input name="location" />
-              </label>
-              <label>
-                Pincode
+                Zone Name *
                 <input
-                  name="pincode"
+                  value={formState.name}
+                  onChange={(e) => setFormState((s) => ({ ...s, name: e.target.value }))}
+                  autoFocus
+                />
+                {fieldErrors.name && <span className="zones-field-error">{fieldErrors.name}</span>}
+              </label>
+
+              <label>
+                Location *
+                <input
+                  value={formState.location}
+                  onChange={(e) => setFormState((s) => ({ ...s, location: e.target.value }))}
+                />
+                {fieldErrors.location && (
+                  <span className="zones-field-error">{fieldErrors.location}</span>
+                )}
+              </label>
+
+              <label>
+                Pincode *
+                <input
+                  value={formState.pincode}
                   maxLength={6}
                   inputMode="numeric"
                   placeholder="6-digit pincode"
+                  onChange={(e) => setFormState((s) => ({ ...s, pincode: e.target.value }))}
+                />
+                {fieldErrors.pincode && (
+                  <span className="zones-field-error">{fieldErrors.pincode}</span>
+                )}
+              </label>
+
+              <label>
+                Latitude * (-90 to 90)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="e.g. 12.9141"
+                  value={formState.latitude}
+                  onChange={(e) => setFormState((s) => ({ ...s, latitude: e.target.value }))}
+                />
+                {fieldErrors.latitude && (
+                  <span className="zones-field-error">{fieldErrors.latitude}</span>
+                )}
+              </label>
+
+              <label>
+                Longitude * (-180 to 180)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="e.g. 74.8560"
+                  value={formState.longitude}
+                  onChange={(e) => setFormState((s) => ({ ...s, longitude: e.target.value }))}
+                />
+                {fieldErrors.longitude && (
+                  <span className="zones-field-error">{fieldErrors.longitude}</span>
+                )}
+              </label>
+
+              <div className="zones-form-full zones-map-picker">
+                <div className="zones-map-picker__header">
+                  <span>Select Location on Map</span>
+                  <small>Click the map to populate Latitude &amp; Longitude, or type values above.</small>
+                </div>
+                <ZoneLocationMap
+                  interactive
+                  height={230}
+                  latitude={pickerLatitude}
+                  longitude={pickerLongitude}
+                  label={formState.name.trim() || "Zone location"}
+                  onSelectCoordinates={(lat, lng) => {
+                    setFormState((s) => ({
+                      ...s,
+                      latitude: String(lat),
+                      longitude: String(lng),
+                    }));
+                    setFieldErrors((prev) => {
+                      if (!prev.latitude && !prev.longitude) return prev;
+                      const next = { ...prev };
+                      delete next.latitude;
+                      delete next.longitude;
+                      return next;
+                    });
+                  }}
+                />
+              </div>
+
+              <label className="zones-form-full">
+                Description
+                <input
+                  value={formState.description}
+                  onChange={(e) => setFormState((s) => ({ ...s, description: e.target.value }))}
                 />
               </label>
+
+              {!editingZone && (
+                <>
+                  <div className="zones-form-full" style={{ marginTop: "6px" }}>
+                    <strong>Optional: Assign New Zone Admin Account</strong>
+                  </div>
+                  <label>
+                    Admin Full Name
+                    <input
+                      value={formState.adminFullName}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, adminFullName: e.target.value }))
+                      }
+                    />
+                    {fieldErrors.adminFullName && (
+                      <span className="zones-field-error">{fieldErrors.adminFullName}</span>
+                    )}
+                  </label>
+                  <label>
+                    Admin Email
+                    <input
+                      type="email"
+                      value={formState.adminEmail}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, adminEmail: e.target.value }))
+                      }
+                    />
+                    {fieldErrors.adminEmail && (
+                      <span className="zones-field-error">{fieldErrors.adminEmail}</span>
+                    )}
+                  </label>
+                  <label>
+                    Admin Phone
+                    <input
+                      value={formState.adminPhone}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, adminPhone: e.target.value }))
+                      }
+                    />
+                  </label>
+                </>
+              )}
+
               <div className="zones-form-actions">
                 <button
                   type="button"
                   className="zones-cancel-button"
-                  onClick={() => setShowForm(false)}
+                  onClick={closeForm}
+                  disabled={isSaving}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="zones-submit-button">
-                  Validate Details
+                <button type="submit" className="zones-submit-button" disabled={isSaving}>
+                  {isSaving ? "Saving…" : editingZone ? "Save Changes" : "Create Zone"}
                 </button>
               </div>
+
+              {formError && (
+                <p className="zones-form-error zones-form-full" role="alert">
+                  {formError}
+                </p>
+              )}
             </form>
           </section>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(statusPrompt)}
+        title={
+          statusPrompt?.targetStatus === "Inactive"
+            ? `Deactivate zone "${statusPrompt.zoneName}"?`
+            : `Activate zone "${statusPrompt?.zoneName}"?`
+        }
+        message={
+          statusPrompt?.targetStatus === "Inactive"
+            ? `Deactivating this zone will also deactivate ${statusPrompt.activeMeterCount} active meter(s).`
+            : "Activating this zone restores it to operational status."
+        }
+        confirmText={statusPrompt?.targetStatus === "Inactive" ? "Deactivate" : "Activate"}
+        loading={isUpdatingStatus}
+        onCancel={() => {
+          if (!isUpdatingStatus) setStatusPrompt(null);
+        }}
+        onConfirm={() => void handleConfirmStatusToggle()}
+      />
     </main>
   );
 }

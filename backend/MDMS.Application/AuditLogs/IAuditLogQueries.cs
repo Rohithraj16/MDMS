@@ -12,4 +12,21 @@ public interface IAuditLogQueries
         DateOnly? from = null,
         DateOnly? to = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AuditLogDto>> GetFilteredAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        int maxRows = 10000,
+        CancellationToken cancellationToken = default);
+
+    Task<byte[]> ExportCsvAsync(
+        PagedQuery query,
+        Guid? userId = null,
+        AuditLogStatus? status = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        CancellationToken cancellationToken = default);
 }

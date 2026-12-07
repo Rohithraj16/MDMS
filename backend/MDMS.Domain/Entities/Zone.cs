@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Enums;
+using MDMS.Domain.Enums;
 
 namespace MDMS.Domain.Entities;
 

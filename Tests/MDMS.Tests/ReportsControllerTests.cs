@@ -105,7 +105,11 @@ public sealed class ReportsControllerTests
         IReportQueries queries,
         ResourceAccessResult accessResult = ResourceAccessResult.Allowed)
     {
-        var controller = new ReportsController(queries, new TestResourceAccessService(accessResult))
+        var controller = new ReportsController(
+            queries,
+            new TestCurrentUser(MDMS.Domain.Enums.Role.Enterprise),
+            new TestResourceAccessService(accessResult),
+            TimeProvider.System)
         {
             ControllerContext = new ControllerContext
             {
@@ -146,5 +150,35 @@ public sealed class ReportsControllerTests
             ComparisonPeriod = period;
             return Task.FromResult(comparison ?? []);
         }
+
+        public Task<ZoneConsumptionReportDto?> GetZoneConsumptionReportAsync(
+            Guid zoneId,
+            DateOnly? from,
+            DateOnly? to,
+            Guid? meterId = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ZoneConsumptionReportDto?>(null);
+
+        public Task<MeterReportDto?> GetMeterReportAsync(
+            Guid meterId,
+            DateOnly? from,
+            DateOnly? to,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<MeterReportDto?>(null);
+
+        public Task<EnterpriseComparisonReportDto> GetEnterpriseComparisonReportAsync(
+            ZoneComparisonPeriod period,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EnterpriseComparisonReportDto(
+                period.ToString(),
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                0m,
+                0m,
+                0m,
+                null,
+                null,
+                0m,
+                []));
     }
 }

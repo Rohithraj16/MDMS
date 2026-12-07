@@ -33,4 +33,35 @@ public sealed class AlertsController(IAlertQueries alertQueries) : ControllerBas
     {
         return Ok(await alertQueries.GetSummaryAsync(zoneId, cancellationToken));
     }
+
+    [HttpPatch("{id:guid}/status")]
+    [ProducesResponseType(typeof(AlertDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AlertDto>> UpdateStatus(
+        Guid id,
+        [FromBody] UpdateAlertStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await alertQueries.UpdateStatusAsync(id, request.Status, cancellationToken);
+        return result.Outcome switch
+        {
+            AlertUpdateOutcome.Success => Ok(result.Alert),
+            AlertUpdateOutcome.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "Forbidden",
+                Detail = "You can only update alerts in your assigned zone.",
+                Instance = HttpContext.Request.Path
+            }),
+            _ => NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "Alert not found",
+                Detail = $"No alert exists with id '{id}'.",
+                Instance = HttpContext.Request.Path
+            })
+        };
+    }
 }

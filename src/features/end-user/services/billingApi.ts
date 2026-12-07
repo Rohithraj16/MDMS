@@ -1,3 +1,4 @@
+import { downloadAuthenticatedFile } from "../../../services/download";
 import http from "../../../services/http";
 import type {
 	BillDetailsDto,
@@ -34,6 +35,10 @@ export async function getBillDetails(
 	return data;
 }
 
+export async function downloadBillPdf(billId: string): Promise<string> {
+	return downloadAuthenticatedFile(`/api/bills/${encodeURIComponent(billId)}/pdf`, undefined, `bill-${billId}.pdf`);
+}
+
 export async function getMeters(
 	page: number,
 	pageSize: number,
@@ -56,4 +61,12 @@ export async function getMeterReadings(
 		{ params: { range, page: 1, pageSize: 100 }, signal },
 	);
 	return data;
+}
+
+export async function downloadMeterReportCsv(meterId: string, from: string, to: string): Promise<string> {
+	return downloadAuthenticatedFile("/api/reports/meter/export", { meterId, from, to }, "meter-report.csv");
+}
+
+export async function downloadMeterReportPdf(meterId: string, from: string, to: string): Promise<string> {
+	return downloadAuthenticatedFile("/api/reports/meter/export-pdf", { meterId, from, to }, "meter-report.pdf");
 }

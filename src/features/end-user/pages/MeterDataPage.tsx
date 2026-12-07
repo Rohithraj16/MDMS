@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
-import { getMeterReadings, getMeters } from "../services/billingApi";
+import {
+	downloadMeterReportCsv,
+	downloadMeterReportPdf,
+	getMeterReadings,
+	getMeters,
+} from "../services/billingApi";
 import type {
 	MeterListItemDto,
 	MeterReadingDto,
@@ -14,6 +20,7 @@ import "./MeterDataPage.css";
 
 interface MeterReadingsData {
 	meter: MeterListItemDto;
+	meters: MeterListItemDto[];
 	readings: PagedResultDto<MeterReadingDto>;
 }
 
@@ -23,6 +30,18 @@ const periods: { value: MeterReadingRange; label: string }[] = [
 	{ value: "month", label: "Month" },
 	{ value: "year", label: "Year" },
 ];
+
+function getPeriodRange(period: MeterReadingRange): { from: string; to: string } {
+	const toDate = new Date();
+	const fromDate = new Date(toDate);
+	if (period === "week") fromDate.setDate(toDate.getDate() - 6);
+	else if (period === "month") fromDate.setDate(1);
+	else if (period === "year") fromDate.setMonth(0, 1);
+	return {
+		from: fromDate.toISOString().slice(0, 10),
+		to: toDate.toISOString().slice(0, 10),
+	};
+}
 
 function formatTimestamp(value: string, range: MeterReadingRange) {
 	const date = new Date(value);
@@ -41,8 +60,11 @@ function formatReadingTimestamp(value: string) {
 }
 
 export default function MeterDataPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const userId = useActiveCustomerId();
 	const [period, setPeriod] = useState<MeterReadingRange>("week");
+	const [selectedMeterId, setSelectedMeterId] = useState("");
+	const [downloading, setDownloading] = useState(false);
 	const [requestState, setRequestState] = useState<{
 		key: string;
 		data: MeterReadingsData | null;
@@ -50,7 +72,7 @@ export default function MeterDataPage() {
 		loading: boolean;
 	}>({ key: "", data: null, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
-	const requestKey = `${userId ?? ""}:${period}:${attempt}`;
+	const requestKey = `${userId ?? ""}:${period}:${selectedMeterId}:${attempt}`;
 	const isCurrentRequest = requestState.key === requestKey;
 	const data = isCurrentRequest ? requestState.data : null;
 	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
@@ -67,10 +89,14 @@ export default function MeterDataPage() {
 		}
 
 		getMeters(1, 100, controller.signal)
-			.then(async (meters) => {
+			.then(async (metersResult) => {
+				const metersList = metersResult.items;
 				const meter =
-					meters.items.find((item) => item.lastReadingAt !== null) ??
-					meters.items[0];
+					(selectedMeterId
+						? metersList.find((item) => item.id === selectedMeterId)
+						: undefined) ??
+					metersList.find((item) => item.lastReadingAt !== null) ??
+					metersList[0];
 				if (!meter) return null;
 
 				const readings = await getMeterReadings(
@@ -78,7 +104,7 @@ export default function MeterDataPage() {
 					period,
 					controller.signal,
 				);
-				return { meter, readings };
+				return { meter, meters: metersList, readings };
 			})
 			.then((result) => {
 				if (!controller.signal.aborted) {
@@ -101,13 +127,34 @@ export default function MeterDataPage() {
 				}
 			});
 		return () => controller.abort();
-	}, [attempt, period, requestKey, userId]);
+	}, [attempt, period, requestKey, selectedMeterId, userId]);
 
+	const activeMeterId = data?.meter.id ?? "";
+	const meters = data?.meters ?? [];
 	const readings = data?.readings.items ?? [];
 	const chartReadings = readings.filter(
 		(reading): reading is MeterReadingDto & { difference: number } =>
 			reading.difference !== null,
 	);
+
+	async function handleExport(kind: "csv" | "pdf") {
+		if (!activeMeterId) return;
+		setDownloading(true);
+		try {
+			const { from, to } = getPeriodRange(period);
+			if (kind === "csv") {
+				await downloadMeterReportCsv(activeMeterId, from, to);
+				toastSuccess("Meter report CSV downloaded.");
+			} else {
+				await downloadMeterReportPdf(activeMeterId, from, to);
+				toastSuccess("Meter report PDF downloaded.");
+			}
+		} catch (err: unknown) {
+			toastError(getErrorMessage(err));
+		} finally {
+			setDownloading(false);
+		}
+	}
 
 	return (
 		<section className="meter-data-page">
@@ -117,6 +164,39 @@ export default function MeterDataPage() {
 					data
 						? `Detailed consumption for meter ${data.meter.meterNumber}.`
 						: "Review readings recorded for your meter."
+				}
+				actions={
+					activeMeterId ? (
+						<div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+							{meters.length > 1 && (
+								<select
+									aria-label="Select meter"
+									value={activeMeterId}
+									onChange={(e) => setSelectedMeterId(e.target.value)}
+								>
+									{meters.map((m) => (
+										<option key={m.id} value={m.id}>
+											{m.meterNumber}
+										</option>
+									))}
+								</select>
+							)}
+							<button
+								type="button"
+								disabled={downloading}
+								onClick={() => void handleExport("csv")}
+							>
+								Export CSV
+							</button>
+							<button
+								type="button"
+								disabled={downloading}
+								onClick={() => void handleExport("pdf")}
+							>
+								Download PDF
+							</button>
+						</div>
+					) : undefined
 				}
 			/>
 			<section className="meter-chart-card" aria-label="Meter consumption">

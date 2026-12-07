@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Enums;
+using MDMS.Domain.Enums;
 
 namespace MDMS.Domain.Entities;
 
@@ -12,6 +12,8 @@ public sealed class User
     public string PasswordHash { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public bool EmailNotificationsEnabled { get; set; } = true;
+    public bool SmsNotificationsEnabled { get; set; } = false;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? DeactivatedAt { get; set; }
 

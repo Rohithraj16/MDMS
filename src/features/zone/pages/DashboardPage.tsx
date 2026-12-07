@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import { AnalyticsBarChart } from "../../../shared/components/AnalyticsCharts";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
 import AddMeterDialog from "../components/AddMeterDialog";
-import { getZoneConsumption, getZoneDashboard } from "../services/zoneApi";
+import {
+	exportZoneReportCsv,
+	getZoneConsumption,
+	getZoneDashboard,
+} from "../services/zoneApi";
 import type { ConsumptionPointDto, ConsumptionRange } from "../../../types/consumption";
 import type { DashboardPeriod, ZoneDashboardDto } from "../types/Zone";
 import "./DashboardPage.css";
@@ -16,13 +21,18 @@ const numberFormatter = new Intl.NumberFormat("en-IN", {
 	maximumFractionDigits: 2,
 });
 
-function quoteCsv(value: string | number): string {
-	return `"${String(value).replaceAll('"', '""')}"`;
+function formatIsoDate(date: Date): string {
+	const year = date.getUTCFullYear();
+	const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+	const day = String(date.getUTCDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
 }
 
 export default function DashboardPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const zoneId = useActiveZoneId();
 	const [range, setRange] = useState<ConsumptionRange>("week");
+	const [dashboardAttempt, setDashboardAttempt] = useState(0);
 	const [dashboardResult, setDashboardResult] = useState<{
 		key: string;
 		data?: ZoneDashboardDto;
@@ -35,112 +45,96 @@ export default function DashboardPage() {
 	}>({ key: "" });
 	const [consumptionAttempt, setConsumptionAttempt] = useState(0);
 	const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
+	const [isExporting, setIsExporting] = useState(false);
+
 	const dashboardRequestKey =
-		zoneId === null ? "" : `${zoneId}-${DASHBOARD_SUMMARY_PERIOD}`;
+		zoneId === null ? "" : `${zoneId}-${DASHBOARD_SUMMARY_PERIOD}-${dashboardAttempt}`;
 	const dashboard =
 		dashboardResult.key === dashboardRequestKey
 			? (dashboardResult.data ?? null)
 			: null;
 	const isLoadingDashboard =
 		zoneId !== null && dashboardResult.key !== dashboardRequestKey;
-	const loadError =
-		zoneId === null
-			? "A signed-in zone-admin account is required to load the dashboard."
-			: dashboardResult.key === dashboardRequestKey
-				? (dashboardResult.error ?? null)
-				: null;
-	const consumptionRequestKey = zoneId
-		? `${zoneId}-${range}-${consumptionAttempt}`
-		: "";
-	const consumption =
-		consumptionResult.key === consumptionRequestKey
-			? (consumptionResult.data ?? [])
-			: [];
-	const consumptionError =
-		consumptionResult.key === consumptionRequestKey
-			? (consumptionResult.error ?? null)
-			: null;
-	const isLoadingConsumption =
-		Boolean(zoneId) && consumptionResult.key !== consumptionRequestKey;
+	const loadError = zoneId === null
+		? "A signed-in zone-admin account is required to load this dashboard."
+		: dashboardResult.key === dashboardRequestKey
+			? (dashboardResult.error ?? "")
+			: "";
 
 	useEffect(() => {
-		if (zoneId === null) {
-			return;
-		}
-
-		const requestKey = `${zoneId}-${DASHBOARD_SUMMARY_PERIOD}`;
+		if (!zoneId) return;
 		const controller = new AbortController();
 		getZoneDashboard(zoneId, DASHBOARD_SUMMARY_PERIOD, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
-					setDashboardResult({ key: requestKey, data });
+					setDashboardResult({ key: dashboardRequestKey, data });
 				}
 			})
-			.catch((error: unknown) => {
+			.catch((err: unknown) => {
 				if (!controller.signal.aborted) {
 					setDashboardResult({
-						key: requestKey,
-						error: getErrorMessage(error),
+						key: dashboardRequestKey,
+						error: getErrorMessage(err),
 					});
 				}
 			});
-
 		return () => controller.abort();
-	}, [zoneId]);
+	}, [dashboardRequestKey, zoneId]);
+
+	const consumptionRequestKey =
+		zoneId === null ? "" : `${zoneId}-${range}-${consumptionAttempt}`;
+	const consumption =
+		consumptionResult.key === consumptionRequestKey
+			? (consumptionResult.data ?? [])
+			: [];
+	const isLoadingConsumption =
+		zoneId !== null && consumptionResult.key !== consumptionRequestKey;
+	const consumptionError =
+		zoneId !== null && consumptionResult.key === consumptionRequestKey
+			? (consumptionResult.error ?? "")
+			: "";
 
 	useEffect(() => {
 		if (!zoneId) return;
-		const requestKey = `${zoneId}-${range}-${consumptionAttempt}`;
 		const controller = new AbortController();
 		getZoneConsumption(zoneId, range, controller.signal)
 			.then((data) => {
 				if (!controller.signal.aborted) {
-					setConsumptionResult({ key: requestKey, data });
+					setConsumptionResult({ key: consumptionRequestKey, data });
 				}
 			})
-			.catch((error: unknown) => {
+			.catch((err: unknown) => {
 				if (!controller.signal.aborted) {
 					setConsumptionResult({
-						key: requestKey,
-						error: getErrorMessage(error),
+						key: consumptionRequestKey,
+						error: getErrorMessage(err),
 					});
 				}
 			});
 		return () => controller.abort();
-	}, [consumptionAttempt, range, zoneId]);
+	}, [consumptionAttempt, consumptionRequestKey, range, zoneId]);
 
-	function generateReport() {
-		if (!dashboard || isLoadingConsumption || consumptionError) {
-			return;
+	async function generateReport() {
+		if (!dashboard) return;
+		setIsExporting(true);
+		try {
+			const now = new Date();
+			const to = formatIsoDate(now);
+			const fromDate = new Date(now);
+			if (range === "week") {
+				fromDate.setUTCDate(fromDate.getUTCDate() - 6);
+			} else if (range === "month") {
+				fromDate.setUTCDate(1);
+			} else if (range === "year") {
+				fromDate.setUTCMonth(0, 1);
+			}
+			await exportZoneReportCsv(dashboard.zoneId, formatIsoDate(fromDate), to);
+			toastSuccess("Zone consumption report CSV downloaded.");
+		} catch (error: unknown) {
+			toastError(getErrorMessage(error));
+		} finally {
+			setIsExporting(false);
 		}
-
-		const rows: (string | number)[][] = [
-			["Zone", dashboard.zoneName],
-			["Period", range],
-			["Data through", dashboard.dataThrough ?? "No reading data"],
-			["Active meters", dashboard.activeMeters],
-			[
-				"Average daily usage (kWh per meter)",
-				dashboard.averageDailyUsageKwh ?? "Unavailable",
-			],
-			["Pending alerts", dashboard.pendingAlerts],
-			[],
-			["Period", "Consumption (kWh)"],
-			...consumption.map((point) => [
-				point.label,
-				point.valueKwh,
-			]),
-		];
-		const csv = rows.map((row) => row.map(quoteCsv).join(",")).join("\r\n");
-		const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-		const downloadUrl = URL.createObjectURL(blob);
-		const anchor = document.createElement("a");
-		anchor.href = downloadUrl;
-		anchor.download = `${dashboard.zoneName.toLowerCase()}-${range}-report.csv`;
-		document.body.append(anchor);
-		anchor.click();
-		anchor.remove();
-		window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
 	}
 
 	const statsLoading = isLoadingDashboard;
@@ -150,7 +144,7 @@ export default function DashboardPage() {
 		<div className="zone-dashboard">
 			<PageHeader
 				title="Zone Dashboard"
-				subtitle="Monitor meter activity, usage, and pending alerts for a zone."
+				subtitle="Monitor meter activity, usage, and pending alerts for your assigned zone."
 				actions={
 					<div className="zone-dashboard__actions">
 						<button
@@ -164,10 +158,10 @@ export default function DashboardPage() {
 						<button
 							className="zone-dashboard__button zone-dashboard__button--primary"
 							type="button"
-							onClick={generateReport}
-							disabled={!dashboard || isLoadingDashboard || isLoadingConsumption || Boolean(consumptionError)}
+							onClick={() => void generateReport()}
+							disabled={!dashboard || isLoadingDashboard || isExporting}
 						>
-							Generate Report
+							{isExporting ? "Exporting…" : "Generate Report"}
 						</button>
 					</div>
 				}
@@ -283,6 +277,11 @@ export default function DashboardPage() {
 					zoneId={zoneId}
 					zoneName={dashboard?.zoneName}
 					onClose={() => setIsAddMeterOpen(false)}
+					onCreated={() => {
+						setIsAddMeterOpen(false);
+						setDashboardAttempt((a) => a + 1);
+						setConsumptionAttempt((a) => a + 1);
+					}}
 				/>
 			)}
 		</div>

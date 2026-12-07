@@ -370,7 +370,8 @@ public sealed class ZoneManagementService(
                 zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
-                zone.Version))
+                zone.Version,
+                zone.AdminUserId))
             .SingleAsync(cancellationToken);
 
     private void IncrementTestProviderVersion(Zone zone)

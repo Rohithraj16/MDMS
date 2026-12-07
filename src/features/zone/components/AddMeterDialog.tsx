@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useToast } from "../../../components/common/ToastContext";
-import { getErrorMessage } from "../../../services/http";
+import http, { getErrorMessage } from "../../../services/http";
 import { getCustomers } from "../services/zoneApi";
 import type { CustomerListItemDto } from "../types/Zone";
 import "./AddMeterDialog.css";
@@ -10,6 +10,7 @@ interface AddMeterDialogProps {
 	zoneId: string;
 	zoneName?: string;
 	onClose: () => void;
+	onCreated?: () => void;
 }
 
 export default function AddMeterDialog({
@@ -17,6 +18,7 @@ export default function AddMeterDialog({
 	zoneId,
 	zoneName,
 	onClose,
+	onCreated,
 }: AddMeterDialogProps) {
 	const { error: toastError, success: toastSuccess } = useToast();
 	const [customerResult, setCustomerResult] = useState<{
@@ -27,6 +29,7 @@ export default function AddMeterDialog({
 	const [selectedCustomerId, setSelectedCustomerId] = useState("");
 	const [meterNumber, setMeterNumber] = useState("");
 	const [formError, setFormError] = useState<string | null>(null);
+	const [isSubmitting, setIsSubmitting] = useState(false);
 	const customerQueryKey = zoneId ?? "";
 	const customers =
 		customerResult?.queryKey === customerQueryKey
@@ -69,7 +72,7 @@ export default function AddMeterDialog({
 		return () => controller.abort();
 	}, [customerQueryKey, isOpen, zoneId]);
 
-	function handleSubmit(event: FormEvent<HTMLFormElement>) {
+	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const trimmedMeterNumber = meterNumber.trim();
 		if (trimmedMeterNumber.length < 4 || trimmedMeterNumber.length > 24) {
@@ -87,10 +90,23 @@ export default function AddMeterDialog({
 		}
 
 		setFormError(null);
-		toastSuccess(
-			`Meter details for ${customer.name} passed validation. No meter was created in read-only Phase 1.`,
-		);
-		onClose();
+		setIsSubmitting(true);
+		try {
+			await http.post("/api/meters", {
+				meterNumber: trimmedMeterNumber,
+				customerId: customer.id,
+				zoneId,
+			});
+			toastSuccess(`Meter ${trimmedMeterNumber} created for ${customer.name}.`);
+			onCreated?.();
+			onClose();
+		} catch (err: unknown) {
+			const message = getErrorMessage(err);
+			setFormError(message);
+			toastError(message);
+		} finally {
+			setIsSubmitting(false);
+		}
 	}
 
 	if (!isOpen) {
@@ -170,6 +186,7 @@ export default function AddMeterDialog({
 						<button
 							className="add-meter-dialog__button add-meter-dialog__button--secondary"
 							type="button"
+							disabled={isSubmitting}
 							onClick={onClose}
 						>
 							Cancel
@@ -177,9 +194,9 @@ export default function AddMeterDialog({
 						<button
 							className="add-meter-dialog__button add-meter-dialog__button--primary"
 							type="submit"
-							disabled={isLoadingCustomers || customers.length === 0}
+							disabled={isLoadingCustomers || customers.length === 0 || isSubmitting}
 						>
-							Validate Meter
+							{isSubmitting ? "Creating…" : "Create Meter"}
 						</button>
 					</div>
 				</form>

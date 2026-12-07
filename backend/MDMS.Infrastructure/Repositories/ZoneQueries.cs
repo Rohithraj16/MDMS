@@ -1,4 +1,4 @@
-﻿using MDMS.Application.Common;
+using MDMS.Application.Common;
 using MDMS.Application.Access;
 using MDMS.Application.Zones;
 using MDMS.Domain.Entities;
@@ -52,8 +52,11 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
             .ApplyAccessScope(currentUser, zone => (Guid?)zone.Id, zone => (Guid?)zone.Id);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var search = query.Search.Trim();
-            zones = zones.Where(zone => zone.Name.Contains(search) || zone.Location.Contains(search));
+            var search = query.Search.Trim().ToLower();
+            zones = zones.Where(zone =>
+                zone.Name.ToLower().Contains(search)
+                || zone.Location.ToLower().Contains(search)
+                || (zone.AdminUser != null && zone.AdminUser.Name.ToLower().Contains(search)));
         }
 
         if (status.HasValue)
@@ -65,12 +68,12 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
         var normalizedSortBy = sortBy.ToLowerInvariant();
         var orderedZones = normalizedSortBy switch
         {
-            "name" => descending ? zones.OrderByDescending(zone => zone.Name) : zones.OrderBy(zone => zone.Name),
-            "location" => descending ? zones.OrderByDescending(zone => zone.Location) : zones.OrderBy(zone => zone.Location),
-            "status" => descending ? zones.OrderByDescending(zone => zone.Status) : zones.OrderBy(zone => zone.Status),
+            "name" => descending ? zones.OrderByDescending(zone => zone.Name).ThenBy(zone => zone.Id) : zones.OrderBy(zone => zone.Name).ThenBy(zone => zone.Id),
+            "location" => descending ? zones.OrderByDescending(zone => zone.Location).ThenBy(zone => zone.Id) : zones.OrderBy(zone => zone.Location).ThenBy(zone => zone.Id),
+            "status" => descending ? zones.OrderByDescending(zone => zone.Status).ThenBy(zone => zone.Id) : zones.OrderBy(zone => zone.Status).ThenBy(zone => zone.Id),
             "totalmeters" => descending
-                ? zones.OrderByDescending(zone => zone.Meters.Count())
-                : zones.OrderBy(zone => zone.Meters.Count()),
+                ? zones.OrderByDescending(zone => zone.Meters.Count()).ThenBy(zone => zone.Id)
+                : zones.OrderBy(zone => zone.Meters.Count()).ThenBy(zone => zone.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
 
@@ -92,10 +95,25 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
-                zone.Version))
+                zone.Version,
+                zone.AdminUserId))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ZoneDto>(items, totalCount, page, pageSize);
+    }
+
+    public async Task<ZoneSummaryDto> GetSummaryAsync(CancellationToken cancellationToken = default)
+    {
+        var summaryRows = await dbContext.Zones.AsNoTracking()
+            .ApplyAccessScope(currentUser, zone => (Guid?)zone.Id, zone => (Guid?)zone.Id)
+            .Select(zone => new { zone.Status, MeterCount = zone.Meters.Count() })
+            .ToListAsync(cancellationToken);
+
+        return new ZoneSummaryDto(
+            summaryRows.Count,
+            summaryRows.Count(row => row.Status == ZoneStatus.Active),
+            summaryRows.Count(row => row.Status == ZoneStatus.Inactive),
+            summaryRows.Sum(row => row.MeterCount));
     }
 
     public async Task<ZoneDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -114,6 +132,7 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
-                zone.Version))
+                zone.Version,
+                zone.AdminUserId))
             .SingleOrDefaultAsync(cancellationToken);
 }

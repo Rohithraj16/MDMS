@@ -13,3 +13,5 @@ public sealed record AlertDto(
     string ZoneName);
 
 public sealed record AlertSummaryDto(int PendingCount, int CriticalCount);
+
+public sealed record UpdateAlertStatusRequest(AlertStatus Status);

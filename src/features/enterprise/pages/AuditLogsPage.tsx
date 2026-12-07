@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
+import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
@@ -7,6 +9,7 @@ import EnterpriseDataTable, {
 } from "../components/EnterpriseDataTable";
 import { useApiRequest } from "../hooks/useApiRequest";
 import { getAuditLogs } from "../services/auditLogsApi";
+import { exportAuditLogsCsv, exportAuditLogsPdf } from "../services/enterpriseApi";
 import { getUsers } from "../services/usersApi";
 import type {
   AuditLogDto,
@@ -55,6 +58,7 @@ const columns: EnterpriseDataTableColumn<AuditLogDto>[] = [
 ];
 
 export default function AuditLogsPage() {
+  const { error: toastError, success: toastSuccess } = useToast();
   const [userId, setUserId] = useState("");
   const [status, setStatus] = useState<"" | AuditLogStatusFilter>("");
   const [from, setFrom] = useState("");
@@ -63,6 +67,7 @@ export default function AuditLogsPage() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("timestamp");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [exporting, setExporting] = useState(false);
 
   const usersRequest = useApiRequest("audit-log-user-options", (signal) =>
     getUsers(
@@ -97,11 +102,53 @@ export default function AuditLogsPage() {
     ),
   );
 
+  async function handleExport(kind: "csv" | "pdf") {
+    setExporting(true);
+    try {
+      const params = {
+        userId: userId || undefined,
+        status: status || undefined,
+        from: from || undefined,
+        to: to || undefined,
+        search: search.trim() || undefined,
+      };
+      if (kind === "csv") {
+        await exportAuditLogsCsv(params);
+        toastSuccess("Audit logs CSV exported.");
+      } else {
+        await exportAuditLogsPdf(params);
+        toastSuccess("Audit logs PDF exported.");
+      }
+    } catch (err: unknown) {
+      toastError(getErrorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="audit-page">
       <PageHeader
         title="Audit Logs"
         subtitle="Track user activity and important actions across the MDMS platform."
+        actions={
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport("csv")}
+            >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport("pdf")}
+            >
+              Export PDF
+            </button>
+          </div>
+        }
       />
 
       <section className="audit-stats-grid">

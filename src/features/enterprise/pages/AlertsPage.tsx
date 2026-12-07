@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
+import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge, {
@@ -9,6 +11,7 @@ import EnterpriseDataTable, {
 } from "../components/EnterpriseDataTable";
 import { useApiRequest } from "../hooks/useApiRequest";
 import { getAlerts, getAlertSummary } from "../services/alertsApi";
+import { updateEnterpriseAlertStatus } from "../services/enterpriseApi";
 import type {
   AlertDto,
   AlertSeverity,
@@ -38,48 +41,15 @@ const severityTone: Record<AlertSeverity, StatusBadgeTone> = {
   2: "danger",
 };
 
-const columns: EnterpriseDataTableColumn<AlertDto>[] = [
-  { key: "id", header: "Alert ID" },
-  { key: "meterNumber", header: "Meter ID" },
-  { key: "zoneName", header: "Zone", sortBy: "zoneName" },
-  { key: "title", header: "Alert" },
-  {
-    key: "severity",
-    header: "Severity",
-    sortBy: "severity",
-    render: (alert) => (
-      <StatusBadge
-        label={severityLabel[alert.severity]}
-        tone={severityTone[alert.severity]}
-      />
-    ),
-  },
-  {
-    key: "status",
-    header: "Status",
-    sortBy: "status",
-    render: (alert) => (
-      <StatusBadge
-        label={statusLabel[alert.status]}
-        tone={alert.status === 2 ? "success" : "warning"}
-      />
-    ),
-  },
-  {
-    key: "createdAt",
-    header: "Reported At",
-    sortBy: "createdAt",
-    render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
-  },
-];
-
 export default function AlertsPage() {
+  const { error: toastError, success: toastSuccess } = useToast();
   const [severity, setSeverity] = useState<"" | AlertSeverityFilter>("");
   const [status, setStatus] = useState<"" | AlertStatusFilter>("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const requestKey = JSON.stringify([
     severity,
@@ -107,11 +77,102 @@ export default function AlertsPage() {
     getAlertSummary(undefined, signal),
   );
 
+  async function handleStatusChange(
+    alert: AlertDto,
+    nextStatus: AlertStatusFilter,
+  ) {
+    setBusyId(alert.id);
+    try {
+      await updateEnterpriseAlertStatus(alert.id, nextStatus);
+      toastSuccess(`Alert ${alert.meterNumber} marked as ${nextStatus}.`);
+      alertsRequest.retry();
+      summaryRequest.retry();
+    } catch (err: unknown) {
+      toastError(getErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const columns: EnterpriseDataTableColumn<AlertDto>[] = [
+    { key: "id", header: "Alert ID" },
+    { key: "meterNumber", header: "Meter ID" },
+    { key: "zoneName", header: "Zone", sortBy: "zoneName" },
+    { key: "title", header: "Alert" },
+    {
+      key: "severity",
+      header: "Severity",
+      sortBy: "severity",
+      render: (alert) => (
+        <StatusBadge
+          label={severityLabel[alert.severity]}
+          tone={severityTone[alert.severity]}
+        />
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortBy: "status",
+      render: (alert) => (
+        <StatusBadge
+          label={statusLabel[alert.status]}
+          tone={alert.status === 2 ? "success" : "warning"}
+        />
+      ),
+    },
+    {
+      key: "createdAt",
+      header: "Reported At",
+      sortBy: "createdAt",
+      render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
+    },
+    {
+      key: "id",
+      id: "actions",
+      header: "Action",
+      render: (alert) => {
+        const disabled = busyId === alert.id;
+        return (
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {alert.status !== 1 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Acknowledged")}
+              >
+                Acknowledge
+              </button>
+            )}
+            {alert.status !== 2 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Resolved")}
+              >
+                Resolve
+              </button>
+            )}
+            {alert.status === 2 && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void handleStatusChange(alert, "Open")}
+              >
+                Reopen
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="alerts-page">
       <PageHeader
         title="Enterprise Alerts"
-        subtitle="Monitor alerts reported across enterprise zones."
+        subtitle="Monitor and update alerts reported across enterprise zones."
       />
 
       <section className="alerts-stats-grid">

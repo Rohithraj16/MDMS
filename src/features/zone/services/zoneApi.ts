@@ -1,5 +1,12 @@
-import http from "../../../services/http";
+import { downloadAuthenticatedFile } from "../../../services/download";
 import { getScopedConsumption } from "../../../services/consumptionService";
+import {
+	mapAlertSeverity,
+	mapAlertStatus,
+	toAlertStatusApiValue,
+	type ApiEnum,
+} from "../../../services/enumMappers";
+import http from "../../../services/http";
 import type {
 	ConsumptionPointDto,
 	ConsumptionRange,
@@ -15,6 +22,94 @@ import type {
 	ZoneSettingsDto,
 	ZoneTrendDto,
 } from "../types/Zone";
+
+export interface CustomerImportPreviewResponse {
+	isValid: boolean;
+	policy: string;
+	totalRows: number;
+	validCount: number;
+	errorCount: number;
+	fileErrors: string[];
+	rows: {
+		rowNumber: number;
+		name: string;
+		email: string;
+		phone: string;
+		resolvedZoneId: string | null;
+		resolvedZoneName: string | null;
+		errors: string[];
+		isValid: boolean;
+	}[];
+}
+
+export interface MeterImportPreviewResponse {
+	isValid: boolean;
+	policy: string;
+	totalRows: number;
+	validCount: number;
+	errorCount: number;
+	fileErrors: string[];
+	rows: {
+		rowNumber: number;
+		meterNumber: string;
+		customerEmail: string;
+		tariffCategory: string | number | null;
+		status: string | number | null;
+		initialReading: number | null;
+		installedDate: string | null;
+		resolvedOwnerId: string | null;
+		resolvedZoneId: string | null;
+		resolvedZoneName: string | null;
+		errors: string[];
+		isValid: boolean;
+	}[];
+}
+
+export interface CsvImportCommitResponse {
+	succeeded: boolean;
+	policy: string;
+	importedCount: number;
+	errors: string[];
+}
+
+export interface BulkDeactivateUsersResponse {
+	totalRequested: number;
+	deactivatedCount: number;
+	alreadyDeactivatedCount: number;
+	failedCount: number;
+	results: {
+		userId: string;
+		email: string | null;
+		outcome: string;
+		succeeded: boolean;
+		message: string;
+	}[];
+}
+
+export type ZoneAlertStatus = "Open" | "Acknowledged" | "Resolved";
+export type ZoneAlertSeverity = "Info" | "Warning" | "Critical";
+
+export interface ZoneAlert {
+	id: string;
+	title: string;
+	severity: ZoneAlertSeverity;
+	status: ZoneAlertStatus;
+	createdAt: string;
+	meterNumber: string;
+	zoneId: string;
+	zoneName: string;
+}
+
+export interface UpdateZoneSettingsPayload {
+	zoneId: string;
+	highConsumptionThresholdKwh: number;
+	lowVoltageThresholdVolts: number;
+	highVoltageThresholdVolts: number;
+	emailNotificationsEnabled: boolean;
+	smsNotificationsEnabled: boolean;
+	inAppNotificationsEnabled: boolean;
+	defaultTariffCategory?: number | null;
+}
 
 export async function getCustomers(
 	zoneId: string,
@@ -69,16 +164,139 @@ export async function getZoneTrend(
 	return data;
 }
 
+export async function exportZoneReportCsv(
+	zoneId: string,
+	fromDate: string,
+	toDate: string,
+	meterId?: string,
+): Promise<string> {
+	return downloadAuthenticatedFile(
+		"/api/reports/zone-consumption/export",
+		{ zoneId, from: fromDate, to: toDate, meterId: meterId || undefined },
+		"zone-consumption-report.csv",
+	);
+}
+
+export async function exportZoneReportPdf(
+	zoneId: string,
+	fromDate: string,
+	toDate: string,
+	meterId?: string,
+): Promise<string> {
+	return downloadAuthenticatedFile(
+		"/api/reports/zone-consumption/export-pdf",
+		{ zoneId, from: fromDate, to: toDate, meterId: meterId || undefined },
+		"zone-consumption-report.pdf",
+	);
+}
+
+export async function exportMetersCsv(params: {
+	zoneId?: string;
+	status?: string;
+	search?: string;
+	sortBy?: string;
+	sortDir?: string;
+}): Promise<string> {
+	return downloadAuthenticatedFile("/api/meters/export", params, "meters.csv");
+}
+
+export async function previewCustomerImport(file: File): Promise<CustomerImportPreviewResponse> {
+	const formData = new FormData();
+	formData.append("file", file);
+	const { data } = await http.post<CustomerImportPreviewResponse>("/api/customers/import/preview", formData, {
+		headers: { "Content-Type": "multipart/form-data" },
+	});
+	return data;
+}
+
+export async function confirmCustomerImport(
+	preview: CustomerImportPreviewResponse,
+): Promise<CsvImportCommitResponse> {
+	const { data } = await http.post<CsvImportCommitResponse>("/api/customers/import/confirm", {
+		rows: preview.rows.map((r) => ({
+			rowNumber: r.rowNumber,
+			name: r.name,
+			email: r.email,
+			phone: r.phone,
+			zoneName: r.resolvedZoneName,
+		})),
+	});
+	return data;
+}
+
+export async function previewMeterImport(file: File): Promise<MeterImportPreviewResponse> {
+	const formData = new FormData();
+	formData.append("file", file);
+	const { data } = await http.post<MeterImportPreviewResponse>("/api/meters/import/preview", formData, {
+		headers: { "Content-Type": "multipart/form-data" },
+	});
+	return data;
+}
+
+export async function confirmMeterImport(
+	preview: MeterImportPreviewResponse,
+): Promise<CsvImportCommitResponse> {
+	const { data } = await http.post<CsvImportCommitResponse>("/api/meters/import/confirm", {
+		rows: preview.rows.map((r) => ({
+			rowNumber: r.rowNumber,
+			meterNumber: r.meterNumber,
+			customerEmail: r.customerEmail,
+			tariffCategory: r.tariffCategory === null ? null : String(r.tariffCategory),
+			status: r.status === null ? null : String(r.status),
+			initialReading: r.initialReading === null ? null : String(r.initialReading),
+			installedDate: r.installedDate,
+			zoneName: r.resolvedZoneName,
+		})),
+	});
+	return data;
+}
+
+export async function bulkDeactivateUsers(userIds: string[]): Promise<BulkDeactivateUsersResponse> {
+	const { data } = await http.post<BulkDeactivateUsersResponse>("/api/users/bulk-deactivate", {
+		userIds,
+	});
+	return data;
+}
+
 export async function getZoneAlerts(
 	zoneId: string,
 	status?: AlertStatusFilter,
+	severity?: ZoneAlertSeverity,
 	signal?: AbortSignal,
 ): Promise<PagedResultDto<AlertDto>> {
 	const { data } = await http.get<PagedResultDto<AlertDto>>("/api/alerts", {
-		params: { zoneId, page: 1, pageSize: 100, status },
+		params: { zoneId, page: 1, pageSize: 100, status, severity },
 		signal,
 	});
 	return data;
+}
+
+export async function updateZoneAlertStatus(
+	alertId: string,
+	status: ZoneAlertStatus,
+): Promise<ZoneAlert> {
+	const { data } = await http.patch<{
+		id: string;
+		title: string;
+		severity: ApiEnum<"Info" | "Warning" | "Critical">;
+		status: ApiEnum<"Open" | "Acknowledged" | "Resolved">;
+		createdAt: string;
+		meterNumber: string;
+		zoneId: string;
+		zoneName: string;
+	}>(`/api/alerts/${encodeURIComponent(alertId)}/status`, {
+		status: toAlertStatusApiValue(status),
+	});
+	return {
+		id: data.id,
+		title: data.title,
+		severity: mapAlertSeverity(data.severity),
+		status: mapAlertStatus(data.status),
+		createdAt: data.createdAt,
+		meterNumber: data.meterNumber,
+		zoneId: data.zoneId,
+		zoneName: data.zoneName,
+	};
 }
 
 export async function getZoneSettings(
@@ -89,6 +307,18 @@ export async function getZoneSettings(
 		params: { zoneId },
 		signal,
 	});
+	return data;
+}
+
+export async function updateZoneSettings(
+	payload: UpdateZoneSettingsPayload,
+	signal?: AbortSignal,
+): Promise<ZoneSettingsDto> {
+	const { data } = await http.put<ZoneSettingsDto>(
+		"/api/settings/zone",
+		payload,
+		{ params: { zoneId: payload.zoneId }, signal },
+	);
 	return data;
 }
 

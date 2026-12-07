@@ -6,12 +6,21 @@ import type {
 } from "../types/Meter";
 import type { PagedResultDto } from "../types/common";
 
+export type ZoneMeterSortKey =
+	| "meterNumber"
+	| "ownerName"
+	| "zoneName"
+	| "status"
+	| "lastReading";
+
 export interface MeterListQuery {
 	zoneId: string;
 	page: number;
 	pageSize: number;
 	search?: string;
 	status?: MeterStatusFilter;
+	sortBy?: ZoneMeterSortKey;
+	sortDir?: "asc" | "desc";
 }
 
 export async function getMeters(
@@ -27,6 +36,8 @@ export async function getMeters(
 				pageSize: query.pageSize,
 				search: query.search?.trim() || undefined,
 				status: query.status,
+				sortBy: query.sortBy,
+				sortDir: query.sortDir,
 			},
 			signal,
 		},

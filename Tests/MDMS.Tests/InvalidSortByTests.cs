@@ -22,7 +22,7 @@ public sealed class InvalidSortByTests
             .Options;
         await using var dbContext = new ApplicationDbContext(options);
         var queries = new MeterQueries(dbContext, new TestCurrentUser(Role.Enterprise));
-        var controller = new MetersController(queries, new TestResourceAccessService());
+        var controller = new MetersController(queries, null!, null!, new TestResourceAccessService());
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Path = "/api/meters";
         httpContext.Response.Body = new MemoryStream();

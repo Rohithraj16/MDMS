@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Enums;
+using MDMS.Domain.Enums;
 
 namespace MDMS.Application.Zones;
 
@@ -13,4 +13,11 @@ public sealed record ZoneDto(
     string? AdminName,
     int TotalMeters,
     ZoneStatus Status,
-    uint Version);
+    uint Version,
+    Guid? AdminUserId = null);
+
+public sealed record ZoneSummaryDto(
+    int TotalZones,
+    int ActiveZones,
+    int InactiveZones,
+    int TotalMeters);

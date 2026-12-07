@@ -24,5 +24,7 @@ export interface NotificationTypePreferenceDto {
 
 export interface NotificationPreferencesDto {
 	userId: string;
+	emailEnabled?: boolean;
+	smsEnabled?: boolean;
 	preferences: NotificationTypePreferenceDto[];
 }

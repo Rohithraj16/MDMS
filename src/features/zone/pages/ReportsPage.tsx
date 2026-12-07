@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
 import { getMeters } from "../services/metersApi";
-import { getZoneTrend } from "../services/zoneApi";
+import {
+	exportZoneReportCsv,
+	exportZoneReportPdf,
+	getZoneTrend,
+} from "../services/zoneApi";
 import type { MeterListItemDto } from "../types/Meter";
 import type { PagedResultDto } from "../types/common";
 import type { MeterUsageSummaryDto, ZoneTrendDto } from "../types/Zone";
@@ -44,6 +49,7 @@ const meterColumns: DataTableColumn<MeterUsageSummaryDto>[] = [
 ];
 
 export default function ReportsPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const zoneId = useActiveZoneId();
 	const [metersResult, setMetersResult] = useState<{
 		zoneId: string;
@@ -62,6 +68,7 @@ export default function ReportsPage() {
 		data?: ZoneTrendDto;
 		error?: string;
 	}>({ key: "" });
+	const [downloading, setDownloading] = useState(false);
 
 	useEffect(() => {
 		if (!zoneId) return;
@@ -116,11 +123,47 @@ export default function ReportsPage() {
 		return () => controller.abort();
 	}, [fromDate, meterId, reportKey, toDate, zoneId]);
 
+	async function handleExport(format: "csv" | "pdf") {
+		if (!zoneId || !fromDate || !toDate || rangeError) return;
+		setDownloading(true);
+		try {
+			if (format === "csv") {
+				await exportZoneReportCsv(zoneId, fromDate, toDate, meterId || undefined);
+				toastSuccess("Zone consumption report CSV downloaded.");
+			} else {
+				await exportZoneReportPdf(zoneId, fromDate, toDate, meterId || undefined);
+				toastSuccess("Zone consumption report PDF downloaded.");
+			}
+		} catch (error: unknown) {
+			toastError(getErrorMessage(error));
+		} finally {
+			setDownloading(false);
+		}
+	}
+
 	return (
 		<section className="zone-reports">
 			<PageHeader
 				title="Zone Reports & Analytics"
 				subtitle="Explore meter consumption and usage trends for your assigned zone."
+				actions={
+					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+						<button
+							type="button"
+							disabled={!report || isLoadingReport || downloading}
+							onClick={() => void handleExport("csv")}
+						>
+							Export CSV
+						</button>
+						<button
+							type="button"
+							disabled={!report || isLoadingReport || downloading}
+							onClick={() => void handleExport("pdf")}
+						>
+							Download PDF
+						</button>
+					</div>
+				}
 			/>
 
 			{!zoneId && (
@@ -218,9 +261,7 @@ export default function ReportsPage() {
 						)}
 					</section>
 				</>
-			) : rangeError || reportError ? null : (
-				<p className="zone-reports__state" role="status">Select a date range to view a report.</p>
-			)}
+			) : null}
 		</section>
 	);
 }

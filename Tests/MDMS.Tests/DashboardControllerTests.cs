@@ -37,7 +37,7 @@ public sealed class DashboardControllerTests
             }
         };
 
-        var result = await controller.GetEnterprise(CancellationToken.None);
+        var result = await controller.GetEnterprise(null, CancellationToken.None);
 
         Assert.Same(expected, Assert.IsType<OkObjectResult>(result.Result).Value);
     }
@@ -47,6 +47,20 @@ public sealed class DashboardControllerTests
         public Task<EnterpriseDashboardDto> GetEnterpriseAsync(
             CancellationToken cancellationToken = default) =>
             Task.FromResult(enterprise);
+
+        public Task<EnterpriseDashboardDto> GetEnterpriseAsync(
+            ConsumptionRange range,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(enterprise);
+
+        public Task<IReadOnlyList<EnterpriseMapZoneDto>> GetEnterpriseMapAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<EnterpriseMapZoneDto>>([]);
+
+        public Task<DateOnly?> GetZoneDataThroughAsync(
+            Guid zoneId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<DateOnly?>(null);
 
         public Task<EndUserDashboardDto?> GetEndUserAsync(
             Guid userId,

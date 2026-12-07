@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import DataTable, { type DataTableColumn } from "../../../shared/components/DataTable";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
-import { getZoneAlerts } from "../services/zoneApi";
+import { getZoneAlerts, updateZoneAlertStatus, type ZoneAlertSeverity } from "../services/zoneApi";
 import type {
 	AlertDto,
 	AlertSeverity,
@@ -15,6 +16,7 @@ import type {
 import "./AlertsPage.css";
 
 type AlertFilter = "all" | AlertStatusFilter;
+type SeverityFilter = "all" | ZoneAlertSeverity;
 
 const alertTabs: TabItem<AlertFilter>[] = [
 	{ value: "all", label: "All alerts" },
@@ -35,52 +37,20 @@ const statusLabels: Record<AlertStatus, string> = {
 	2: "Resolved",
 };
 
-const columns: DataTableColumn<AlertDto>[] = [
-	{ key: "id", header: "Alert ID" },
-	{ key: "title", header: "Alert" },
-	{ key: "meterNumber", header: "Meter" },
-	{
-		key: "severity",
-		header: "Severity",
-		render: (alert) => (
-			<StatusBadge
-				label={severityLabels[alert.severity]}
-				tone={
-					alert.severity === 2
-						? "danger"
-						: alert.severity === 1
-							? "warning"
-							: "neutral"
-				}
-			/>
-		),
-	},
-	{
-		key: "status",
-		header: "Status",
-		render: (alert) => (
-			<StatusBadge
-				label={statusLabels[alert.status]}
-				tone={alert.status === 2 ? "success" : "warning"}
-			/>
-		),
-	},
-	{
-		key: "createdAt",
-		header: "Date",
-		render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
-	},
-];
-
 export default function AlertsPage() {
+	const { error: toastError, success: toastSuccess } = useToast();
 	const zoneId = useActiveZoneId();
 	const [filter, setFilter] = useState<AlertFilter>("all");
+	const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+	const [busyId, setBusyId] = useState<string | null>(null);
+	const [refreshKey, setRefreshKey] = useState(0);
 	const [alertsResult, setAlertsResult] = useState<{
 		key: string;
 		data?: AlertDto[];
 		error?: string;
 	}>({ key: "" });
-	const requestKey = `${zoneId ?? ""}:${filter}`;
+
+	const requestKey = `${zoneId ?? ""}:${filter}:${severityFilter}:${refreshKey}`;
 	const isCurrentRequest = alertsResult.key === requestKey;
 	const alerts = isCurrentRequest ? (alertsResult.data ?? []) : [];
 	const isLoading = Boolean(zoneId) && !isCurrentRequest;
@@ -96,6 +66,7 @@ export default function AlertsPage() {
 		getZoneAlerts(
 			zoneId,
 			filter === "all" ? undefined : filter,
+			severityFilter === "all" ? undefined : severityFilter,
 			controller.signal,
 		)
 			.then((result) => {
@@ -112,35 +83,151 @@ export default function AlertsPage() {
 				}
 			});
 		return () => controller.abort();
-	}, [filter, requestKey, zoneId]);
+	}, [filter, requestKey, severityFilter, zoneId]);
+
+	const handleStatusChange = useCallback(
+		async (alert: AlertDto, nextStatus: AlertStatusFilter) => {
+			setBusyId(alert.id);
+			try {
+				await updateZoneAlertStatus(alert.id, nextStatus);
+				toastSuccess(`Alert for ${alert.meterNumber} marked as ${nextStatus}.`);
+				setRefreshKey((k) => k + 1);
+			} catch (err: unknown) {
+				toastError(getErrorMessage(err));
+			} finally {
+				setBusyId(null);
+			}
+		},
+		[toastError, toastSuccess],
+	);
+
+	const columns = useMemo<DataTableColumn<AlertDto>[]>(
+		() => [
+			{ key: "title", header: "Alert" },
+			{ key: "meterNumber", header: "Meter" },
+			{
+				key: "severity",
+				header: "Severity",
+				render: (alert) => (
+					<StatusBadge
+						label={severityLabels[alert.severity]}
+						tone={
+							alert.severity === 2
+								? "danger"
+								: alert.severity === 1
+									? "warning"
+									: "neutral"
+						}
+					/>
+				),
+			},
+			{
+				key: "status",
+				header: "Status",
+				render: (alert) => (
+					<StatusBadge
+						label={statusLabels[alert.status]}
+						tone={alert.status === 2 ? "success" : "warning"}
+					/>
+				),
+			},
+			{
+				key: "createdAt",
+				header: "Date",
+				render: (alert) => new Date(alert.createdAt).toLocaleString("en-IN"),
+			},
+			{
+				key: "id",
+				header: "Action",
+				sortable: false,
+				render: (alert) => {
+					const disabled = busyId === alert.id;
+					return (
+						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+							{alert.status !== 1 && (
+								<button
+									type="button"
+									disabled={disabled}
+									onClick={() => void handleStatusChange(alert, "Acknowledged")}
+								>
+									Acknowledge
+								</button>
+							)}
+							{alert.status !== 2 && (
+								<button
+									type="button"
+									disabled={disabled}
+									onClick={() => void handleStatusChange(alert, "Resolved")}
+								>
+									Resolve
+								</button>
+							)}
+							{alert.status === 2 && (
+								<button
+									type="button"
+									disabled={disabled}
+									onClick={() => void handleStatusChange(alert, "Open")}
+								>
+									Reopen
+								</button>
+							)}
+						</div>
+					);
+				},
+			},
+		],
+		[busyId, handleStatusChange],
+	);
 
 	return (
 		<section className="zone-alerts">
 			<PageHeader
 				title="Zone Alerts"
-				subtitle="Review alerts raised by meters in your assigned zone."
+				subtitle="Review and manage alerts raised by meters in your assigned zone."
+				actions={
+					<label className="zone-alerts__zone-picker">
+						<span>Severity</span>
+						<select
+							aria-label="Filter by severity"
+							value={severityFilter}
+							onChange={(event) =>
+								setSeverityFilter(event.target.value as SeverityFilter)
+							}
+						>
+							<option value="all">All Severities</option>
+							<option value="Critical">Critical</option>
+							<option value="Warning">Warning</option>
+							<option value="Info">Info</option>
+						</select>
+					</label>
+				}
 			/>
+
 			<Tabs
 				items={alertTabs}
 				value={filter}
 				onChange={setFilter}
 				ariaLabel="Filter alerts by status"
 			/>
+
 			{isLoading ? (
-				<p className="zone-alerts__state" role="status">Loading alerts…</p>
+				<p role="status">Loading alerts…</p>
 			) : error ? (
-				<p className="zone-alerts__error" role="alert">{error}</p>
-			) : alerts.length === 0 ? (
-				<p className="zone-alerts__state">No alerts found for this status.</p>
-			) : (
-				<div className="zone-alerts__table">
-					<DataTable
-						data={alerts}
-						columns={columns}
-						getRowKey={(alert) => alert.id}
-						pageSize={10}
-					/>
+				<div role="alert">
+					<span>{error}</span>{" "}
+					{zoneId && (
+						<button type="button" onClick={() => setRefreshKey((k) => k + 1)}>
+							Try again
+						</button>
+					)}
 				</div>
+			) : (
+				<DataTable
+					data={alerts}
+					columns={columns}
+					getRowKey={(alert) => alert.id}
+					pageSize={10}
+				/>
 			)}
 		</section>
 	);

@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { ConfirmDialog } from "../../../components/common";
+import { useToast } from "../../../components/common/ToastContext";
+import { useAuth } from "../../../context";
+import { getErrorMessage } from "../../../services/http";
+import { AnalyticsDoughnutChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import Tabs from "../../../shared/components/Tabs";
-import { AnalyticsDoughnutChart } from "../../../shared/components/AnalyticsCharts";
+import {
+  bulkDeactivateUsers,
+  type BulkDeactivateUsersResponse,
+} from "../../zone/services/zoneApi";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
@@ -34,50 +42,14 @@ const statusLabel: Record<UserStatus, string> = {
   1: "Inactive",
 };
 
-const columns: EnterpriseDataTableColumn<UserListItemDto>[] = [
-  {
-    key: "id",
-    header: "User ID",
-    render: (user) => <strong className="users-id">{user.id}</strong>,
-  },
-  {
-    key: "name",
-    header: "User",
-    sortBy: "name",
-    render: (user) => (
-      <div className="users-name-cell">
-        <span className="users-avatar">{user.name.charAt(0).toUpperCase()}</span>
-        <strong>{user.name}</strong>
-      </div>
-    ),
-  },
-  { key: "email", header: "Email", sortBy: "email" },
-  {
-    key: "role",
-    header: "Role",
-    sortBy: "role",
-    render: (user) => <span className="users-role">{roleLabel[user.role]}</span>,
-  },
-  {
-    key: "zoneName",
-    header: "Zone",
-    sortBy: "zoneName",
-    render: (user) => user.zoneName ?? "All zones",
-  },
-  {
-    key: "status",
-    header: "Status",
-    sortBy: "status",
-    render: (user) => (
-      <StatusBadge
-        label={statusLabel[user.status]}
-        tone={user.status === 0 ? "active" : "inactive"}
-      />
-    ),
-  },
+const tabs: { value: UserTab; label: string }[] = [
+  { value: "admins", label: "Admins" },
+  { value: "consumers", label: "Consumers" },
 ];
 
 export default function UsersPage() {
+  const { user: currentUser } = useAuth();
+  const { error: toastError, success: toastSuccess } = useToast();
   const [activeTab, setActiveTab] = useState<UserTab>("admins");
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [status, setStatus] = useState<"" | UserStatusFilter>("");
@@ -85,11 +57,16 @@ export default function UsersPage() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [isConfirmBulkOpen, setIsConfirmBulkOpen] = useState(false);
+  const [singleTarget, setSingleTarget] = useState<UserListItemDto | null>(null);
+  const [isBulkSaving, setIsBulkSaving] = useState(false);
+  const [bulkSummary, setBulkSummary] = useState<BulkDeactivateUsersResponse | null>(null);
 
   const roleFilter =
     activeTab === "admins"
-      ? ["Enterprise", "ZoneAdmin"] as const
-      : ["EndUser"] as const;
+      ? (["Enterprise", "ZoneAdmin"] as const)
+      : (["EndUser"] as const);
   const requestKey = JSON.stringify([
     activeTab,
     status,
@@ -119,16 +96,141 @@ export default function UsersPage() {
 
   const summary = summaryRequest.data;
 
-  const tabs = [
-    { value: "admins" as const, label: "Admins" },
-    { value: "consumers" as const, label: "Consumers" },
-  ];
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const deactivateIds = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      setIsBulkSaving(true);
+      try {
+        const res = await bulkDeactivateUsers(ids);
+        setBulkSummary(res);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          ids.forEach((id) => next.delete(id));
+          return next;
+        });
+        setIsConfirmBulkOpen(false);
+        setSingleTarget(null);
+        usersRequest.retry();
+        summaryRequest.retry();
+        toastSuccess(
+          `Deactivated ${res.deactivatedCount} user(s)` +
+            (res.alreadyDeactivatedCount > 0 ? `, ${res.alreadyDeactivatedCount} already inactive` : "") +
+            (res.failedCount > 0 ? `, ${res.failedCount} failed` : ""),
+        );
+      } catch (err: unknown) {
+        toastError(getErrorMessage(err));
+      } finally {
+        setIsBulkSaving(false);
+      }
+    },
+    [summaryRequest, toastError, toastSuccess, usersRequest],
+  );
+
+  const columns = useMemo<EnterpriseDataTableColumn<UserListItemDto>[]>(
+    () => [
+      {
+        key: "id",
+        id: "select",
+        header: "Select",
+        render: (u) => {
+          const isSelf = currentUser?.id === u.id;
+          const canDeactivate = u.status === 0 && !isSelf;
+          return (
+            <input
+              type="checkbox"
+              aria-label={`Select ${u.name}`}
+              disabled={!canDeactivate}
+              checked={canDeactivate && selectedIds.has(u.id)}
+              onChange={() => canDeactivate && toggleSelect(u.id)}
+            />
+          );
+        },
+      },
+      {
+        key: "name",
+        header: "User",
+        sortBy: "name",
+        render: (user) => (
+          <div className="users-name-cell">
+            <span className="users-avatar">{user.name.charAt(0).toUpperCase()}</span>
+            <strong>{user.name}</strong>
+          </div>
+        ),
+      },
+      { key: "email", header: "Email", sortBy: "email" },
+      {
+        key: "role",
+        header: "Role",
+        sortBy: "role",
+        render: (user) => <span className="users-role">{roleLabel[user.role]}</span>,
+      },
+      {
+        key: "zoneName",
+        header: "Zone",
+        sortBy: "zoneName",
+        render: (user) => user.zoneName ?? "All zones",
+      },
+      {
+        key: "status",
+        header: "Status",
+        sortBy: "status",
+        render: (user) => (
+          <StatusBadge
+            label={statusLabel[user.status]}
+            tone={user.status === 0 ? "active" : "inactive"}
+          />
+        ),
+      },
+      {
+        key: "id",
+        id: "action",
+        header: "Action",
+        render: (user) => {
+          if (user.status !== 0) {
+            return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Deactivated</span>;
+          }
+          if (currentUser?.id === user.id) {
+            return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Current user</span>;
+          }
+          return (
+            <button
+              type="button"
+              className="zones-inline-btn"
+              disabled={isBulkSaving}
+              onClick={() => setSingleTarget(user)}
+            >
+              Deactivate
+            </button>
+          );
+        },
+      },
+    ],
+    [currentUser?.id, isBulkSaving, selectedIds, toggleSelect],
+  );
 
   return (
     <main className="users-page">
       <PageHeader
         title="User & Role Management"
         subtitle="Monitor enterprise administrators, zone administrators and consumers."
+        actions={
+          <button
+            type="button"
+            disabled={selectedIds.size === 0 || isBulkSaving}
+            onClick={() => setIsConfirmBulkOpen(true)}
+          >
+            Deactivate Selected ({selectedIds.size})
+          </button>
+        }
       />
 
       <section className="users-stats" aria-label="User summary">
@@ -195,26 +297,25 @@ export default function UsersPage() {
         )}
       </section>
 
-      <section className="users-table-panel">
+      {bulkSummary && (
+        <div role="status" style={{ padding: "12px", borderRadius: "8px", background: "var(--surface-muted)", marginBottom: "14px" }}>
+          <strong>Bulk Deactivation:</strong> {bulkSummary.deactivatedCount} deactivated,{" "}
+          {bulkSummary.alreadyDeactivatedCount} already inactive, {bulkSummary.failedCount} failed.
+        </div>
+      )}
+
+      <section className="users-table-panel" aria-label="User directory">
         <div className="users-table-heading">
           <div>
             <h2>Enterprise Users</h2>
-            <p>Search, filter, sort and page using server-side queries.</p>
+            <p>Search, filter, sort and page through administrators and consumers.</p>
           </div>
-          <label className="users-status-filter">
-            <span>Status</span>
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as "" | UserStatusFilter);
-                setPage(1);
-              }}
-            >
-              <option value="">All statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </label>
+          {usersRequest.data && (
+            <span className="users-record-count">
+              {usersRequest.data.totalCount.toLocaleString("en-IN")}{" "}
+              {activeTab === "admins" ? "administrators" : "consumers"}
+            </span>
+          )}
         </div>
 
         <Tabs
@@ -225,57 +326,159 @@ export default function UsersPage() {
             setStatus("");
             setSearch("");
             setPage(1);
+            setSelectedIds(new Set());
           }}
           ariaLabel="User role categories"
         />
 
-        <label>
-          Search users
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
+        <div className="users-toolbar" role="region" aria-label="User search and filter controls">
+          <div className="users-toolbar__filters">
+            <div className="users-search-box">
+              <svg
+                className="users-search-box__icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="5.75" />
+                <path d="M13.5 13.5 17 17" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                className="users-search-box__input"
+                aria-label="Search users by name, email or zone"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search by name, email or zone..."
+              />
+            </div>
+
+            <label className="users-status-filter">
+              <span>Status</span>
+              <select
+                aria-label="Filter users by status"
+                value={status}
+                onChange={(event) => {
+                  setStatus(event.target.value as "" | UserStatusFilter);
+                  setPage(1);
+                }}
+              >
+                <option value="">All statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </label>
+          </div>
+
+          {(search.trim() !== "" || status !== "") && (
+            <button
+              type="button"
+              className="users-clear-btn"
+              onClick={() => {
+                setSearch("");
+                setStatus("");
+                setPage(1);
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
 
         {usersRequest.isLoading ? (
-          <p role="status">Loading users…</p>
+          <div className="users-state-box" role="status">
+            <span>Loading {activeTab === "admins" ? "administrators" : "consumers"}…</span>
+          </div>
         ) : usersRequest.error ? (
-          <div role="alert">
-            <p>{usersRequest.error}</p>
-            <button type="button" onClick={usersRequest.retry}>Try again</button>
+          <div className="users-state-box users-state-box--error" role="alert">
+            <span>{usersRequest.error}</span>
+            <button type="button" className="zones-inline-btn" onClick={usersRequest.retry}>
+              Try again
+            </button>
           </div>
         ) : usersRequest.data ? (
           <div className="users-table-content">
-            <div className="users-tab-description">
-              <strong>{activeTab === "admins" ? "Administrators" : "Consumers"}</strong>
-              <span>{usersRequest.data.totalCount.toLocaleString("en-IN")} records</span>
-            </div>
-            <EnterpriseDataTable
-              data={usersRequest.data.items}
-              columns={columns}
-              getRowKey={(user) => user.id}
-              page={page}
-              pageSize={PAGE_SIZE}
-              totalCount={usersRequest.data.totalCount}
-              sortBy={sortBy}
-              sortDir={sortDir}
-              isLoading={usersRequest.isLoading}
-              onPageChange={setPage}
-              onSortChange={(nextSortBy, nextSortDir) => {
-                setSortBy(nextSortBy);
-                setSortDir(nextSortDir);
-                setPage(1);
-              }}
-            />
+            {usersRequest.data.items.length === 0 ? (
+              <div className="users-empty-state" role="status">
+                <strong>
+                  No {activeTab === "admins" ? "administrators" : "consumers"} found
+                </strong>
+                <p>
+                  {search.trim()
+                    ? `No results match "${search.trim()}"${status ? ` with status ${status}` : ""}. Try searching by full name or email.`
+                    : `No ${activeTab === "admins" ? "administrators" : "consumers"} match the selected filter.`}
+                </p>
+                {(search.trim() !== "" || status !== "") && (
+                  <button
+                    type="button"
+                    className="zones-inline-btn"
+                    onClick={() => {
+                      setSearch("");
+                      setStatus("");
+                      setPage(1);
+                    }}
+                  >
+                    Clear search &amp; filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <EnterpriseDataTable
+                data={usersRequest.data.items}
+                columns={columns}
+                getRowKey={(user) => user.id}
+                page={page}
+                pageSize={PAGE_SIZE}
+                totalCount={usersRequest.data.totalCount}
+                sortBy={sortBy}
+                sortDir={sortDir}
+                isLoading={usersRequest.isLoading}
+                onPageChange={setPage}
+                onSortChange={(nextSortBy, nextSortDir) => {
+                  setSortBy(nextSortBy);
+                  setSortDir(nextSortDir);
+                  setPage(1);
+                }}
+              />
+            )}
           </div>
         ) : (
-          <p role="status">No user data is available.</p>
+          <div className="users-state-box" role="status">
+            <span>No user data is available.</span>
+          </div>
         )}
       </section>
+
+      <ConfirmDialog
+        isOpen={Boolean(singleTarget)}
+        title={`Deactivate "${singleTarget?.name}"?`}
+        message={`Deactivating ${singleTarget?.email} prevents them from signing in to MDMS.`}
+        confirmText="Deactivate"
+        loadingText="Deactivating…"
+        loading={isBulkSaving}
+        onCancel={() => {
+          if (!isBulkSaving) setSingleTarget(null);
+        }}
+        onConfirm={() => {
+          if (singleTarget) void deactivateIds([singleTarget.id]);
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={isConfirmBulkOpen}
+        title="Deactivate selected users?"
+        message={`You are about to deactivate ${selectedIds.size} selected user account(s).`}
+        confirmText="Deactivate"
+        loadingText="Deactivating…"
+        loading={isBulkSaving}
+        onCancel={() => setIsConfirmBulkOpen(false)}
+        onConfirm={() => void deactivateIds(Array.from(selectedIds))}
+      />
     </main>
   );
 }

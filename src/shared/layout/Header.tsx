@@ -14,6 +14,7 @@ export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 	const navigate = useNavigate();
 	const { user, logout } = useAuth();
 	const { session: devSession, clearSession: clearDevSession } = useDevSession();
+
 	const devRoleLabels = {
 		"end-user": ROLE_LABELS.EndUser,
 		zone: ROLE_LABELS.ZoneAdmin,
@@ -24,6 +25,14 @@ export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 		: user
 			? ROLE_LABELS[user.role]
 			: null;
+
+	const displayName = user?.name || (devSession ? devRoleLabels[devSession.role] : "Account");
+	const initials = displayName
+		.split(/\s+/)
+		.filter(Boolean)
+		.slice(0, 2)
+		.map((part) => part[0]?.toUpperCase() ?? "")
+		.join("") || "U";
 
 	return (
 		<header className="app-header">
@@ -36,12 +45,17 @@ export default function Header({ menuOpen, onToggleMenu }: HeaderProps) {
 			>
 				☰
 			</button>
-			<span className="app-header__title">Meter Data Management System</span>
+			<div className="app-header__title-group">
+				<span className="app-header__title">Meter Data Management System</span>
+			</div>
 			<div className="app-header__right">
 				{roleLabel && <span className="app-header__badge">{roleLabel}</span>}
 				<ThemeToggle />
 				<NotificationBell />
-				<Link to="/profile">Profile</Link>
+				<Link to="/profile" className="app-header__profile-link" aria-label={`Open profile for ${displayName}`}>
+					<span className="app-header__avatar" aria-hidden="true">{initials}</span>
+					<span className="app-header__profile-name">{displayName}</span>
+				</Link>
 				<button
 					type="button"
 					className="app-header__logout"

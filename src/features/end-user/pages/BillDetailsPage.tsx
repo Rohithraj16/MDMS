@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge from "../../../shared/components/StatusBadge";
-import { getBillDetails } from "../services/billingApi";
+import { downloadBillPdf, getBillDetails } from "../services/billingApi";
 import type { BillDetailsDto, BillStatus } from "../types/billing";
 import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
 import "./BillDetailsPage.css";
@@ -24,6 +25,8 @@ const statusLabel: Record<BillStatus, string> = {
 export default function BillDetailsPage() {
 	const userId = useActiveCustomerId();
 	const { billId = "" } = useParams();
+	const { error: toastError, success: toastSuccess } = useToast();
+	const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 	const [requestState, setRequestState] = useState<{
 		key: string;
 		details: BillDetailsDto | null;
@@ -68,6 +71,19 @@ export default function BillDetailsPage() {
 		return () => controller.abort();
 	}, [billId, requestKey, userId]);
 
+	async function handleDownloadPdf() {
+		if (!billId) return;
+		setIsDownloadingPdf(true);
+		try {
+			await downloadBillPdf(billId);
+			toastSuccess("Bill PDF downloaded.");
+		} catch (err: unknown) {
+			toastError(getErrorMessage(err));
+		} finally {
+			setIsDownloadingPdf(false);
+		}
+	}
+
 	if (loading) return <p role="status" className="bill-details-state">Loading bill details…</p>;
 	if (error || !details) return (
 		<section className="bill-details-page">
@@ -82,7 +98,21 @@ export default function BillDetailsPage() {
 		<section className="bill-details-page">
 			<div className="no-print"><PageHeader
 				title={`Bill for ${new Date(`${bill.billingMonth}T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}`}
-				actions={<button className="bill-print-button" type="button" onClick={() => window.print()}>Print bill</button>}
+				actions={
+					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+						<button
+							className="bill-print-button"
+							type="button"
+							onClick={() => void handleDownloadPdf()}
+							disabled={isDownloadingPdf}
+						>
+							{isDownloadingPdf ? "Generating PDF…" : "Download PDF"}
+						</button>
+						<button className="bill-print-button" type="button" onClick={() => window.print()}>
+							Print bill
+						</button>
+					</div>
+				}
 			/></div>
 			<div className="bill-summary">
 				<div><span>Billing period</span><strong>{new Date(`${bill.billingMonth}T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong></div>

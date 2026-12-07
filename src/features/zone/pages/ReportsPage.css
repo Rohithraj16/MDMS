@@ -121,7 +121,7 @@
 .zone-reports__error {
 	margin: 0;
 	padding: 12px 14px;
-	border: 1px solid #fecaca;
+	border: 1px solid var(--danger-border);
 	border-radius: 8px;
 	background: var(--danger-background);
 	color: var(--danger-text);

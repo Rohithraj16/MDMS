@@ -18,9 +18,22 @@ public interface IDashboardQueries
     Task<EnterpriseDashboardDto> GetEnterpriseAsync(
         CancellationToken cancellationToken = default);
 
+    /// <summary>Returns total consumption per zone for the requested range.</summary>
+    Task<EnterpriseDashboardDto> GetEnterpriseAsync(
+        ConsumptionRange range,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Returns persisted zone map markers with customer, consumption, and critical alert metrics.</summary>
+    Task<IReadOnlyList<EnterpriseMapZoneDto>> GetEnterpriseMapAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Returns the latest UTC reading date for the requested zone.</summary>
+    Task<DateOnly?> GetZoneDataThroughAsync(
+        Guid zoneId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
-    /// Groups measured usage into the requested calendar range. Buckets with no recorded
-    /// readings are omitted rather than filled with fabricated zero values.
+    /// Groups measured usage into the requested calendar range, returning zero for empty intervals.
     /// </summary>
     Task<IReadOnlyList<ConsumptionPointDto>?> GetConsumptionAsync(
         ConsumptionScope scope,

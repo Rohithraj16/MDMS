@@ -1,3 +1,4 @@
+using System.Globalization;
 using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Bills;
@@ -11,7 +12,10 @@ namespace MDMS.API.Controllers;
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
 [Route("api/bills")]
-public sealed class BillsController(IBillQueries billQueries, ICurrentUserService currentUser) : ControllerBase
+public sealed class BillsController(
+    IBillQueries billQueries,
+    ICurrentUserService currentUser,
+    TimeProvider timeProvider) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<BillListItemDto>), StatusCodes.Status200OK)]
@@ -62,6 +66,48 @@ public sealed class BillsController(IBillQueries billQueries, ICurrentUserServic
 
         var bill = await billQueries.GetByIdAsync(id, currentUser.UserId.Value, cancellationToken);
         return bill is null ? NotFoundProblem(id) : Ok(bill);
+    }
+
+    [HttpGet("{id:guid}/pdf")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DownloadPdf(Guid id, CancellationToken cancellationToken)
+    {
+        if (!currentUser.UserId.HasValue)
+            return NotFoundProblem(id);
+
+        var bill = await billQueries.GetByIdAsync(id, currentUser.UserId.Value, cancellationToken);
+        if (bill is null)
+            return NotFoundProblem(id);
+
+        var doc = new SimplePdfDocument(
+            "Electricity Bill Statement",
+            $"Bill ID: {bill.Id}",
+            bill.BillingMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+            timeProvider.GetUtcNow());
+        doc.AddKeyValue("Billing Month", bill.BillingMonth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        doc.AddKeyValue("Due Date", bill.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        doc.AddKeyValue("Status", bill.Status.ToString());
+        doc.AddKeyValue("Total Units (kWh)", bill.UnitsKwh.ToString("0.###", CultureInfo.InvariantCulture));
+        doc.AddKeyValue("Total Amount", $"INR {bill.Amount.ToString("0.00", CultureInfo.InvariantCulture)}");
+        if (bill.PaidOn.HasValue)
+        {
+            doc.AddKeyValue("Paid On (UTC)", bill.PaidOn.Value.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        doc.AddSectionHeading("Daily Readings and Charges");
+        doc.AddTable(
+            ["Date", "Reading (kWh)", "Consumption (kWh)", "Cost (INR)"],
+            [120, 130, 140, 110],
+            bill.Days.Select(d => new[]
+            {
+                d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                d.Reading.ToString("0.###", CultureInfo.InvariantCulture),
+                d.Consumption.ToString("0.###", CultureInfo.InvariantCulture),
+                d.Cost.ToString("0.00", CultureInfo.InvariantCulture)
+            }));
+
+        return File(doc.ToBytes(), "application/pdf", $"bill-{bill.BillingMonth:yyyy-MM}.pdf");
     }
 
     private BadRequestObjectResult BadRequestProblem(string detail) =>

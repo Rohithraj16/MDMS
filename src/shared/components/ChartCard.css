@@ -2,11 +2,11 @@
 .chart-card {
   width: 100%;
   min-width: 0;
-  padding: 20px;
+  padding: 22px;
   background: var(--surface-background);
-  border: 1px solid var(--border-color, #e5e7eb);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 5%);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow-xs);
 }
 
 .chart-card__header {

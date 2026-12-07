@@ -9,7 +9,11 @@ import {
 	updateProfile as saveProfile,
 } from "../../services/authService";
 import { getErrorMessage } from "../../services/http";
-import { getNotificationPreferences } from "../../services/settingsService";
+import {
+	getNotificationPreferences,
+	updateNotificationPreferences,
+	type NotificationTypePreferenceDto,
+} from "../../services/notificationsService";
 import { validateConfirm, validateEmail, validatePassword } from "../../features/auth/utils/validators";
 import type {
 	NotificationPreferencesDto,
@@ -60,6 +64,10 @@ export default function ProfilePage() {
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
+	const [emailAlerts, setEmailAlerts] = useState(true);
+	const [smsAlerts, setSmsAlerts] = useState(false);
+	const [editablePreferences, setEditablePreferences] = useState<NotificationTypePreferenceDto[]>([]);
+	const [feedback, setFeedback] = useState("");
 	const [errors, setErrors] = useState<ProfileFormErrors>(emptyErrors);
 	const [submitError, setSubmitError] = useState("");
 	const [profileLoadError, setProfileLoadError] = useState("");
@@ -91,7 +99,6 @@ export default function ProfilePage() {
 
 	useEffect(() => {
 		let isActive = true;
-
 		void getProfile()
 			.then((profile) => {
 				if (!isActive) return;
@@ -109,7 +116,9 @@ export default function ProfilePage() {
 				toastError(message);
 			})
 			.finally(() => {
-				if (isActive) setIsLoadingProfile(false);
+				if (isActive) {
+					setIsLoadingProfile(false);
+				}
 			});
 
 		return () => {
@@ -129,6 +138,14 @@ export default function ProfilePage() {
 						key: preferencesRequestKey,
 						data: result,
 					});
+					setEmailAlerts(result.emailEnabled ?? true);
+					setSmsAlerts(result.smsEnabled ?? false);
+					setEditablePreferences(
+						result.preferences.map((pref) => ({
+							type: pref.type,
+							isEnabled: pref.isEnabled,
+						})),
+					);
 				}
 			})
 			.catch((error: unknown) => {
@@ -251,6 +268,36 @@ export default function ProfilePage() {
 		}
 
 		setErrors(emptyErrors);
+		setErrors(emptyErrors);
+		setFeedback("");
+		setIsSaving(true);
+		try {
+			const updated = await updateNotificationPreferences({
+				emailEnabled: emailAlerts,
+				smsEnabled: smsAlerts,
+				preferences: editablePreferences,
+			});
+			setEmailAlerts(updated.emailEnabled);
+			setSmsAlerts(updated.smsEnabled);
+			setEditablePreferences(
+				updated.preferences.map((pref) => ({
+					type: pref.type,
+					isEnabled: pref.isEnabled,
+				})),
+			);
+			setFeedback(
+				updated.smsEnabled
+					? "Notification preferences saved. SMS alerts are simulated in this environment (no SMS gateway configured)."
+					: "Notification preferences saved.",
+			);
+			toastSuccess("Notification preferences saved.");
+		} catch (error) {
+			const message = getErrorMessage(error);
+			setSubmitError(message);
+			toastError(message);
+		} finally {
+			setIsSaving(false);
+		}
 	};
 
 	return (
@@ -461,52 +508,73 @@ export default function ProfilePage() {
 								</div>
 							) : preferences ? (
 								<>
-									{preferences.preferences.length > 0 ? (
-										preferences.preferences.map(
-											(preference) => (
-												<label
-													className="profile-toggle"
-													key={preference.type}
-												>
-													<span>
-														<strong>
-															{
-																notificationTypeLabels[
-																	preference.type
-																]
-															}
-														</strong>
-													</span>
+									<label className="profile-toggle">
+										<span>
+											<strong>Email notifications</strong>
+											<small>Receive account and billing emails.</small>
+										</span>
+										<input
+											type="checkbox"
+											checked={emailAlerts}
+											onChange={(event) => setEmailAlerts(event.target.checked)}
+										/>
+										<span className="profile-toggle__track" aria-hidden="true" />
+									</label>
 
-													<input
-														type="checkbox"
-														checked={
-															preference.isEnabled
-														}
-														readOnly
-														disabled
-														aria-label={`${notificationTypeLabels[preference.type]} notifications enabled`}
-													/>
+									<label className="profile-toggle">
+										<span>
+											<strong>SMS alerts</strong>
+											<small>Simulated delivery when no SMS gateway is configured.</small>
+										</span>
+										<input
+											type="checkbox"
+											checked={smsAlerts}
+											onChange={(event) => setSmsAlerts(event.target.checked)}
+										/>
+										<span className="profile-toggle__track" aria-hidden="true" />
+									</label>
 
-													<span
-														className="profile-toggle__track"
-														aria-hidden="true"
-													/>
-												</label>
-											)
+									{editablePreferences.length > 0 ? (
+										editablePreferences.map(
+											(preference, index) => {
+												const label =
+													typeof preference.type === "string"
+														? preference.type
+														: notificationTypeLabels[preference.type as NotificationType];
+												return (
+													<label
+														className="profile-toggle"
+														key={String(preference.type)}
+													>
+														<span>
+															<strong>{label}</strong>
+														</span>
+														<input
+															type="checkbox"
+															checked={preference.isEnabled}
+															onChange={(event) => {
+																const checked = event.target.checked;
+																setEditablePreferences((prev) =>
+																	prev.map((item, idx) =>
+																		idx === index ? { ...item, isEnabled: checked } : item,
+																	),
+																);
+															}}
+															aria-label={`${label} notifications enabled`}
+														/>
+														<span
+															className="profile-toggle__track"
+															aria-hidden="true"
+														/>
+													</label>
+												);
+											},
 										)
 									) : (
 										<p className="profile-description">
-											No notification preferences are
-											configured.
+											No category notification preferences are configured.
 										</p>
 									)}
-
-									<p className="profile-description">
-										Preferences are read-only because the
-										backend currently provides no update
-										operation.
-									</p>
 								</>
 							) : (
 								<p
@@ -526,22 +594,27 @@ export default function ProfilePage() {
 						{submitError}
 					</p>
 				)}
+				{feedback && (
+					<p className="profile-success" role="status">
+						{feedback}
+					</p>
+				)}
 
-				{tab !== "notifications" && (
-					<SubmitButton
-						isSaving={isSaving}
-						className="profile-save"
-						disabled={
-							tab === "profile" &&
-							(isLoadingProfile || !!profileLoadError)
-						}
-						savingText="Saving..."
-					>
-						{tab === "security"
+				<SubmitButton
+					isSaving={isSaving}
+					className="profile-save"
+					disabled={
+						(tab === "profile" && (isLoadingProfile || !!profileLoadError)) ||
+						(tab === "notifications" && (isLoadingPreferences || Boolean(preferencesError) || !preferences))
+					}
+					savingText="Saving..."
+				>
+					{tab === "notifications"
+						? "Save preferences"
+						: tab === "security"
 							? "Update password"
 							: "Save changes"}
-					</SubmitButton>
-				)}
+				</SubmitButton>
 			</form>
 		</section>
 	);

@@ -68,6 +68,11 @@ export interface AlertDto {
 
 export interface ZoneSettingsDto {
 	highConsumption: number | null;
+	lowVoltageThresholdVolts?: number | null;
+	highVoltageThresholdVolts?: number | null;
+	emailNotificationsEnabled?: boolean | null;
+	smsNotificationsEnabled?: boolean | null;
+	inAppNotificationsEnabled?: boolean | null;
 	alertNotificationsEnabled: boolean | null;
 	defaultTariffCategory: TariffCategory | null;
 	unsupportedFields: string[];

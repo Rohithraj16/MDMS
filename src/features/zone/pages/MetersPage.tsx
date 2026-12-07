@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
+import CsvImportModal, { type CsvImportPreviewView } from "../../../shared/components/CsvImportModal";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, {
   type StatusBadgeTone,
@@ -9,7 +11,13 @@ import Tabs, { type TabItem } from "../../../shared/components/Tabs";
 import "../../../shared/components/DataTable.css";
 import AddMeterDialog from "../components/AddMeterDialog";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
-import { getMeters } from "../services/metersApi";
+import { getMeters, type ZoneMeterSortKey } from "../services/metersApi";
+import {
+  confirmMeterImport,
+  exportMetersCsv,
+  previewMeterImport,
+  type MeterImportPreviewResponse,
+} from "../services/zoneApi";
 import type {
   MeterListItemDto,
   MeterStatus,
@@ -45,24 +53,38 @@ const meterTabs: TabItem<MeterFilter>[] = [
 ];
 
 function formatLastUpdated(value: string | null): string {
-  return value
-    ? new Date(value).toLocaleString("en-IN")
-    : "—";
+  return value ? new Date(value).toLocaleString("en-IN") : "—";
 }
 
 export default function MetersPage() {
+  const { error: toastError, success: toastSuccess } = useToast();
   const zoneId = useActiveZoneId();
   const [filter, setFilter] = useState<MeterFilter>("all");
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<ZoneMeterSortKey>("meterNumber");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [metersResult, setMetersResult] = useState<{
     key: string;
     data?: PagedResultDto<MeterListItemDto>;
     error?: string;
   }>({ key: "" });
-  const [attempt, setAttempt] = useState(0);
   const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
-  const requestKey = `${zoneId ?? ""}:${filter}:${search}:${page}:${attempt}`;
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const lastPreviewRef = useRef<MeterImportPreviewResponse | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const requestKey = `${zoneId ?? ""}:${filter}:${search}:${sortBy}:${sortDir}:${page}:${refreshKey}`;
   const isCurrentRequest = metersResult.key === requestKey;
   const result = isCurrentRequest ? metersResult.data : undefined;
   const isLoading = Boolean(zoneId) && !isCurrentRequest;
@@ -73,19 +95,21 @@ export default function MetersPage() {
     : "A signed-in zone-admin account is required to load meters.";
 
   useEffect(() => {
-    if (!zoneId) {
-      return;
-    }
-
+    if (!zoneId) return;
     const controller = new AbortController();
 
-    getMeters({
-      zoneId,
-      page,
-      pageSize: PAGE_SIZE,
-      search,
-      status: filter === "all" ? undefined : filter,
-    }, controller.signal)
+    getMeters(
+      {
+        zoneId,
+        page,
+        pageSize: PAGE_SIZE,
+        search,
+        status: filter === "all" ? undefined : filter,
+        sortBy,
+        sortDir,
+      },
+      controller.signal,
+    )
       .then((data) => {
         if (!controller.signal.aborted) {
           setMetersResult({ key: requestKey, data });
@@ -101,22 +125,95 @@ export default function MetersPage() {
       });
 
     return () => controller.abort();
-  }, [filter, page, requestKey, search, zoneId]);
+  }, [filter, page, requestKey, search, sortBy, sortDir, zoneId]);
+
+  function handleSort(column: ZoneMeterSortKey) {
+    if (sortBy === column) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(column);
+      setSortDir("asc");
+    }
+    setPage(1);
+  }
+
+  async function handleExportCsv() {
+    if (!zoneId) return;
+    setIsExporting(true);
+    try {
+      await exportMetersCsv({
+        zoneId,
+        status: filter === "all" ? undefined : filter,
+        search: search || undefined,
+        sortBy,
+        sortDir,
+      });
+      toastSuccess("Meters CSV exported.");
+    } catch (error: unknown) {
+      toastError(getErrorMessage(error));
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
+  async function handlePreviewImport(file: File): Promise<CsvImportPreviewView> {
+    const preview = await previewMeterImport(file);
+    lastPreviewRef.current = preview;
+    return {
+      isValid: preview.isValid,
+      policy: preview.policy,
+      totalRows: preview.totalRows,
+      validCount: preview.validCount,
+      errorCount: preview.errorCount,
+      fileErrors: preview.fileErrors,
+      rows: preview.rows.map((r) => ({
+        rowNumber: r.rowNumber,
+        summary: `${r.meterNumber} -> ${r.customerEmail} (${r.resolvedZoneName ?? "Unresolved"})`,
+        errors: r.errors,
+        isValid: r.isValid,
+      })),
+    };
+  }
+
+  async function handleConfirmImport() {
+    if (!lastPreviewRef.current) {
+      return { succeeded: false, importedCount: 0, errors: ["Preview is missing."] };
+    }
+    return confirmMeterImport(lastPreviewRef.current);
+  }
 
   return (
     <section>
       <PageHeader
         title="Zone Meter Management"
-        subtitle="Meters loaded from the MDMS API."
+        subtitle="Meters loaded from the MDMS API with server-side filtering, sorting and pagination."
         actions={
-          <button
-            className="zone-meters__add-button"
-            type="button"
-            onClick={() => setIsAddMeterOpen(true)}
-            disabled={!zoneId}
-          >
-            Add Meter
-          </button>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              className="zone-meters__add-button"
+              type="button"
+              disabled={!zoneId || isExporting}
+              onClick={() => void handleExportCsv()}
+            >
+              {isExporting ? "Exporting…" : "Export CSV"}
+            </button>
+            <button
+              className="zone-meters__add-button"
+              type="button"
+              disabled={!zoneId}
+              onClick={() => setIsImportOpen(true)}
+            >
+              Import CSV
+            </button>
+            <button
+              className="zone-meters__add-button"
+              type="button"
+              disabled={!zoneId}
+              onClick={() => setIsAddMeterOpen(true)}
+            >
+              Add Meter
+            </button>
+          </div>
         }
       />
       <Tabs
@@ -132,12 +229,10 @@ export default function MetersPage() {
         <span>Search meters or customers</span>
         <input
           type="search"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setPage(1);
-          }}
-          placeholder="Search..."
+          aria-label="Search zone meters"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          placeholder="Search by meter number or customer..."
         />
       </label>
       {isLoading ? (
@@ -146,7 +241,7 @@ export default function MetersPage() {
         <div role="alert">
           <span>{loadError}</span>
           {zoneId && (
-            <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+            <button type="button" onClick={() => setRefreshKey((value) => value + 1)}>
               Try again
             </button>
           )}
@@ -157,11 +252,31 @@ export default function MetersPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Meter</th>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Zone</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Reading (kWh)</th>
+                  <th scope="col" aria-sort={sortBy === "meterNumber" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" className="data-table__sort-button" onClick={() => handleSort("meterNumber")}>
+                      Meter {sortBy === "meterNumber" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    </button>
+                  </th>
+                  <th scope="col" aria-sort={sortBy === "ownerName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" className="data-table__sort-button" onClick={() => handleSort("ownerName")}>
+                      Customer {sortBy === "ownerName" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    </button>
+                  </th>
+                  <th scope="col" aria-sort={sortBy === "zoneName" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" className="data-table__sort-button" onClick={() => handleSort("zoneName")}>
+                      Zone {sortBy === "zoneName" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    </button>
+                  </th>
+                  <th scope="col" aria-sort={sortBy === "status" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" className="data-table__sort-button" onClick={() => handleSort("status")}>
+                      Status {sortBy === "status" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    </button>
+                  </th>
+                  <th scope="col" aria-sort={sortBy === "lastReading" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" className="data-table__sort-button" onClick={() => handleSort("lastReading")}>
+                      Reading (kWh) {sortBy === "lastReading" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    </button>
+                  </th>
                   <th scope="col">Last updated</th>
                 </tr>
               </thead>
@@ -224,8 +339,26 @@ export default function MetersPage() {
           isOpen
           zoneId={zoneId}
           onClose={() => setIsAddMeterOpen(false)}
+          onCreated={() => {
+            setIsAddMeterOpen(false);
+            setPage(1);
+            setRefreshKey((current) => current + 1);
+          }}
         />
       )}
+      <CsvImportModal
+        isOpen={isImportOpen}
+        title="Import Meters from CSV"
+        description="Upload a CSV file to validate and preview meters before saving."
+        requiredColumnsHint="Required columns: MeterNumber, CustomerEmail. Optional: TariffCategory, Status, InitialReading, InstalledDate, ZoneName."
+        onClose={() => setIsImportOpen(false)}
+        onPreview={handlePreviewImport}
+        onConfirm={handleConfirmImport}
+        onImported={() => {
+          setPage(1);
+          setRefreshKey((current) => current + 1);
+        }}
+      />
     </section>
   );
 }

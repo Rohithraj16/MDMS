@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using MDMS.Application.Common;
 using MDMS.API.Security;
+using MDMS.Application.Common;
 using MDMS.Application.Access;
 using MDMS.Application.Dashboards;
 using MDMS.Application.Zones;
@@ -30,6 +30,13 @@ public sealed class ZonesController(
     {
         var result = await zoneQueries.GetPagedAsync(query, status, cancellationToken);
         return Ok(result);
+    }
+
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(ZoneSummaryDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ZoneSummaryDto>> GetSummary(CancellationToken cancellationToken)
+    {
+        return Ok(await zoneQueries.GetSummaryAsync(cancellationToken));
     }
 
     [HttpGet("{id:guid}")]
@@ -178,6 +185,8 @@ public sealed class ZonesController(
                 $"No dashboard data exists for zone '{id}'."));
         }
 
+        var dataThrough = await dashboardQueries.GetZoneDataThroughAsync(id, cancellationToken);
+
         return Ok(new ZoneDashboardResponseDto(
             zone.Id,
             zone.Name,
@@ -185,7 +194,7 @@ public sealed class ZonesController(
             dashboard.AverageDailyConsumptionPerActiveMeterKwh,
             dashboard.PendingAlertCount,
             parsedPeriod,
-            null,
+            dataThrough,
             consumption.Select(point =>
                 new ZoneDashboardConsumptionPointDto(point.Label, point.ValueKwh)).ToArray()));
     }
@@ -232,49 +241,49 @@ public sealed class ZonesController(
 }
 
 public sealed record CreateZoneRequest(
-    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Name,
-    [property: Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Location,
-    [property: Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Pincode,
-    [property: Required, Range(typeof(decimal), "-90", "90")]
+    [Required, Range(typeof(decimal), "-90", "90")]
     decimal? Latitude,
-    [property: Required, Range(typeof(decimal), "-180", "180")]
+    [Required, Range(typeof(decimal), "-180", "180")]
     decimal? Longitude,
-    [property: StringLength(2000)]
+    [StringLength(2000)]
     string? Description,
     ZoneAdminAssignmentRequest? Admin);
 
 public sealed record UpdateZoneRequest(
-    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Name,
-    [property: Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(300, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Location,
-    [property: Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(16, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string Pincode,
-    [property: Required, Range(typeof(decimal), "-90", "90")]
+    [Required, Range(typeof(decimal), "-90", "90")]
     decimal? Latitude,
-    [property: Required, Range(typeof(decimal), "-180", "180")]
+    [Required, Range(typeof(decimal), "-180", "180")]
     decimal? Longitude,
-    [property: StringLength(2000)]
+    [StringLength(2000)]
     string? Description,
-    [property: Required]
+    [Required]
     uint? Version);
 
 public sealed record ChangeZoneStatusRequest(
-    [property: EnumDataType(typeof(ZoneStatus))]
+    [EnumDataType(typeof(ZoneStatus))]
     ZoneStatus Status,
-    [property: Required]
+    [Required]
     uint? Version,
     bool ConfirmDeactivation,
-    [property: Range(0, int.MaxValue)]
+    [Range(0, int.MaxValue)]
     int? ExpectedAffectedMeters);
 
 public sealed record ZoneAdminAssignmentRequest(
-    [property: Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
+    [Required, StringLength(200, MinimumLength = 1), RegularExpression(@".*\S.*")]
     string FullName,
-    [property: Required, EmailAddress, StringLength(256)]
+    [Required, EmailAddress, StringLength(256)]
     string Email,
-    [property: StringLength(32)]
+    [StringLength(32)]
     string? PhoneNumber);

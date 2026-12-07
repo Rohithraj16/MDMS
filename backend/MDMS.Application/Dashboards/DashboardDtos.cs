@@ -13,7 +13,9 @@ public sealed record EndUserDashboardDto(
     DateOnly? ThisMonthBillDueDate,
     decimal OutstandingBalance,
     decimal? LastPaymentAmount,
-    DateTimeOffset? LastPaymentPaidOn);
+    DateTimeOffset? LastPaymentPaidOn,
+    int ActiveMeterCount = 0,
+    int UnreadAlertCount = 0);
 
 /// <summary>
 /// Reports monthly average daily consumption per active meter. AverageUsagePercent is
@@ -62,6 +64,15 @@ public sealed record EnterpriseDashboardDto(
     IReadOnlyList<CriticalAlertDto> RecentCriticalAlerts);
 
 public sealed record ConsumptionPointDto(string Label, decimal ValueKwh);
+
+public sealed record EnterpriseMapZoneDto(
+    Guid ZoneId,
+    string ZoneName,
+    double? Latitude,
+    double? Longitude,
+    int CustomerCount,
+    decimal CurrentMonthConsumptionKwh,
+    int CriticalAlertCount);
 
 public enum ConsumptionScope
 {

@@ -40,6 +40,29 @@ public sealed class NotificationQueries(ApplicationDbContext dbContext) : INotif
         return new PagedResult<NotificationDto>(items, totalCount, page, pageSize);
     }
 
+    public async Task<IReadOnlyList<NotificationDto>?> GetLatestAsync(
+        Guid userId,
+        int count = 5,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
+            return null;
+
+        var takeCount = Math.Clamp(count, 1, 50);
+        return await dbContext.Notifications.AsNoTracking()
+            .Where(notification => notification.UserId == userId)
+            .OrderByDescending(notification => notification.CreatedAt)
+            .ThenByDescending(notification => notification.Id)
+            .Take(takeCount)
+            .Select(notification => new NotificationDto(
+                notification.Id,
+                notification.Type,
+                notification.Message,
+                notification.IsRead,
+                notification.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<int?> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         if (!await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
@@ -47,5 +70,53 @@ public sealed class NotificationQueries(ApplicationDbContext dbContext) : INotif
 
         return await dbContext.Notifications.AsNoTracking()
             .CountAsync(notification => notification.UserId == userId && !notification.IsRead, cancellationToken);
+    }
+
+    public async Task<NotificationMarkReadResult> MarkAsReadAsync(
+        Guid notificationId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var notification = await dbContext.Notifications
+            .SingleOrDefaultAsync(item => item.Id == notificationId, cancellationToken);
+        if (notification is null)
+            return new NotificationMarkReadResult(NotificationMarkReadStatus.NotFound);
+
+        if (notification.UserId != currentUserId)
+            return new NotificationMarkReadResult(NotificationMarkReadStatus.Forbidden);
+
+        if (!notification.IsRead)
+        {
+            notification.IsRead = true;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return new NotificationMarkReadResult(
+            NotificationMarkReadStatus.Success,
+            new NotificationDto(
+                notification.Id,
+                notification.Type,
+                notification.Message,
+                notification.IsRead,
+                notification.CreatedAt));
+    }
+
+    public async Task<int> MarkAllAsReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var unread = await dbContext.Notifications
+            .Where(notification => notification.UserId == currentUserId && !notification.IsRead)
+            .ToListAsync(cancellationToken);
+        if (unread.Count == 0)
+            return 0;
+
+        foreach (var item in unread)
+        {
+            item.IsRead = true;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return unread.Count;
     }
 }
