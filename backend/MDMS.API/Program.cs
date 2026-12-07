@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using MDMS.API;
 using MDMS.API.Middleware;
+using MDMS.API.Email;
 using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Authentication;
@@ -11,7 +12,10 @@ using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 var jwtSettings = JwtSettings.Load(builder.Configuration);
@@ -24,6 +28,12 @@ builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PasswordRecoveryEmailRateLimiter>();
+builder.Services.AddSingleton<BackgroundEmailQueue>();
+builder.Services.AddSingleton<MDMS.Application.Email.IEmailQueue>(services =>
+    services.GetRequiredService<BackgroundEmailQueue>());
+builder.Services.AddHostedService<BackgroundEmailSenderService>();
 builder.Services.AddScoped<HttpCurrentUser>();
 builder.Services.AddScoped<ICurrentUser>(services => services.GetRequiredService<HttpCurrentUser>());
 builder.Services.AddScoped<ICurrentUserService>(services => services.GetRequiredService<HttpCurrentUser>());
@@ -72,6 +82,7 @@ builder.Services
                 var isActive = await JwtTokenAccountStatusValidator.IsActiveAsync(
                     dbContext,
                     userId,
+                    context.Principal?.FindFirst("security_stamp")?.Value,
                     context.HttpContext.RequestAborted);
                 if (!isActive)
                     context.Fail("The token account is inactive or no longer exists.");
@@ -91,6 +102,28 @@ builder.Services.AddAuthorization(options =>
         policy => policy.RequireRole("ZoneAdmin", "EnterpriseAdmin"));
     options.AddPolicy(AuthorizationPolicies.AnyAuthenticated,
         policy => policy.RequireAuthenticatedUser());
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("auth-password-recovery", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(15),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
 });
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
@@ -128,11 +161,11 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {
-        options.Password.RequiredLength = 8;
+        options.Password.RequiredLength = 10;
         options.Password.RequireUppercase = true;
         options.Password.RequireLowercase = true;
         options.Password.RequireDigit = true;
-        options.Password.RequireNonAlphanumeric = true;
+        options.Password.RequireNonAlphanumeric = false;
         options.User.RequireUniqueEmail = true;
         options.Lockout.AllowedForNewUsers = true;
         options.Lockout.MaxFailedAccessAttempts = 5;
@@ -169,6 +202,44 @@ if (builder.Environment.IsDevelopment())
 
 var app = builder.Build();
 
+if (args.Length == 3 && args[0] == "--create-enterprise-admin")
+{
+    var email = args[1].Trim();
+    if (!System.Net.Mail.MailAddress.TryCreate(email, out _))
+        throw new InvalidOperationException("Provide a valid email for the first Enterprise Admin.");
+
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await dbContext.Database.MigrateAsync();
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+    if (await userManager.FindByEmailAsync(email) is not null)
+        throw new InvalidOperationException("An account with that email already exists.");
+    var enterpriseRole = await roleManager.FindByNameAsync("EnterpriseAdmin")
+        ?? throw new InvalidOperationException("The EnterpriseAdmin role is missing; apply database migrations first.");
+
+    var admin = new ApplicationUser
+    {
+        Email = email,
+        UserName = email,
+        FullName = email.Split('@')[0],
+        IsActive = true,
+        EmailConfirmed = true,
+        LockoutEnabled = true
+    };
+    var createResult = await userManager.CreateAsync(admin, args[2]);
+    if (!createResult.Succeeded)
+        throw new InvalidOperationException(
+            $"Could not create Enterprise Admin: {string.Join(", ", createResult.Errors.Select(error => error.Code))}");
+    var roleResult = await userManager.AddToRoleAsync(admin, enterpriseRole.Name!);
+    if (!roleResult.Succeeded)
+        throw new InvalidOperationException(
+            $"Could not assign EnterpriseAdmin role: {string.Join(", ", roleResult.Errors.Select(error => error.Code))}");
+
+    Console.WriteLine($"Created Enterprise Admin account for {email}.");
+    return;
+}
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 if (app.Environment.IsDevelopment())
 {
@@ -183,6 +254,7 @@ else
 
 app.UseRouting();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

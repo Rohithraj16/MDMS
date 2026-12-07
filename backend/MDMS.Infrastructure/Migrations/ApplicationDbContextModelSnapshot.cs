@@ -871,13 +871,11 @@ namespace MDMS.Infrastructure.Migrations
 
             modelBuilder.Entity("MDMS.Domain.Entities.PasswordResetToken", b =>
                 {
-                    b.HasOne("MDMS.Domain.Entities.User", "User")
+                    b.HasOne("MDMS.Infrastructure.Persistence.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MDMS.Domain.Entities.User", b =>

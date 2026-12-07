@@ -1,12 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using MDMS.API.Controllers;
-using MDMS.Infrastructure.Persistence.Identity;
-using Microsoft.AspNetCore.Identity;
+using MDMS.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -132,7 +131,7 @@ public sealed class AuthenticationIntegrationTests : IClassFixture<ApiIntegratio
 
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, unknownEmail.StatusCode);
-        Assert.Equal("Invalid email or password", wrongProblem?.Detail);
+        Assert.Equal("Invalid email, password or role", wrongProblem?.Detail);
         Assert.Equal(wrongProblem?.Detail, unknownProblem?.Detail);
     }
 
@@ -142,19 +141,22 @@ public sealed class AuthenticationIntegrationTests : IClassFixture<ApiIntegratio
         var userId = await _factory.CreateAdditionalEndUserAsync(
             "reset.test@example.test",
             _factory.SeedData.ZoneAId);
-        string resetToken;
+        const string resetToken = "integration-reset-token";
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
-            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var user = await userManager.FindByIdAsync(userId.ToString());
-            Assert.NotNull(user);
-            resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            dbContext.PasswordResetTokens.Add(new MDMS.Domain.Entities.PasswordResetToken
+            {
+                UserId = userId,
+                TokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resetToken))),
+                CreatedAt = DateTimeOffset.UtcNow,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30)
+            });
+            await dbContext.SaveChangesAsync();
         }
 
-        var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(resetToken));
         var request = new ResetPasswordRequest(
-            "reset.test@example.test",
-            encodedToken,
+            resetToken,
             "NewPassword!456");
         var firstResponse = await _factory.Client.PostAsJsonAsync("/api/auth/reset-password", request);
         var secondResponse = await _factory.Client.PostAsJsonAsync("/api/auth/reset-password", request);
