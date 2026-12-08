@@ -41,6 +41,8 @@ public sealed class SettingsQueries(
         if (!await dbContext.Zones.AsNoTracking().AnyAsync(z => z.Id == zoneId, cancellationToken))
             return null;
 
+        await EnsureZoneDefaultsAsync(zoneId, cancellationToken);
+
         var settings = await dbContext.ZoneSettings.AsNoTracking()
             .Where(setting => setting.ZoneId == zoneId)
             .Select(setting => new { setting.Key, setting.Value })
@@ -181,12 +183,10 @@ public sealed class SettingsQueries(
     public async Task<EnterpriseSettingsDto?> GetEnterpriseSettingsAsync(
         CancellationToken cancellationToken = default)
     {
+        await EnsureEnterpriseDefaultsAsync(cancellationToken);
         var settings = await dbContext.EnterpriseSettings.AsNoTracking()
             .Select(setting => new { setting.Key, setting.Value })
             .ToListAsync(cancellationToken);
-        if (settings.Count == 0)
-            return null;
-
         var values = settings.ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         return new EnterpriseSettingsDto(
             values.GetValueOrDefault("BillingCurrency", "INR"),
@@ -301,7 +301,7 @@ public sealed class SettingsQueries(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.DomainUsers.AsNoTracking()
+        var user = await dbContext.Users.AsNoTracking()
             .Where(u => u.Id == userId)
             .Select(u => new { u.Id, u.EmailNotificationsEnabled, u.SmsNotificationsEnabled })
             .SingleOrDefaultAsync(cancellationToken);
@@ -332,7 +332,7 @@ public sealed class SettingsQueries(
             throw new InvalidPagedQueryException("preferences", "preferences contains an unsupported notification type.");
         }
 
-        var user = await dbContext.DomainUsers
+        var user = await dbContext.Users
             .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null)
             return null;
@@ -385,6 +385,62 @@ public sealed class SettingsQueries(
         values.TryGetValue(key, out var raw) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : fallback;
+
+    private async Task EnsureZoneDefaultsAsync(Guid zoneId, CancellationToken cancellationToken)
+    {
+        var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["HighConsumptionThreshold"] = "100",
+            ["LowVoltageThresholdVolts"] = "200",
+            ["HighVoltageThresholdVolts"] = "250",
+            ["AlertNotificationsEnabled"] = "true",
+            ["EmailNotificationsEnabled"] = "true",
+            ["SmsNotificationsEnabled"] = "false",
+            ["InAppNotificationsEnabled"] = "true",
+            ["DefaultTariffCategory"] = TariffCategory.Residential.ToString()
+        };
+        var existingKeys = await dbContext.ZoneSettings.AsNoTracking()
+            .Where(setting => setting.ZoneId == zoneId)
+            .Select(setting => setting.Key)
+            .ToListAsync(cancellationToken);
+        var missing = defaults.Where(pair => !existingKeys.Contains(pair.Key, StringComparer.Ordinal))
+            .Select(pair => new ZoneSettings { ZoneId = zoneId, Key = pair.Key, Value = pair.Value })
+            .ToArray();
+        if (missing.Length == 0)
+            return;
+
+        dbContext.ZoneSettings.AddRange(missing);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureEnterpriseDefaultsAsync(CancellationToken cancellationToken)
+    {
+        var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["BillingCurrency"] = "INR",
+            ["OrganizationName"] = "MDMS Demo Enterprise",
+            ["SupportEmail"] = "support@mdms.example.test",
+            ["DataRetentionDays"] = "365",
+            ["AutoLogoutMinutes"] = "30",
+            ["AuditLogRetentionDays"] = "365",
+            ["TimeZone"] = "Asia/Kolkata",
+            ["DefaultLanguage"] = "en",
+            ["EmailNotificationsEnabled"] = "true",
+            ["CriticalAlertsEnabled"] = "true",
+            ["WeeklyReportsEnabled"] = "false"
+        };
+        var existingKeys = await dbContext.EnterpriseSettings.AsNoTracking()
+            .Select(setting => setting.Key)
+            .ToListAsync(cancellationToken);
+        var missing = defaults.Where(pair => !existingKeys.Contains(pair.Key, StringComparer.Ordinal))
+            .Select(pair => new EnterpriseSettings { Key = pair.Key, Value = pair.Value })
+            .ToArray();
+        if (missing.Length == 0)
+            return;
+
+        dbContext.EnterpriseSettings.AddRange(missing);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
 
     private static bool ParseBoolOrDefault(Dictionary<string, string> values, string key, bool fallback) =>
         values.TryGetValue(key, out var raw) && bool.TryParse(raw, out var parsed)

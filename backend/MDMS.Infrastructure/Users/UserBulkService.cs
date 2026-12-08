@@ -121,7 +121,8 @@ public sealed class UserBulkService(
                 target.Email,
                 target.Role,
                 target.Zone?.Name,
-                target.IsActive ? UserStatus.Active : UserStatus.Inactive));
+                target.IsActive ? UserStatus.Active : UserStatus.Inactive,
+                target.IsActive && identityTarget is { PasswordHash: null }));
     }
 
     private async Task<BulkDeactivateUsersResult> BulkChangeStatusAsync(

@@ -18,6 +18,5 @@ public sealed class BillConfiguration : IEntityTypeConfiguration<Bill>
         builder.HasIndex(x => x.BillingMonth);
         builder.HasIndex(x => x.DueDate);
         builder.HasIndex(x => x.Status);
-        builder.HasOne(x => x.Customer).WithMany(x => x.Bills).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict).IsRequired();
     }
 }

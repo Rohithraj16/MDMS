@@ -1,4 +1,6 @@
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
 using MDMS.Infrastructure.Persistence.Seed;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +16,14 @@ public sealed class SeededMeterZoneInvariantTests
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        await using var services = new ServiceCollection()
-            .AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection))
-            .BuildServiceProvider();
+        var serviceCollection = new ServiceCollection();
+        serviceCollection.AddLogging();
+        serviceCollection.AddDataProtection();
+        serviceCollection.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        serviceCollection.AddIdentityCore<ApplicationUser>()
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<ApplicationDbContext>();
+        await using var services = serviceCollection.BuildServiceProvider();
 
         await using (var setupScope = services.CreateAsyncScope())
         {
@@ -55,7 +62,8 @@ public sealed class SeededMeterZoneInvariantTests
             .Select(meter => new
             {
                 MeterZoneId = meter.ZoneId,
-                OwnerZoneId = meter.OwnerUser!.ZoneId
+                OwnerZoneId = resultContext.Users.Where(user => user.Id == meter.OwnerUserId)
+                    .Select(user => user.ZoneId).FirstOrDefault()
             })
             .ToListAsync();
 

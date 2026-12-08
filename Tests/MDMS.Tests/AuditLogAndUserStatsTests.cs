@@ -3,6 +3,7 @@ using MDMS.Application.Common;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,8 @@ public sealed class AuditLogAndUserStatsTests
         var adminB = NewUser("Admin B", Role.ZoneAdmin);
         dbContext.DomainUsers.AddRange(adminA, adminB);
         await dbContext.SaveChangesAsync();
+        dbContext.Users.AddRange(NewIdentityUser(adminA), NewIdentityUser(adminB));
+        await dbContext.SaveChangesAsync();
 
         var zoneA = NewZone("Zone A", adminA.Id);
         var zoneB = NewZone("Zone B", adminB.Id);
@@ -33,9 +36,15 @@ public sealed class AuditLogAndUserStatsTests
 
         adminA.ZoneId = zoneA.Id;
         adminB.ZoneId = zoneB.Id;
+        var identityAdminA = await dbContext.Users.SingleAsync(user => user.Id == adminA.Id);
+        identityAdminA.ZoneId = zoneA.Id;
+        var identityAdminB = await dbContext.Users.SingleAsync(user => user.Id == adminB.Id);
+        identityAdminB.ZoneId = zoneB.Id;
         var userA = NewUser("User A", Role.EndUser, zoneA.Id);
         var userB = NewUser("User B", Role.EndUser, zoneB.Id);
         dbContext.DomainUsers.AddRange(userA, userB);
+        await dbContext.SaveChangesAsync();
+        dbContext.Users.AddRange(NewIdentityUser(userA), NewIdentityUser(userB));
         await dbContext.SaveChangesAsync();
 
         var ts = new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero);
@@ -131,6 +140,19 @@ public sealed class AuditLogAndUserStatsTests
         Role = role,
         ZoneId = zoneId,
         IsActive = true
+    };
+
+    private static ApplicationUser NewIdentityUser(User user) => new()
+    {
+        Id = user.Id,
+        UserName = user.Email,
+        NormalizedUserName = user.Email.ToUpperInvariant(),
+        Email = user.Email,
+        NormalizedEmail = user.Email.ToUpperInvariant(),
+        FullName = user.Name,
+        ZoneId = user.ZoneId,
+        IsActive = user.IsActive,
+        LockoutEnabled = true
     };
 
     private static Zone NewZone(string name, Guid adminId) => new()

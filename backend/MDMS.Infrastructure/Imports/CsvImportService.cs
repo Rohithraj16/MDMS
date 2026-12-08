@@ -123,8 +123,6 @@ public sealed partial class CsvImportService(
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(tempPassword),
                 Phone = row.Phone,
                 IsActive = true,
-                EmailNotificationsEnabled = true,
-                SmsNotificationsEnabled = false,
                 CreatedAt = now
             };
             createdUsers.Add(user);

@@ -2,6 +2,7 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
+using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -33,6 +34,18 @@ public sealed class CustomerQueriesTests
         var customer = NewUser("Mira Customer", Role.EndUser, zone.Id);
         var otherCustomer = NewUser("Other Customer", Role.EndUser, zone.Id);
         dbContext.DomainUsers.AddRange(customer, otherCustomer);
+        dbContext.Users.AddRange(new[] { customer, otherCustomer }.Select(user => new ApplicationUser
+        {
+            Id = user.Id,
+            UserName = user.Email,
+            NormalizedUserName = user.Email.ToUpperInvariant(),
+            Email = user.Email,
+            NormalizedEmail = user.Email.ToUpperInvariant(),
+            FullName = user.Name,
+            ZoneId = user.ZoneId,
+            IsActive = user.IsActive,
+            LockoutEnabled = true
+        }));
         await dbContext.SaveChangesAsync();
         dbContext.Meters.AddRange(
             NewMeter("MIRA-001", customer.Id, zone.Id),

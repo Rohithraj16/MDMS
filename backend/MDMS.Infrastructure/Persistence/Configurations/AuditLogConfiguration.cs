@@ -19,6 +19,5 @@ public sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.Timestamp);
         builder.HasIndex(x => new { x.UserId, x.Timestamp });
-        builder.HasOne(x => x.User).WithMany(x => x.AuditLogs).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
     }
 }

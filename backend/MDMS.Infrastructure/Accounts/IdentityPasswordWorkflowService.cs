@@ -35,19 +35,7 @@ public sealed class IdentityPasswordWorkflowService(
         try
         {
             var now = timeProvider.GetUtcNow();
-            var rawToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-            var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
-            await dbContext.PasswordResetTokens
-                .Where(item => item.UserId == user.Id && item.UsedAt == null)
-                .ExecuteUpdateAsync(update => update.SetProperty(item => item.UsedAt, now), cancellationToken);
-            dbContext.PasswordResetTokens.Add(new PasswordResetToken
-            {
-                UserId = user.Id,
-                TokenHash = tokenHash,
-                ExpiresAt = now.AddMinutes(30),
-                CreatedAt = now
-            });
-            await dbContext.SaveChangesAsync(cancellationToken);
+            var rawToken = await CreateHashedTokenAsync(user.Id, now, TimeSpan.FromMinutes(30), cancellationToken);
             await SendLinkEmailAsync(
                 user,
                 "reset-password",
@@ -119,6 +107,27 @@ public sealed class IdentityPasswordWorkflowService(
 
     public async Task SendAccountSetupLinkAsync(
         Guid userId,
+        CancellationToken cancellationToken = default,
+        string? invitedBy = null)
+    {
+        try
+        {
+            var invitation = await PrepareAccountSetupInviteAsync(userId, invitedBy, cancellationToken);
+            await QueueAccountSetupInviteAsync(invitation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Account invitation email could not be queued ({ExceptionType}).", exception.GetType().Name);
+        }
+    }
+
+    public async Task<PreparedAccountSetupInvite> PrepareAccountSetupInviteAsync(
+        Guid userId,
+        string? invitedBy = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -129,13 +138,41 @@ public sealed class IdentityPasswordWorkflowService(
             throw new InvalidOperationException("Cannot send a setup link for a deactivated account.");
         if (await userManager.HasPasswordAsync(user))
             throw new InvalidOperationException("The account already has a password.");
+        if (string.IsNullOrWhiteSpace(user.Email))
+            throw new InvalidOperationException("The account has no email address.");
 
-        await SendPasswordLinkAsync(
-            user,
-            "setup-account",
-            "Set up your MDMS account",
-            "An MDMS account has been created for you. Set your password to finish setup.",
-            cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        var rawToken = await CreateHashedTokenAsync(user.Id, now, TimeSpan.FromHours(48), cancellationToken);
+        var inviter = string.IsNullOrWhiteSpace(invitedBy) ? "an MDMS administrator" : invitedBy.Trim();
+        var link = BuildLink("reset-password", null, rawToken);
+        var body = $"""
+            <h1>Welcome to MDMS</h1>
+            <p>{HtmlEncoder.Default.Encode(inviter)} invited you to create your MDMS account.</p>
+            <p><a href="{HtmlEncoder.Default.Encode(link)}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px">Set your password</a></p>
+            <p>This invitation expires in 48 hours. If you were not expecting it, you can ignore this email.</p>
+            """;
+        return new PreparedAccountSetupInvite(user.Email, "You are invited to MDMS", body);
+    }
+
+    public Task QueueAccountSetupInviteAsync(
+        PreparedAccountSetupInvite invitation,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            if (!emailQueue.TryEnqueue(invitation.Email, invitation.Subject, invitation.HtmlBody))
+                throw new InvalidOperationException("The invitation email queue is unavailable.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Account invitation email could not be queued ({ExceptionType}).", exception.GetType().Name);
+        }
+        return Task.CompletedTask;
     }
 
     public async Task<PasswordWorkflowResult> CompleteAccountSetupAsync(
@@ -176,21 +213,26 @@ public sealed class IdentityPasswordWorkflowService(
         return FromIdentityResult(identityResult, changingPassword: true);
     }
 
-    private async Task SendPasswordLinkAsync(
-        ApplicationUser user,
-        string path,
-        string subject,
-        string intro,
+    private async Task<string> CreateHashedTokenAsync(
+        Guid userId,
+        DateTimeOffset createdAt,
+        TimeSpan lifetime,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(user.Email))
-            throw new InvalidOperationException("The account has no email address.");
-
-        var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        await SendLinkEmailAsync(
-            user, path, subject, intro, encodedToken,
-            includeEmail: true, queueEmail: false, cancellationToken);
+        var rawToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+        await dbContext.PasswordResetTokens
+            .Where(item => item.UserId == userId && item.UsedAt == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.UsedAt, createdAt), cancellationToken);
+        dbContext.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            UserId = userId,
+            TokenHash = tokenHash,
+            ExpiresAt = createdAt.Add(lifetime),
+            CreatedAt = createdAt
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return rawToken;
     }
 
     private async Task SendLinkEmailAsync(

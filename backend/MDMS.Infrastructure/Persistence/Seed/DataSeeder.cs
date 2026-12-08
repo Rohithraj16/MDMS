@@ -1,6 +1,8 @@
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
+using MDMS.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,6 +17,8 @@ public static class DataSeeder
     {
         await using var scope = services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
 
         if (await dbContext.Zones.AnyAsync(cancellationToken))
         {
@@ -55,6 +59,8 @@ public static class DataSeeder
         allUsers.AddRange(zoneAdmins);
         dbContext.DomainUsers.AddRange(allUsers);
         await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var user in allUsers)
+            await EnsureIdentityUserAsync(userManager, roleManager, user, cancellationToken);
 
         var zones = zoneDefinitions.Select((definition, index) => new Zone
         {
@@ -76,6 +82,7 @@ public static class DataSeeder
         {
             var zone = zones[zoneIndex];
             zoneAdmins[zoneIndex].ZoneId = zone.Id;
+            await EnsureIdentityUserAsync(userManager, roleManager, zoneAdmins[zoneIndex], cancellationToken);
             var customersForZone = new List<User>();
             for (var customerIndex = 1; customerIndex <= 2; customerIndex++)
             {
@@ -102,6 +109,8 @@ public static class DataSeeder
 
         dbContext.DomainUsers.AddRange(allUsers.Where(user => user.Role == Role.EndUser));
         await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var customer in allUsers.Where(user => user.Role == Role.EndUser))
+            await EnsureIdentityUserAsync(userManager, roleManager, customer, cancellationToken);
 
         var customers = customersByZone.SelectMany(zoneCustomers => zoneCustomers).ToList();
         var metersByZone = zones.ToDictionary(zone => zone.Id, _ => new List<Meter>());
@@ -228,6 +237,47 @@ public static class DataSeeder
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task EnsureIdentityUserAsync(
+        UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole<Guid>> roleManager,
+        User legacyUser,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var role = legacyUser.Role == Role.Enterprise ? "EnterpriseAdmin" : legacyUser.Role.ToString();
+        if (!await roleManager.RoleExistsAsync(role))
+            throw new InvalidOperationException($"The Identity role '{role}' is not configured.");
+
+        var identityUser = await userManager.FindByIdAsync(legacyUser.Id.ToString());
+        if (identityUser is null)
+        {
+            identityUser = new ApplicationUser
+            {
+                Id = legacyUser.Id,
+                UserName = legacyUser.Email,
+                Email = legacyUser.Email,
+                PhoneNumber = legacyUser.Phone,
+                FullName = legacyUser.Name,
+                ZoneId = legacyUser.ZoneId,
+                IsActive = legacyUser.IsActive,
+                CreatedAtUtc = legacyUser.CreatedAt.ToUniversalTime(),
+                DeactivatedAtUtc = legacyUser.DeactivatedAt?.ToUniversalTime(),
+                LockoutEnabled = true
+            };
+            var result = await userManager.CreateAsync(identityUser);
+            if (!result.Succeeded)
+                throw new InvalidOperationException($"Could not create the development identity user: {string.Join(", ", result.Errors.Select(error => error.Code))}");
+        }
+
+        var roles = await userManager.GetRolesAsync(identityUser);
+        if (!roles.Contains(role, StringComparer.Ordinal))
+        {
+            var result = await userManager.AddToRoleAsync(identityUser, role);
+            if (!result.Succeeded)
+                throw new InvalidOperationException($"Could not assign the development identity role: {string.Join(", ", result.Errors.Select(error => error.Code))}");
+        }
     }
 
     private static User CreateUser(

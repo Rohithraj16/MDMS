@@ -21,7 +21,7 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var pageSize = query.PageSize;
         var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var pageItems = await ordered.Skip(skip).Take(pageSize)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = dbContext.Users.Where(user => user.Id == meter.OwnerUserId).Select(user => user.FullName).FirstOrDefault()!, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
             .ToListAsync(cancellationToken);
         var items = await AttachLatestReadingsAsync(pageItems.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading)).ToList(), cancellationToken);
         return new PagedResult<MeterListItemDto>(items, totalCount, page, pageSize);
@@ -32,7 +32,7 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var ordered = BuildOrderedQuery(query, zoneId, status, out _);
         var rows = await ordered
             .Take(10000)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = dbContext.Users.Where(user => user.Id == meter.OwnerUserId).Select(user => user.FullName).FirstOrDefault()!, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
             .ToListAsync(cancellationToken);
         var items = await AttachLatestReadingsAsync(rows.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading)).ToList(), cancellationToken);
 
@@ -64,7 +64,8 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            meters = meters.Where(meter => meter.MeterNumber.Contains(search) || meter.OwnerUser!.Name.Contains(search));
+            meters = meters.Where(meter => meter.MeterNumber.Contains(search)
+                || dbContext.Users.Where(user => user.Id == meter.OwnerUserId).Select(user => user.FullName).FirstOrDefault()!.Contains(search));
         }
         if (zoneId.HasValue) meters = meters.Where(meter => meter.ZoneId == zoneId.Value);
         if (status.HasValue) meters = meters.Where(meter => meter.Status == status.Value);
@@ -74,7 +75,9 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         return sortBy.ToLowerInvariant() switch
         {
             "meternumber" => descending ? meters.OrderByDescending(x => x.MeterNumber).ThenBy(x => x.Id) : meters.OrderBy(x => x.MeterNumber).ThenBy(x => x.Id),
-            "ownername" => descending ? meters.OrderByDescending(x => x.OwnerUser!.Name).ThenBy(x => x.Id) : meters.OrderBy(x => x.OwnerUser!.Name).ThenBy(x => x.Id),
+            "ownername" => descending
+                ? meters.OrderByDescending(x => dbContext.Users.Where(user => user.Id == x.OwnerUserId).Select(user => user.FullName).FirstOrDefault()).ThenBy(x => x.Id)
+                : meters.OrderBy(x => dbContext.Users.Where(user => user.Id == x.OwnerUserId).Select(user => user.FullName).FirstOrDefault()).ThenBy(x => x.Id),
             "status" => descending ? meters.OrderByDescending(x => x.Status).ThenBy(x => x.Id) : meters.OrderBy(x => x.Status).ThenBy(x => x.Id),
             "lastreading" => descending ? meters.OrderByDescending(x => x.LastReading).ThenBy(x => x.Id) : meters.OrderBy(x => x.LastReading).ThenBy(x => x.Id),
             "zonename" => descending ? meters.OrderByDescending(x => x.Zone!.Name).ThenBy(x => x.Id) : meters.OrderBy(x => x.Zone!.Name).ThenBy(x => x.Id),
@@ -103,7 +106,7 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var meter = await dbContext.Meters.AsNoTracking()
             .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId)
             .Where(meter => meter.Id == id)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = dbContext.Users.Where(user => user.Id == meter.OwnerUserId).Select(user => user.FullName).FirstOrDefault()!, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId })
             .SingleOrDefaultAsync(cancellationToken);
         if (meter is null) return null;
         var timestamps = await dbContext.MeterReadings.AsNoTracking().Where(reading => reading.MeterId == id)

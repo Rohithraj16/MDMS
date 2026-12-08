@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ICsvImportService, CsvImportService>();
         services.AddScoped<IUserBulkService, UserBulkService>();
+        services.AddScoped<IUserAccountManagementService, UserAccountManagementService>();
         services.AddScoped<IZoneManagementService, ZoneManagementService>();
         services.AddScoped<IPasswordWorkflowService, IdentityPasswordWorkflowService>();
         services.AddScoped<IAuthService, AuthService>();

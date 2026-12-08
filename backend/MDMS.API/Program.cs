@@ -5,6 +5,9 @@ using MDMS.API.Email;
 using MDMS.API.Security;
 using MDMS.Application.Access;
 using MDMS.Application.Authentication;
+using MDMS.Application.Users;
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
 using MDMS.Infrastructure;
 using MDMS.Infrastructure.Authentication;
 using MDMS.Infrastructure.Persistence;
@@ -237,6 +240,38 @@ if (args.Length == 3 && args[0] == "--create-enterprise-admin")
             $"Could not assign EnterpriseAdmin role: {string.Join(", ", roleResult.Errors.Select(error => error.Code))}");
 
     Console.WriteLine($"Created Enterprise Admin account for {email}.");
+    return;
+}
+
+if (args.Length == 3 && args[0] is "--create-zone-admin" or "--create-end-user")
+{
+    var email = args[1].Trim();
+    if (!System.Net.Mail.MailAddress.TryCreate(email, out _))
+        throw new InvalidOperationException("Provide a valid email for the invited user.");
+
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await dbContext.Database.MigrateAsync();
+    var zoneName = args[2].Trim();
+    var zoneId = await dbContext.Zones.AsNoTracking()
+        .Where(zone => zone.Name.ToLower() == zoneName.ToLower())
+        .Select(zone => (Guid?)zone.Id)
+        .SingleOrDefaultAsync();
+    if (zoneId is null)
+        throw new InvalidOperationException($"Zone '{zoneName}' was not found.");
+
+    var role = args[0] == "--create-zone-admin" ? Role.ZoneAdmin : Role.EndUser;
+    var accountService = scope.ServiceProvider.GetRequiredService<IUserAccountManagementService>();
+    var result = await accountService.CreateAsync(
+        new CreateUserCommand(email.Split('@')[0], email, role.ToString(), zoneId.Value),
+        Role.Enterprise,
+        actorId: null,
+        actorZoneId: null,
+        invitedBy: "MDMS administrator");
+    if (result.Outcome != UserAccountManagementOutcome.Success)
+        throw new InvalidOperationException(result.Error ?? "The invited account could not be created.");
+
+    Console.WriteLine($"Created {role} account and queued an invitation for {email} in {zoneName}.");
     return;
 }
 

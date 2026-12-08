@@ -13,6 +13,5 @@ public sealed class UserNotificationPreferenceConfiguration : IEntityTypeConfigu
         builder.Property(x => x.IsEnabled).IsRequired();
         builder.HasIndex(x => x.UserId);
         builder.HasIndex(x => new { x.UserId, x.Type }).IsUnique();
-        builder.HasOne(x => x.User).WithMany(x => x.NotificationPreferences).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
     }
 }

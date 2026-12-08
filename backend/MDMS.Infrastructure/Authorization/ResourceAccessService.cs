@@ -29,8 +29,9 @@ public sealed class ResourceAccessService(
         Guid customerId,
         CancellationToken cancellationToken = default)
     {
-        var customer = await dbContext.DomainUsers.AsNoTracking()
-            .Where(user => user.Role == Role.EndUser)
+        var customer = await dbContext.Users.AsNoTracking()
+            .Where(user => dbContext.UserRoles.Any(userRole => userRole.UserId == user.Id &&
+                dbContext.Roles.Any(role => role.Id == userRole.RoleId && role.Name == "EndUser")))
             .Select(user => new { user.Id, user.ZoneId })
             .SingleOrDefaultAsync(user => user.Id == customerId, cancellationToken);
         if (customer is null) return ResourceAccessResult.NotFound;
@@ -49,7 +50,7 @@ public sealed class ResourceAccessService(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.DomainUsers.AsNoTracking()
+        var user = await dbContext.Users.AsNoTracking()
             .Where(item => item.Id == userId)
             .Select(item => new { item.Id, item.ZoneId })
             .SingleOrDefaultAsync(cancellationToken);
