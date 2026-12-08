@@ -32,7 +32,7 @@ public sealed class AuditLogQueries(
             .Select(log => new AuditLogDto(
                 log.Id,
                 log.Timestamp,
-                log.User!.Name,
+                dbContext.Users.Where(user => user.Id == log.UserId).Select(user => user.FullName).FirstOrDefault()!,
                 log.Action,
                 log.Resource,
                 log.Status))
@@ -56,7 +56,7 @@ public sealed class AuditLogQueries(
             .Select(log => new AuditLogDto(
                 log.Id,
                 log.Timestamp,
-                log.User!.Name,
+                dbContext.Users.Where(user => user.Id == log.UserId).Select(user => user.FullName).FirstOrDefault()!,
                 log.Action,
                 log.Resource,
                 log.Status))
@@ -108,7 +108,9 @@ public sealed class AuditLogQueries(
             throw new InvalidPagedQueryException("search", "search cannot exceed 200 characters.");
 
         IQueryable<AuditLog> auditLogs = dbContext.AuditLogs.AsNoTracking()
-            .ApplyAccessScope(currentUser, log => (Guid?)log.User!.ZoneId, log => (Guid?)null);
+            .ApplyAccessScope(currentUser,
+                log => dbContext.Users.Where(user => user.Id == log.UserId).Select(user => user.ZoneId).FirstOrDefault(),
+                log => (Guid?)null);
         if (userId.HasValue)
             auditLogs = auditLogs.Where(log => log.UserId == userId.Value);
         if (status.HasValue)
@@ -129,7 +131,8 @@ public sealed class AuditLogQueries(
             auditLogs = auditLogs.Where(log =>
                 log.Action.Contains(search) ||
                 log.Resource.Contains(search) ||
-                log.User!.Name.Contains(search));
+                dbContext.Users.Where(user => user.Id == log.UserId)
+                    .Select(user => user.FullName).FirstOrDefault()!.Contains(search));
         }
 
         filtered = auditLogs;
@@ -140,8 +143,8 @@ public sealed class AuditLogQueries(
                 ? auditLogs.OrderByDescending(log => log.Timestamp).ThenBy(log => log.Id)
                 : auditLogs.OrderBy(log => log.Timestamp).ThenBy(log => log.Id),
             "username" => descending
-                ? auditLogs.OrderByDescending(log => log.User!.Name).ThenBy(log => log.Id)
-                : auditLogs.OrderBy(log => log.User!.Name).ThenBy(log => log.Id),
+                ? auditLogs.OrderByDescending(log => dbContext.Users.Where(user => user.Id == log.UserId).Select(user => user.FullName).FirstOrDefault()).ThenBy(log => log.Id)
+                : auditLogs.OrderBy(log => dbContext.Users.Where(user => user.Id == log.UserId).Select(user => user.FullName).FirstOrDefault()).ThenBy(log => log.Id),
             "action" => descending
                 ? auditLogs.OrderByDescending(log => log.Action).ThenBy(log => log.Id)
                 : auditLogs.OrderBy(log => log.Action).ThenBy(log => log.Id),

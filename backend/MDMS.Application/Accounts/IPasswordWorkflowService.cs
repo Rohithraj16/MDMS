@@ -9,7 +9,19 @@ public interface IPasswordWorkflowService
         string newPassword,
         CancellationToken cancellationToken = default);
 
-    Task SendAccountSetupLinkAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task SendAccountSetupLinkAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default,
+        string? invitedBy = null);
+
+    Task<PreparedAccountSetupInvite> PrepareAccountSetupInviteAsync(
+        Guid userId,
+        string? invitedBy = null,
+        CancellationToken cancellationToken = default);
+
+    Task QueueAccountSetupInviteAsync(
+        PreparedAccountSetupInvite invitation,
+        CancellationToken cancellationToken = default);
 
     Task<PasswordWorkflowResult> CompleteAccountSetupAsync(
         string email,
@@ -23,6 +35,8 @@ public interface IPasswordWorkflowService
         string newPassword,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record PreparedAccountSetupInvite(string Email, string Subject, string HtmlBody);
 
 public enum PasswordWorkflowStatus
 {

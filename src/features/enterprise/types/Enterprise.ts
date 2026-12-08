@@ -39,6 +39,7 @@ export interface UserListItemDto {
   role: UserRole;
   zoneName: string | null;
   status: UserStatus;
+  invitePending: boolean;
 }
 
 export interface UserStatusSummaryDto {

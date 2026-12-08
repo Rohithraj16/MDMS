@@ -106,7 +106,6 @@ public sealed class MeterService(
         }
 
         var meter = await dbContext.Meters
-            .Include(m => m.OwnerUser)
             .Include(m => m.Zone)
             .SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
         if (meter is null)
@@ -130,9 +129,14 @@ public sealed class MeterService(
             .Select(r => r.Timestamp)
             .ToListAsync(cancellationToken);
 
+        var owner = await dbContext.DomainUsers.AsNoTracking()
+            .SingleOrDefaultAsync(user => user.Id == meter.OwnerUserId, cancellationToken);
+        if (owner is null)
+            return new MeterMutationResult(MeterMutationOutcome.NotFound, ErrorMessage: "The meter owner account could not be loaded.");
+
         return new MeterMutationResult(
             MeterMutationOutcome.Success,
-            BuildDetailsDto(meter, meter.OwnerUser!, meter.Zone!, latestTimestamp.Count == 0 ? null : latestTimestamp.Max()));
+            BuildDetailsDto(meter, owner, meter.Zone!, latestTimestamp.Count == 0 ? null : latestTimestamp.Max()));
     }
 
     private async Task<(MeterMutationResult? Result, string MeterNumber, User? Customer, Zone? Zone)> ValidatePayloadAsync(

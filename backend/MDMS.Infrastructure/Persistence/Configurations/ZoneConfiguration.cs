@@ -19,10 +19,5 @@ public sealed class ZoneConfiguration : IEntityTypeConfiguration<Zone>
         builder.HasIndex(x => x.AdminUserId);
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.Pincode);
-        builder.HasOne(x => x.AdminUser)
-            .WithMany(x => x.AdministeredZones)
-            .HasForeignKey(x => x.AdminUserId)
-            .OnDelete(DeleteBehavior.Restrict)
-            .IsRequired(false);
     }
 }

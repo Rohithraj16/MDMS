@@ -8,6 +8,7 @@ public sealed record UserListItemDto(
     string Email,
     Role Role,
     string? ZoneName,
-    UserStatus Status);
+    UserStatus Status,
+    bool InvitePending = false);
 
 public sealed record UserStatusSummaryDto(int Year, int Active, int Deactivated);

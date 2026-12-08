@@ -16,8 +16,6 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.PasswordHash).HasMaxLength(100).IsRequired();
         builder.Property(x => x.Phone).HasMaxLength(32).IsRequired();
         builder.Property(x => x.IsActive).IsRequired();
-        builder.Property(x => x.EmailNotificationsEnabled).HasDefaultValue(true).IsRequired();
-        builder.Property(x => x.SmsNotificationsEnabled).HasDefaultValue(false).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.HasIndex(x => x.Email).IsUnique();
         builder.HasIndex(x => x.Role);

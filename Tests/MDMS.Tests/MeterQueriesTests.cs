@@ -3,6 +3,7 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
+using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -30,6 +31,18 @@ public sealed class MeterQueriesTests
         var targetOwner = NewUser("Target Owner", Role.EndUser, targetZone.Id);
         var otherOwner = NewUser("Other Owner", Role.EndUser, otherZone.Id);
         dbContext.DomainUsers.AddRange(targetOwner, otherOwner);
+        dbContext.Users.AddRange(new[] { targetOwner, otherOwner }.Select(user => new ApplicationUser
+        {
+            Id = user.Id,
+            UserName = user.Email,
+            NormalizedUserName = user.Email.ToUpperInvariant(),
+            Email = user.Email,
+            NormalizedEmail = user.Email.ToUpperInvariant(),
+            FullName = user.Name,
+            ZoneId = user.ZoneId,
+            IsActive = user.IsActive,
+            LockoutEnabled = true
+        }));
         var otherMeter = NewMeter("OTHER-1", otherOwner.Id, otherZone.Id);
         dbContext.Meters.AddRange(NewMeter("TARGET-1", targetOwner.Id, targetZone.Id),
             NewMeter("TARGET-2", targetOwner.Id, targetZone.Id), otherMeter);

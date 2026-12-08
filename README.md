@@ -160,6 +160,13 @@ Create the first real Enterprise Admin after migrations with the API CLI (the pa
 dotnet run --project backend/MDMS.API/MDMS.API.csproj -- --create-enterprise-admin admin@example.com "A-Strong-Password123"
 ```
 
+Enterprise Admins can invite Zone Admins and End Users from any zone. Zone Admins can invite End Users in their own zone. The API creates invited accounts without a usable password and emails a one-time password setup link that expires after 48 hours. If the invitation expires, an authorized admin can resend it from the user list. For operational provisioning, the API CLI can also invite accounts by the zone's exact name:
+
+```powershell
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -- --create-zone-admin zone.admin@example.com "Mangalore"
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -- --create-end-user customer@example.com "Mangalore"
+```
+
 To test the full reset flow:
 
 1. Start PostgreSQL, apply migrations, and run the API and frontend.

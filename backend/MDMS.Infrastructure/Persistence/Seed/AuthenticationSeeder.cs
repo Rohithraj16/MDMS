@@ -184,6 +184,11 @@ public static class AuthenticationSeeder
             identityUser.LockoutEnabled = true;
             var updateResult = await userManager.UpdateAsync(identityUser);
             EnsureIdentityResult(updateResult, "update");
+            if (!await userManager.HasPasswordAsync(identityUser))
+            {
+                var passwordResult = await userManager.AddPasswordAsync(identityUser, password);
+                EnsureIdentityResult(passwordResult, "set the initial password for");
+            }
         }
 
         var currentRoles = await userManager.GetRolesAsync(identityUser);
