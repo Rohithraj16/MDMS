@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getErrorMessage } from "../../../services/http";
 
 interface ApiRequestResult<T> {
+  baseKey: string;
   key: string;
   data?: T;
   error?: string;
+  updatedAt?: string;
 }
 
 export function useApiRequest<T>(
@@ -13,9 +15,10 @@ export function useApiRequest<T>(
 ) {
   const loadRef = useRef(load);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<ApiRequestResult<T>>({ key: "" });
+  const [result, setResult] = useState<ApiRequestResult<T>>({ baseKey: "", key: "" });
   const effectiveKey = requestKey ? `${requestKey}:${attempt}` : "";
   const isCurrent = result.key === effectiveKey;
+  const hasSameBaseData = result.baseKey === requestKey && result.data !== undefined;
 
   useEffect(() => {
     loadRef.current = load;
@@ -28,12 +31,23 @@ export function useApiRequest<T>(
     loadRef.current(controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
-          setResult({ key: effectiveKey, data });
+          setResult({
+            baseKey: requestKey,
+            key: effectiveKey,
+            data,
+            updatedAt: new Date().toISOString(),
+          });
         }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setResult({ key: effectiveKey, error: getErrorMessage(error) });
+          setResult((prev) => ({
+            baseKey: requestKey,
+            key: effectiveKey,
+            data: prev.baseKey === requestKey ? prev.data : undefined,
+            updatedAt: prev.baseKey === requestKey ? prev.updatedAt : undefined,
+            error: getErrorMessage(error),
+          }));
         }
       });
 
@@ -41,11 +55,13 @@ export function useApiRequest<T>(
   }, [effectiveKey, requestKey]);
 
   return {
-    data: isCurrent ? result.data : undefined,
+    data: isCurrent || hasSameBaseData ? result.data : undefined,
     error: isCurrent ? result.error : undefined,
     isLoading:
       Boolean(requestKey) &&
+      !hasSameBaseData &&
       (!isCurrent || (result.data === undefined && result.error === undefined)),
-    retry: () => setAttempt((current) => current + 1),
+    lastSyncedAt: isCurrent || hasSameBaseData ? result.updatedAt : undefined,
+    retry: useCallback(() => setAttempt((current) => current + 1), []),
   };
 }

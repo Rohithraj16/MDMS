@@ -34,6 +34,11 @@ public sealed class SettingsQueries(
         "en", "hi", "te"
     };
 
+    private static readonly HashSet<string> AllowedDateFormats = new(StringComparer.Ordinal)
+    {
+        "dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd"
+    };
+
     public async Task<ZoneSettingsDto?> GetZoneSettingsAsync(
         Guid zoneId,
         CancellationToken cancellationToken = default)
@@ -48,6 +53,9 @@ public sealed class SettingsQueries(
 
         var values = settings.ToDictionary(setting => setting.Key, setting => setting.Value, StringComparer.Ordinal);
         decimal highConsumption = 100m;
+        decimal lowConsumption = 1m;
+        var abnormalReadingFrequencyMinutes = 180;
+        var inactiveMeterDays = 3;
         decimal lowVoltage = 200m;
         decimal highVoltage = 250m;
         bool alertNotificationsEnabled = true;
@@ -59,6 +67,15 @@ public sealed class SettingsQueries(
         if (values.TryGetValue("HighConsumptionThreshold", out var highConsumptionValue) &&
             decimal.TryParse(highConsumptionValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedHigh))
             highConsumption = parsedHigh;
+        if (values.TryGetValue("LowConsumptionThresholdKwh", out var lowConsumptionValue) &&
+            decimal.TryParse(lowConsumptionValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedLowConsumption))
+            lowConsumption = parsedLowConsumption;
+        if (values.TryGetValue("AbnormalReadingFrequencyMinutes", out var abnormalFrequencyValue) &&
+            int.TryParse(abnormalFrequencyValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedAbnormalFrequency))
+            abnormalReadingFrequencyMinutes = parsedAbnormalFrequency;
+        if (values.TryGetValue("InactiveMeterDays", out var inactiveDaysValue) &&
+            int.TryParse(inactiveDaysValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedInactiveDays))
+            inactiveMeterDays = parsedInactiveDays;
 
         if (values.TryGetValue("LowVoltageThresholdVolts", out var lowVoltageValue) &&
             decimal.TryParse(lowVoltageValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedLowV))
@@ -100,7 +117,10 @@ public sealed class SettingsQueries(
             highVoltage,
             emailEnabled,
             smsEnabled,
-            inAppEnabled);
+            inAppEnabled,
+            lowConsumption,
+            abnormalReadingFrequencyMinutes,
+            inactiveMeterDays);
     }
 
     public async Task<ZoneSettingsDto?> UpdateZoneSettingsAsync(
@@ -111,6 +131,12 @@ public sealed class SettingsQueries(
     {
         if (request.HighConsumptionThresholdKwh is <= 0m or > 1_000_000m)
             throw new InvalidPagedQueryException("highConsumptionThresholdKwh", "High consumption threshold must be between 0.01 and 1,000,000 kWh.");
+        if (request.LowConsumptionThresholdKwh < 0m || request.LowConsumptionThresholdKwh >= request.HighConsumptionThresholdKwh)
+            throw new InvalidPagedQueryException("lowConsumptionThresholdKwh", "Low consumption threshold must be non-negative and less than the high threshold.");
+        if (request.AbnormalReadingFrequencyMinutes is < 1 or > 43_200)
+            throw new InvalidPagedQueryException("abnormalReadingFrequencyMinutes", "Reading frequency must be between 1 and 43,200 minutes.");
+        if (request.InactiveMeterDays is < 1 or > 365)
+            throw new InvalidPagedQueryException("inactiveMeterDays", "Inactive meter duration must be between 1 and 365 days.");
         if (request.LowVoltageThresholdVolts is <= 0m or > 100_000m)
             throw new InvalidPagedQueryException("lowVoltageThresholdVolts", "Low voltage threshold must be positive.");
         if (request.HighVoltageThresholdVolts <= request.LowVoltageThresholdVolts || request.HighVoltageThresholdVolts > 100_000m)
@@ -131,6 +157,9 @@ public sealed class SettingsQueries(
         var updates = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["HighConsumptionThreshold"] = request.HighConsumptionThresholdKwh.ToString(CultureInfo.InvariantCulture),
+            ["LowConsumptionThresholdKwh"] = request.LowConsumptionThresholdKwh.ToString(CultureInfo.InvariantCulture),
+            ["AbnormalReadingFrequencyMinutes"] = request.AbnormalReadingFrequencyMinutes.ToString(CultureInfo.InvariantCulture),
+            ["InactiveMeterDays"] = request.InactiveMeterDays.ToString(CultureInfo.InvariantCulture),
             ["LowVoltageThresholdVolts"] = request.LowVoltageThresholdVolts.ToString(CultureInfo.InvariantCulture),
             ["HighVoltageThresholdVolts"] = request.HighVoltageThresholdVolts.ToString(CultureInfo.InvariantCulture),
             ["EmailNotificationsEnabled"] = request.EmailNotificationsEnabled ? "true" : "false",
@@ -141,6 +170,10 @@ public sealed class SettingsQueries(
         if (request.DefaultTariffCategory.HasValue)
         {
             updates["DefaultTariffCategory"] = request.DefaultTariffCategory.Value.ToString();
+        }
+        else if (existing.TryGetValue("DefaultTariffCategory", out var removedTariff))
+        {
+            dbContext.ZoneSettings.Remove(removedTariff);
         }
 
         foreach (var (key, value) in updates)
@@ -200,8 +233,14 @@ public sealed class SettingsQueries(
             values.GetValueOrDefault("DefaultLanguage", "en"),
             ParseBoolOrDefault(values, "EmailNotificationsEnabled", true),
             ParseBoolOrDefault(values, "CriticalAlertsEnabled", true),
-            ParseBoolOrDefault(values, "WeeklyReportsEnabled", false));
+            ParseBoolOrDefault(values, "WeeklyReportsEnabled", false),
+            values.GetValueOrDefault("DateFormat", "dd/MM/yyyy"));
     }
+
+    public async Task<EnterpriseSettingsDto?> GetClientPolicyAsync(CancellationToken cancellationToken = default) =>
+        await GetEnterpriseSettingsAsync(cancellationToken) ?? new EnterpriseSettingsDto(
+            "INR", Array.Empty<string>(), "MDMS Demo Enterprise", "support@mdms.example.test",
+            365, 30, 365, "Asia/Kolkata", "en", true, true, false);
 
     public async Task<EnterpriseSettingsDto> UpdateEnterpriseSettingsAsync(
         UpdateEnterpriseSettingsRequest request,
@@ -225,6 +264,10 @@ public sealed class SettingsQueries(
         var language = (request.DefaultLanguage ?? string.Empty).Trim().ToLowerInvariant();
         if (!AllowedLanguages.Contains(language))
             throw new InvalidPagedQueryException("defaultLanguage", "defaultLanguage must be one of: en, hi, te.");
+
+        var dateFormat = string.IsNullOrWhiteSpace(request.DateFormat) ? "dd/MM/yyyy" : request.DateFormat.Trim();
+        if (!AllowedDateFormats.Contains(dateFormat))
+            throw new InvalidPagedQueryException("dateFormat", "dateFormat must be one of: dd/MM/yyyy, MM/dd/yyyy, yyyy-MM-dd.");
 
         if (!string.IsNullOrWhiteSpace(request.OrganizationName) && request.OrganizationName.Trim().Length > 200)
             throw new InvalidPagedQueryException("organizationName", "Organization name cannot exceed 200 characters.");
@@ -254,6 +297,7 @@ public sealed class SettingsQueries(
             ["AuditLogRetentionDays"] = request.AuditLogRetentionDays.ToString(CultureInfo.InvariantCulture),
             ["TimeZone"] = timeZone,
             ["DefaultLanguage"] = language,
+            ["DateFormat"] = dateFormat,
             ["EmailNotificationsEnabled"] = request.EmailNotificationsEnabled ? "true" : "false",
             ["CriticalAlertsEnabled"] = request.CriticalAlertsEnabled ? "true" : "false",
             ["WeeklyReportsEnabled"] = request.WeeklyReportsEnabled ? "true" : "false"

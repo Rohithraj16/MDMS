@@ -1,4 +1,4 @@
-﻿namespace MDMS.Domain.Enums;
+namespace MDMS.Domain.Enums;
 
 public enum Role
 {
@@ -49,6 +49,19 @@ public enum BillStatus
     Overdue
 }
 
+public enum PaymentMethod
+{
+    Upi,
+    Card,
+    NetBanking
+}
+
+public enum PaymentStatus
+{
+    Succeeded,
+    Failed
+}
+
 public enum AlertSeverity
 {
     Info,
@@ -61,7 +74,10 @@ public enum AlertType
     HighConsumption,
     MeterOffline,
     Tampering,
-    Other
+    Other,
+    LowConsumption,
+    AbnormalFrequency,
+    InactiveMeter
 }
 
 public enum AlertStatus
@@ -78,8 +94,39 @@ public enum NotificationType
     System
 }
 
+public enum NotificationChannel
+{
+    InApp,
+    Email,
+    Sms
+}
+
 public enum AuditLogStatus
 {
     Success,
     Failure
+}
+
+public enum ProfileChangeStatus
+{
+    Pending,
+    Approved,
+    Rejected
+}
+
+public enum SupportTicketCategory
+{
+    Billing,
+    Payment,
+    Meter,
+    Account,
+    Other
+}
+
+public enum SupportTicketStatus
+{
+    Open,
+    InProgress,
+    Resolved,
+    Closed
 }

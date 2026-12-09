@@ -12,7 +12,10 @@ public sealed record ZoneSettingsDto(
     decimal? HighVoltageThresholdVolts = null,
     bool? EmailNotificationsEnabled = null,
     bool? SmsNotificationsEnabled = null,
-    bool? InAppNotificationsEnabled = null);
+    bool? InAppNotificationsEnabled = null,
+    decimal? LowConsumptionThresholdKwh = null,
+    int? AbnormalReadingFrequencyMinutes = null,
+    int? InactiveMeterDays = null);
 
 public sealed record UpdateZoneSettingsRequest(
     Guid? ZoneId,
@@ -22,7 +25,10 @@ public sealed record UpdateZoneSettingsRequest(
     bool EmailNotificationsEnabled,
     bool SmsNotificationsEnabled,
     bool InAppNotificationsEnabled,
-    TariffCategory? DefaultTariffCategory = null);
+    TariffCategory? DefaultTariffCategory = null,
+    decimal LowConsumptionThresholdKwh = 1m,
+    int AbnormalReadingFrequencyMinutes = 180,
+    int InactiveMeterDays = 3);
 
 public sealed record EnterpriseSettingsDto(
     string? Currency,
@@ -36,7 +42,8 @@ public sealed record EnterpriseSettingsDto(
     string? DefaultLanguage = null,
     bool? EmailNotificationsEnabled = null,
     bool? CriticalAlertsEnabled = null,
-    bool? WeeklyReportsEnabled = null);
+    bool? WeeklyReportsEnabled = null,
+    string? DateFormat = null);
 
 public sealed record UpdateEnterpriseSettingsRequest(
     string Currency,
@@ -49,4 +56,5 @@ public sealed record UpdateEnterpriseSettingsRequest(
     bool CriticalAlertsEnabled,
     bool WeeklyReportsEnabled,
     string? OrganizationName = null,
-    string? SupportEmail = null);
+    string? SupportEmail = null,
+    string? DateFormat = null);

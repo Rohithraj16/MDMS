@@ -343,8 +343,8 @@
   padding: 5px 10px;
   border: 0;
   border-radius: 6px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--accent-color);
+  color: var(--accent-foreground);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -353,5 +353,61 @@
 .enterprise-map-tile-warning {
   margin: 0;
   font-size: 12px;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
+}
+
+.enterprise-dashboard-stats {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.enterprise-dashboard-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.enterprise-dashboard-table-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.enterprise-dashboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.enterprise-dashboard-table th,
+.enterprise-dashboard-table td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.enterprise-dashboard-table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+}
+
+.enterprise-dashboard-table .is-num {
+  text-align: right;
+}
+
+.enterprise-dashboard-cell-stack {
+  display: grid;
+  gap: 2px;
+}
+
+.enterprise-dashboard-cell-stack span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 960px) {
+  .enterprise-dashboard-split {
+    grid-template-columns: 1fr;
+  }
 }

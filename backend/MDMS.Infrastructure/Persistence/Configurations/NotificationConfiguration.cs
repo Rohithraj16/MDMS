@@ -10,8 +10,10 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
     {
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Type).IsRequired();
+        builder.Property(x => x.Channel).HasDefaultValue(MDMS.Domain.Enums.NotificationChannel.InApp).IsRequired();
         builder.Property(x => x.Message).HasMaxLength(4000).IsRequired();
         builder.Property(x => x.IsRead).IsRequired();
+        builder.Property(x => x.IsSent).HasDefaultValue(true).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.HasIndex(x => x.UserId);
         builder.HasIndex(x => x.Type);

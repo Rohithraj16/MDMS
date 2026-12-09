@@ -10,6 +10,7 @@ import {
 } from "../services/authSession";
 import type { AuthSession, AuthUser } from "../types/auth";
 import { AuthContext } from "./AuthContextValue";
+import { rotateNavEpoch } from "../shared/session/navHistory";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     } catch (error) {
       console.error("Could not clear the stored authentication session:", error);
     } finally {
+      rotateNavEpoch();
       setSession(null);
     }
   }, []);
@@ -85,8 +87,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
 
     const expiryTime = Date.parse(session.expiresAt);
-    if (!Number.isFinite(expiryTime) || expiryTime <= Date.now()) {
+    const redirectExpired = () => {
       logout();
+      if (
+        typeof window !== "undefined" &&
+        window.location.pathname !== "/login" &&
+        window.location.pathname !== "/session-expired"
+      ) {
+        rotateNavEpoch();
+        window.location.replace("/session-expired");
+      }
+    };
+
+    if (!Number.isFinite(expiryTime) || expiryTime <= Date.now()) {
+      redirectExpired();
       return;
     }
 
@@ -94,7 +108,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const expireSession = () => {
       const remaining = expiryTime - Date.now();
       if (remaining <= 0) {
-        logout();
+        redirectExpired();
         return;
       }
       timer = window.setTimeout(
@@ -115,6 +129,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       expiresAt: response.expiresAt,
     };
     storeAuthSession(nextSession);
+    rotateNavEpoch();
     setSession(nextSession);
     return response.user;
   }, []);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getErrorMessage } from "../../../services/http";
+import { formatDate, formatMoney, formatMonth } from "../../../services/clientPolicy";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, { type StatusBadgeTone } from "../../../shared/components/StatusBadge";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
@@ -38,12 +39,10 @@ const billTabs: TabItem<BillFilter>[] = [
 	{ value: "Overdue", label: "Overdue" },
 ];
 
-const formatDate = (value: string) =>
-	new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN");
-
 export default function BillsPage() {
 	const userId = useActiveCustomerId();
 	const [filter, setFilter] = useState<BillFilter>("All");
+	const [search, setSearch] = useState("");
 	const [page, setPage] = useState(1);
 	const [requestState, setRequestState] = useState<{
 		key: string;
@@ -52,7 +51,7 @@ export default function BillsPage() {
 		loading: boolean;
 	}>({ key: "", result: null, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
-	const requestKey = `${userId ?? ""}:${filter}:${page}:${attempt}`;
+	const requestKey = `${userId ?? ""}:${filter}:${search.trim()}:${page}:${attempt}`;
 	const isCurrentRequest = requestState.key === requestKey;
 	const result = isCurrentRequest ? requestState.result : null;
 	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
@@ -74,6 +73,7 @@ export default function BillsPage() {
 			BILL_PAGE_SIZE,
 			filter === "All" ? undefined : filter,
 			controller.signal,
+			search.trim() || undefined,
 		)
 			.then((nextResult) => {
 				setRequestState({
@@ -94,21 +94,34 @@ export default function BillsPage() {
 				}
 			});
 		return () => controller.abort();
-	}, [attempt, filter, page, requestKey, userId]);
+	}, [attempt, filter, page, requestKey, search, userId]);
 
 	return (
 		<section className="bills-page">
-			<PageHeader title="My bills" subtitle="Review your monthly bills and payment history." />
+			<PageHeader title="My bills" subtitle="Review your monthly bills, meters, and payment status." />
 			<p className="bills-note">All bills are generated on the 1st of every month.</p>
-			<Tabs
-				items={billTabs}
-				value={filter}
-				onChange={(value) => {
-					setFilter(value);
-					setPage(1);
-				}}
-				ariaLabel="Filter bills by status"
-			/>
+			<div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
+				<Tabs
+					items={billTabs}
+					value={filter}
+					onChange={(value) => {
+						setFilter(value);
+						setPage(1);
+					}}
+					ariaLabel="Filter bills by status"
+				/>
+				<input
+					type="search"
+					aria-label="Search bills by meter number"
+					placeholder="Search by meter number..."
+					value={search}
+					onChange={(e) => {
+						setSearch(e.target.value);
+						setPage(1);
+					}}
+					style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--control-border)", background: "var(--surface-background)", color: "var(--text-primary)" }}
+				/>
+			</div>
 			{loading ? (
 				<p role="status" className="bills-state">Loading bills…</p>
 			) : error ? (
@@ -125,6 +138,8 @@ export default function BillsPage() {
 							<thead>
 								<tr>
 									<th scope="col">Billing month</th>
+									<th scope="col">Meter</th>
+									<th scope="col">Units</th>
 									<th scope="col">Amount</th>
 									<th scope="col">Due date</th>
 									<th scope="col">Status</th>
@@ -135,13 +150,10 @@ export default function BillsPage() {
 								{result?.items.length ? (
 									result.items.map((bill) => (
 										<tr key={bill.id}>
-											<td>
-												{new Date(`${bill.billingMonth}T00:00:00`).toLocaleDateString(
-													"en-IN",
-													{ month: "long", year: "numeric" },
-												)}
-											</td>
-											<td>₹{bill.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+											<td>{formatMonth(bill.billingMonth)}</td>
+											<td>{bill.meterNumber ?? "—"}</td>
+											<td>{bill.unitsKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWh</td>
+											<td>{formatMoney(bill.amount)}</td>
 											<td>{formatDate(bill.dueDate)}</td>
 											<td>
 												<StatusBadge
@@ -150,15 +162,22 @@ export default function BillsPage() {
 												/>
 											</td>
 											<td>
-												<Link className="bill-action" to={`/user/bills/${bill.id}`}>
-													View bill
-												</Link>
+												<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+													<Link className="bill-action" to={`/user/bills/${bill.id}`}>
+														View bill
+													</Link>
+													{bill.status !== 1 && (
+														<Link className="bill-action" to={`/user/bills/${bill.id}/pay`}>
+															Pay
+														</Link>
+													)}
+												</div>
 											</td>
 										</tr>
 									))
 								) : (
 									<tr>
-										<td colSpan={5}>No bills found.</td>
+										<td colSpan={7}>No bills found.</td>
 									</tr>
 								)}
 							</tbody>

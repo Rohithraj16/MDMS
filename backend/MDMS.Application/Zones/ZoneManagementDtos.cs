@@ -5,7 +5,8 @@ namespace MDMS.Application.Zones;
 public sealed record ZoneAdminAssignment(
     string FullName,
     string Email,
-    string? PhoneNumber);
+    string? PhoneNumber,
+    string? Password = null);
 
 public sealed record CreateZoneCommand(
     string Name,
@@ -32,6 +33,12 @@ public sealed record ChangeZoneStatusCommand(
     uint Version,
     bool ConfirmDeactivation,
     int? ExpectedAffectedMeters);
+
+public sealed record AssignZoneAdminCommand(
+    Guid ZoneId,
+    uint Version,
+    Guid? ExistingAdminUserId = null,
+    ZoneAdminAssignment? NewAdmin = null);
 
 public sealed record ZoneStatusChangeDto(
     ZoneDto Zone,

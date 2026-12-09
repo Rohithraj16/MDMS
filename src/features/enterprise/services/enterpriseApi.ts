@@ -38,6 +38,11 @@ export interface EnterpriseDashboardDto {
 		zoneName: string;
 		meterNumber: string;
 	}[];
+	totalConsumptionKwh: number;
+	totalBills: number;
+	outstandingAmount: number;
+	successfulPaymentsAmount: number;
+	paymentCount: number;
 }
 
 export interface EnterpriseMapZoneDto {
@@ -48,6 +53,7 @@ export interface EnterpriseMapZoneDto {
 	customerCount: number;
 	currentMonthConsumptionKwh: number;
 	criticalAlertCount: number;
+	recentCriticalAlerts: { id: string; createdAt: string; meterNumber: string; rule: number; details: string | null }[];
 }
 
 export interface EnterpriseComparisonReportDto {
@@ -118,6 +124,7 @@ export interface EnterpriseSettingsState {
 	auditLogRetentionDays: number;
 	timeZone: string;
 	defaultLanguage: string;
+	dateFormat: string;
 	emailNotificationsEnabled: boolean;
 	criticalAlertsEnabled: boolean;
 	weeklyReportsEnabled: boolean;
@@ -337,6 +344,7 @@ export async function getEnterpriseSettings(signal?: AbortSignal): Promise<Enter
 		emailNotificationsEnabled: boolean | null;
 		criticalAlertsEnabled: boolean | null;
 		weeklyReportsEnabled: boolean | null;
+		dateFormat: string | null;
 	}>("/api/settings/enterprise", { signal });
 
 	return {
@@ -351,6 +359,7 @@ export async function getEnterpriseSettings(signal?: AbortSignal): Promise<Enter
 		emailNotificationsEnabled: data.emailNotificationsEnabled ?? true,
 		criticalAlertsEnabled: data.criticalAlertsEnabled ?? true,
 		weeklyReportsEnabled: data.weeklyReportsEnabled ?? false,
+		dateFormat: data.dateFormat ?? "dd/MM/yyyy",
 	};
 }
 
@@ -358,6 +367,20 @@ export async function updateEnterpriseSettings(
 	settings: EnterpriseSettingsState,
 ): Promise<EnterpriseSettingsState> {
 	const { data } = await http.put<EnterpriseSettingsState>("/api/settings/enterprise", settings);
+	return data;
+}
+
+export interface RetentionCleanupResult {
+	meterReadingsRemoved: number;
+	notificationsRemoved: number;
+	notificationDeliveriesRemoved: number;
+	auditEntriesRemoved: number;
+	dataCutoffUtc: string;
+	auditCutoffUtc: string;
+}
+
+export async function runRetentionCleanup(): Promise<RetentionCleanupResult> {
+	const { data } = await http.post<RetentionCleanupResult>("/api/settings/enterprise/retention-cleanup");
 	return data;
 }
 
@@ -391,6 +414,7 @@ export interface ZoneAdminAssignmentPayload {
 	fullName: string;
 	email: string;
 	phoneNumber?: string | null;
+	password?: string | null;
 }
 
 export interface CreateZonePayload {
@@ -436,6 +460,17 @@ export interface EnterpriseMeterDetails extends EnterpriseMeterItem {
 	tariffCategory: TariffCategoryValue;
 	installedDate: string;
 	address: string | null;
+	deactivatedReason?: string | null;
+	deactivatedAt?: string | null;
+}
+
+export interface EnterpriseMeterStatusHistoryItem {
+	id: string;
+	action: string;
+	actorName: string;
+	details: string;
+	timestamp: string;
+	status: number;
 }
 
 export interface MeterSummaryDto {
@@ -461,6 +496,7 @@ export interface CustomerOptionItem {
 	email: string;
 	zoneId: string | null;
 	zoneName: string | null;
+	meterCount?: number;
 	status: "Active" | "Inactive";
 }
 
@@ -644,6 +680,8 @@ interface MeterDetailsApiDto extends MeterListApiDto {
 	tariffCategory: ApiEnum<TariffCategoryValue>;
 	installedDate: string;
 	address: string | null;
+	deactivatedReason?: string | null;
+	deactivatedAt?: string | null;
 }
 
 function mapMeterListItem(item: MeterListApiDto): EnterpriseMeterItem {
@@ -659,7 +697,20 @@ function mapMeterDetailsItem(item: MeterDetailsApiDto): EnterpriseMeterDetails {
 		ownerUserId: item.ownerUserId ?? null,
 		status: mapMeterStatus(item.status),
 		tariffCategory: mapTariffCategory(item.tariffCategory),
+		deactivatedReason: item.deactivatedReason ?? null,
+		deactivatedAt: item.deactivatedAt ?? null,
 	};
+}
+
+export async function getEnterpriseMeterStatusHistory(
+	meterId: string,
+	signal?: AbortSignal,
+): Promise<EnterpriseMeterStatusHistoryItem[]> {
+	const { data } = await http.get<EnterpriseMeterStatusHistoryItem[]>(
+		`/api/meters/${encodeURIComponent(meterId)}/history`,
+		{ signal },
+	);
+	return data;
 }
 
 export async function getMetersPaged(
@@ -734,12 +785,28 @@ export async function updateMeter(
 export async function updateMeterStatus(
 	meterId: string,
 	status: MeterStatusValue,
+	reason?: string,
 ): Promise<EnterpriseMeterDetails> {
 	const { data } = await http.patch<MeterDetailsApiDto>(
 		`/api/meters/${encodeURIComponent(meterId)}/status`,
-		{ status: toMeterStatusApiValue(status) },
+		{ status: toMeterStatusApiValue(status), reason: reason?.trim() || undefined },
 	);
 	return mapMeterDetailsItem(data);
+}
+
+export async function assignZoneAdmin(
+	zoneId: string,
+	payload: {
+		version: number;
+		existingAdminUserId?: string;
+		newAdmin?: { fullName: string; email: string; phoneNumber?: string };
+	},
+): Promise<EnterpriseZoneItem> {
+	const { data } = await http.put<EnterpriseZoneItem>(
+		`/api/zones/${encodeURIComponent(zoneId)}/admin`,
+		payload,
+	);
+	return data;
 }
 
 export async function exportEnterpriseMetersCsv(params: {
@@ -882,6 +949,7 @@ export async function getActiveCustomers(zoneId?: string, signal?: AbortSignal):
 			email: string;
 			zoneId: string | null;
 			zoneName: string | null;
+			meterCount?: number;
 			status: ApiEnum<"Active" | "Inactive">;
 		}>
 	>("/api/customers", {

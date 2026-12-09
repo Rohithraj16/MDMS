@@ -67,3 +67,19 @@ export async function bulkActivateUsers(
   );
   return data;
 }
+
+export interface CreateAdminPayload {
+  name: string;
+  email: string;
+  phone: string;
+  role: "Enterprise" | "ZoneAdmin";
+  zoneId?: string | null;
+  password: string;
+}
+
+export async function createAdminUser(
+  payload: CreateAdminPayload,
+): Promise<UserListItemDto> {
+  const { data } = await http.post<UserListItemDto>("/api/users/admins", payload);
+  return data;
+}

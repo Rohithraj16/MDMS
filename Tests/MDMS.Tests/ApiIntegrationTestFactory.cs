@@ -1,10 +1,13 @@
 using System.Security.Claims;
 using System.Text;
+using System.Xml.Linq;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -14,6 +17,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using Xunit;
@@ -36,6 +40,7 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -52,6 +57,7 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         });
         builder.ConfigureTestServices(services =>
         {
+            services.Configure<KeyManagementOptions>(options => options.XmlRepository = new TestXmlRepository());
             services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.RemoveAll<ApplicationDbContext>();
@@ -244,6 +250,15 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         InstalledDate = DateTimeOffset.UtcNow,
         TariffCategory = TariffCategory.Residential
     };
+}
+
+internal sealed class TestXmlRepository : IXmlRepository
+{
+    private readonly List<XElement> elements = [];
+
+    public IReadOnlyCollection<XElement> GetAllElements() => elements.Select(element => new XElement(element)).ToArray();
+
+    public void StoreElement(XElement element, string friendlyName) => elements.Add(new XElement(element));
 }
 
 public sealed record ApiSeedData(

@@ -6,6 +6,9 @@ export interface EnterpriseDataTableColumn<T extends object> {
   id?: string;
   header: string;
   sortBy?: string;
+  width?: string;
+  align?: "left" | "center" | "right";
+  className?: string;
   render?: (row: T) => ReactNode;
 }
 
@@ -42,65 +45,75 @@ export default function EnterpriseDataTable<T extends object>({
 
   return (
     <div className="data-table-container">
-      <table className="data-table">
-        <thead>
-          <tr>
-            {columns.map((column) => {
-              const activeSort = column.sortBy === sortBy;
-              return (
-                <th
-                  key={String(column.id ?? column.key)}
-                  scope="col"
-                  aria-sort={
-                    activeSort
-                      ? sortDir === "asc"
-                        ? "ascending"
-                        : "descending"
-                      : "none"
-                  }
-                >
-                  {column.sortBy ? (
-                    <button
-                      type="button"
-                      className="data-table__sort-button"
-                      onClick={() =>
-                        onSortChange(
-                          column.sortBy!,
-                          activeSort && sortDir === "asc" ? "desc" : "asc",
-                        )
-                      }
-                    >
-                      {column.header}
-                      {activeSort ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-                    </button>
-                  ) : (
-                    column.header
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {data.length === 0 ? (
+      <div className="data-table__wrap">
+        <table className="data-table">
+          <thead>
             <tr>
-              <td colSpan={Math.max(columns.length, 1)}>No records found.</td>
+              {columns.map((column) => {
+                const activeSort = column.sortBy === sortBy;
+                return (
+                  <th
+                    key={String(column.id ?? column.key)}
+                    scope="col"
+                    className={column.className}
+                    style={{ width: column.width, textAlign: column.align }}
+                    aria-sort={
+                      activeSort
+                        ? sortDir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    {column.sortBy ? (
+                      <button
+                        type="button"
+                        className="data-table__sort-button"
+                        onClick={() =>
+                          onSortChange(
+                            column.sortBy!,
+                            activeSort && sortDir === "asc" ? "desc" : "asc",
+                          )
+                        }
+                      >
+                        {column.header}
+                        {activeSort ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                      </button>
+                    ) : (
+                      column.header
+                    )}
+                  </th>
+                );
+              })}
             </tr>
-          ) : (
-            data.map((row) => (
-              <tr key={getRowKey(row)}>
-                {columns.map((column) => (
-                  <td key={String(column.id ?? column.key)}>
-                    {column.render
-                      ? column.render(row)
-                      : String(row[column.key] ?? "—")}
-                  </td>
-                ))}
+          </thead>
+          <tbody>
+            {data.length === 0 ? (
+              <tr>
+                <td colSpan={Math.max(columns.length, 1)}>No records found.</td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              data.map((row) => (
+                <tr key={getRowKey(row)}>
+                  {columns.map((column) => {
+                    const rawText = column.render ? undefined : String(row[column.key] ?? "—");
+                    return (
+                      <td
+                        key={String(column.id ?? column.key)}
+                        className={column.className}
+                        style={{ width: column.width, textAlign: column.align }}
+                        title={rawText}
+                      >
+                        {column.render ? column.render(row) : rawText}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
       {totalCount > 0 && (
         <nav className="data-table__pagination" aria-label="Table pagination">
           <span>

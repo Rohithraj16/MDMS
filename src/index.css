@@ -204,3 +204,117 @@ main {
     background-position: -200% 0;
   }
 }
+
+.zones-field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.mdms-password-field {
+  display: grid;
+  gap: 6px;
+}
+
+.mdms-password-field__label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mdms-password-field__control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mdms-password-field__control input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-background);
+  color: var(--text-primary);
+}
+
+.mdms-password-field__toggle {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mdms-password-field__toggle:hover:not(:disabled) {
+  background: var(--border-color);
+}
+
+.mdms-password-strength {
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.mdms-password-strength__bars {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.mdms-password-strength__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-color);
+}
+
+.mdms-password-strength--weak .mdms-password-strength__bar--filled {
+  background: #dc2626;
+}
+.mdms-password-strength--fair .mdms-password-strength__bar--filled {
+  background: #d97706;
+}
+.mdms-password-strength--good .mdms-password-strength__bar--filled {
+  background: #2563eb;
+}
+.mdms-password-strength--strong .mdms-password-strength__bar--filled {
+  background: #16a34a;
+}
+
+.mdms-password-field__error {
+  font-size: 0.78rem;
+  color: var(--danger-text);
+}
+
+.enterprise-dashboard__quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.enterprise-dashboard__quick-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-background);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.enterprise-dashboard__quick-link:hover {
+  background: var(--surface-muted);
+  border-color: var(--accent-color);
+}

@@ -49,6 +49,16 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         };
     }
 
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue("sub"), out var userId))
+            return Unauthorized();
+        await authService.LogLogoutAsync(userId, cancellationToken);
+        return NoContent();
+    }
+
     [Authorize(Policy = AuthorizationPolicies.AnyAuthenticated)]
     [HttpGet("me")]
     [ProducesResponseType(typeof(AuthUserResponse), StatusCodes.Status200OK)]

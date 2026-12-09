@@ -14,6 +14,8 @@ public interface ISettingsQueries
 
     Task<EnterpriseSettingsDto?> GetEnterpriseSettingsAsync(CancellationToken cancellationToken = default);
 
+    Task<EnterpriseSettingsDto?> GetClientPolicyAsync(CancellationToken cancellationToken = default);
+
     Task<EnterpriseSettingsDto> UpdateEnterpriseSettingsAsync(
         UpdateEnterpriseSettingsRequest request,
         Guid? actorUserId,

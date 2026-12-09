@@ -3,6 +3,7 @@ import type {
 	MeterDetailsDto,
 	MeterListItemDto,
 	MeterStatusFilter,
+	MeterStatusHistoryItemDto,
 } from "../types/Meter";
 import type { PagedResultDto } from "../types/common";
 
@@ -51,6 +52,32 @@ export async function getMeterDetails(
 ): Promise<MeterDetailsDto> {
 	const { data } = await http.get<MeterDetailsDto>(
 		`/api/meters/${encodeURIComponent(meterId)}`,
+		{ signal },
+	);
+	return data;
+}
+
+export async function updateMeterStatus(
+	meterId: string,
+	status: MeterStatusFilter,
+	reason?: string,
+): Promise<MeterDetailsDto> {
+	const { data } = await http.patch<MeterDetailsDto>(
+		`/api/meters/${encodeURIComponent(meterId)}/status`,
+		{
+			status,
+			reason: reason?.trim() || undefined,
+		},
+	);
+	return data;
+}
+
+export async function getMeterStatusHistory(
+	meterId: string,
+	signal?: AbortSignal,
+): Promise<MeterStatusHistoryItemDto[]> {
+	const { data } = await http.get<MeterStatusHistoryItemDto[]>(
+		`/api/meters/${encodeURIComponent(meterId)}/history`,
 		{ signal },
 	);
 	return data;

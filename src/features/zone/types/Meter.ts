@@ -11,10 +11,21 @@ export interface MeterListItemDto {
 	status: MeterStatus;
 	lastReading: number;
 	lastReadingAt: string | null;
+	deactivatedReason?: string | null;
+	deactivatedAt?: string | null;
 }
 
 export interface MeterDetailsDto extends MeterListItemDto {
 	address: string | null;
 	installedDate: string;
 	tariffCategory: TariffCategory;
+	ownerUserId?: string | null;
+}
+
+export interface MeterStatusHistoryItemDto {
+	id: string;
+	action: string;
+	details: string;
+	actorName: string;
+	timestamp: string;
 }

@@ -18,12 +18,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<MeterReading> MeterReadings => Set<MeterReading>();
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<BillDay> BillDays => Set<BillDay>();
+    public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ZoneSettings> ZoneSettings => Set<ZoneSettings>();
     public DbSet<EnterpriseSettings> EnterpriseSettings => Set<EnterpriseSettings>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+    public DbSet<ProfileChangeRequest> ProfileChangeRequests => Set<ProfileChangeRequest>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<BillGenerationRun> BillGenerationRuns => Set<BillGenerationRun>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -127,6 +132,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             if (entry.Entity is User user)
             {
                 user.Email = User.NormalizeEmail(user.Email);
+            }
+            else if (entry.Entity is ProfileChangeRequest profileChangeRequest)
+            {
+                profileChangeRequest.CurrentEmail = User.NormalizeEmail(profileChangeRequest.CurrentEmail);
+                profileChangeRequest.RequestedEmail = User.NormalizeEmail(profileChangeRequest.RequestedEmail);
             }
 
             foreach (var property in entry.Properties)

@@ -7,14 +7,11 @@ import StatusBadge from "../../../shared/components/StatusBadge";
 import { downloadBillPdf, getBillDetails } from "../services/billingApi";
 import type { BillDetailsDto, BillStatus } from "../types/billing";
 import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
+import { formatDate, formatMoney, formatMonth } from "../../../services/clientPolicy";
 import "./BillDetailsPage.css";
 
-const money = (value: number) => `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
-const date = (value: string) =>
-	new Date(value.length === 10 ? `${value}T00:00:00` : value).toLocaleDateString(
-		"en-IN",
-		{ day: "numeric", month: "short", year: "numeric" },
-	);
+const money = formatMoney;
+const date = formatDate;
 
 const statusLabel: Record<BillStatus, string> = {
 	0: "Pending",
@@ -97,9 +94,10 @@ export default function BillDetailsPage() {
 	return (
 		<section className="bill-details-page">
 			<div className="no-print"><PageHeader
-				title={`Bill for ${new Date(`${bill.billingMonth}T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}`}
+				title={`Bill for ${formatMonth(bill.billingMonth)}`}
 				actions={
 					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+						{bill.status !== 1 && <Link className="bill-print-button" to={`/user/bills/${bill.id}/pay`}>Pay bill</Link>}
 						<button
 							className="bill-print-button"
 							type="button"
@@ -111,17 +109,31 @@ export default function BillDetailsPage() {
 						<button className="bill-print-button" type="button" onClick={() => window.print()}>
 							Print bill
 						</button>
+						<Link className="bill-print-button" to={`/user/support?billId=${bill.id}`}>
+							Report issue
+						</Link>
 					</div>
 				}
 			/></div>
 			<div className="bill-summary">
-				<div><span>Billing period</span><strong>{new Date(`${bill.billingMonth}T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong></div>
+				{bill.meterNumber && <div><span>Meter</span><strong>{bill.meterNumber}</strong></div>}
+				<div><span>Billing period</span><strong>{formatMonth(bill.billingMonth)}</strong></div>
 				<div><span>Total amount</span><strong>{money(bill.amount)}</strong></div>
 				<div><span>Consumption</span><strong>{bill.unitsKwh.toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWh</strong></div>
 				<div><span>Due date</span><strong>{date(bill.dueDate)}</strong></div>
 				<div><span>Status</span><StatusBadge label={statusLabel[bill.status]} tone={bill.status === 1 ? "success" : bill.status === 2 ? "danger" : "warning"} /></div>
 				{bill.paidOn && <div><span>Paid on</span><strong>{date(bill.paidOn)}</strong></div>}
 			</div>
+			<section className="bill-charge-breakdown" aria-labelledby="bill-charges-heading">
+				<h2 id="bill-charges-heading">Charge breakdown</h2>
+				<dl>
+					<div><dt>Energy charge</dt><dd>{money(bill.energyCharge)}</dd></div>
+					<div><dt>Fixed charge</dt><dd>{money(bill.fixedCharge)}</dd></div>
+					<div><dt>Electricity tax</dt><dd>{money(bill.tax)}</dd></div>
+					{bill.lateFee > 0 && <div><dt>Late fee</dt><dd>{money(bill.lateFee)}</dd></div>}
+					<div><dt>Total</dt><dd>{money(bill.amount)}</dd></div>
+				</dl>
+			</section>
 			<div className="bill-days-heading"><h2>Daily readings and charges</h2><span>{bill.days.length} readings</span></div>
 			<div className="bill-days-table-wrap">
 				<table className="bill-days-table">

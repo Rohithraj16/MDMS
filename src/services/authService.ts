@@ -4,7 +4,9 @@ import type {
   ForgotPasswordResponse,
   LoginResponse,
   PasswordActionResponse,
+  ProfileChangeRequestDto,
   ProfileDetails,
+  ProfileUpdateResponse,
   UpdateProfileRequest,
 } from "../types/auth";
 
@@ -86,9 +88,18 @@ export async function changePassword(
   return data;
 }
 
+export async function recordLogout(): Promise<void> {
+	await http.post("/api/auth/logout");
+}
+
 export async function updateProfile(
   request: UpdateProfileRequest,
-): Promise<ProfileDetails> {
-  const { data } = await http.put<ProfileDetails>("/api/profile", request);
+): Promise<ProfileUpdateResponse> {
+  const { data } = await http.put<ProfileUpdateResponse>("/api/profile", request);
+  return data;
+}
+
+export async function getMyProfileRequests(signal?: AbortSignal): Promise<ProfileChangeRequestDto[]> {
+  const { data } = await http.get<ProfileChangeRequestDto[]>("/api/profile/requests", { signal });
   return data;
 }

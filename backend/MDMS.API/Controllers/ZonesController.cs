@@ -78,7 +78,8 @@ public sealed class ZonesController(
                     : new ZoneAdminAssignment(
                         request.Admin.FullName,
                         request.Admin.Email,
-                        request.Admin.PhoneNumber)),
+                        request.Admin.PhoneNumber,
+                        request.Admin.Password)),
             cancellationToken);
 
         if (result.Outcome == ZoneManagementOutcome.Success && result.Value is not null)
@@ -144,6 +145,36 @@ public sealed class ZonesController(
             : ToProblem(result.Outcome, result.Errors);
     }
 
+    [HttpPut("{id:guid}/admin")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(ZoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AssignAdmin(
+        Guid id,
+        [FromBody] AssignZoneAdminHttpRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await zoneManagementService.AssignAdminAsync(
+            new AssignZoneAdminCommand(
+                id,
+                request.Version!.Value,
+                request.ExistingAdminUserId,
+                request.NewAdmin is null
+                    ? null
+                    : new ZoneAdminAssignment(
+                        request.NewAdmin.FullName,
+                        request.NewAdmin.Email,
+                        request.NewAdmin.PhoneNumber,
+                        request.NewAdmin.Password)),
+            cancellationToken);
+
+        return result.Outcome == ZoneManagementOutcome.Success && result.Value is not null
+            ? Ok(result.Value)
+            : ToProblem(result.Outcome, result.Errors);
+    }
+
     [HttpGet("{id:guid}/dashboard")]
     [ProducesResponseType(typeof(ZoneDashboardResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -196,7 +227,24 @@ public sealed class ZonesController(
             parsedPeriod,
             dataThrough,
             consumption.Select(point =>
-                new ZoneDashboardConsumptionPointDto(point.Label, point.ValueKwh)).ToArray()));
+                new ZoneDashboardConsumptionPointDto(point.Label, point.ValueKwh)).ToArray(),
+            dashboard.TotalCustomers,
+            dashboard.TotalBills,
+            dashboard.TotalConsumptionKwh,
+            dashboard.OutstandingAmount,
+            dashboard.CriticalAlertCount,
+            dashboard.AdminName ?? zone.AdminName,
+            dashboard.TotalMeters,
+            dashboard.InactiveMeters,
+            dashboard.FaultyOrRetiredMeters,
+            dashboard.AverageUsagePercent,
+            dashboard.CollectedAmount,
+            dashboard.CollectionRatePercent,
+            dashboard.OverdueCustomerCount,
+            dashboard.LastSyncedAt,
+            dashboard.OverdueCustomers,
+            dashboard.RecentAlerts,
+            dashboard.RecentActivity));
     }
 
     private ProblemDetails CreateProblem(int status, string title, string detail)
@@ -286,4 +334,11 @@ public sealed record ZoneAdminAssignmentRequest(
     [Required, EmailAddress, StringLength(256)]
     string Email,
     [StringLength(32)]
-    string? PhoneNumber);
+    string? PhoneNumber,
+    [StringLength(128)]
+    string? Password = null);
+
+public sealed record AssignZoneAdminHttpRequest(
+    [Required] uint? Version,
+    Guid? ExistingAdminUserId = null,
+    ZoneAdminAssignmentRequest? NewAdmin = null);

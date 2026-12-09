@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ConfirmDialog, useToast } from "../../../components/common";
+import { validateConfirm, validatePassword } from "../../auth/utils/validators";
+import AddCustomerDialog from "../../../shared/components/AddCustomerDialog";
 import PageHeader from "../../../shared/components/PageHeader";
+import PasswordInputField from "../../../shared/components/PasswordInputField";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge, {
   type StatusBadgeTone,
@@ -13,9 +16,11 @@ import EnterpriseDataTable, {
 import ZoneLocationMap from "../components/ZoneLocationMap";
 import { useApiRequest } from "../hooks/useApiRequest";
 import {
+  assignZoneAdmin,
   changeZoneStatus,
   extractApiValidation,
   formatZoneCoordinates,
+  getActiveZoneAdmins,
   hasValidZoneCoordinates,
   parseZoneCoordinates,
   updateZone,
@@ -152,6 +157,24 @@ export default function ZoneDetailsPage() {
   } | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [showAssignAdminModal, setShowAssignAdminModal] = useState(false);
+  const [assignMode, setAssignMode] = useState<"existing" | "new">("existing");
+  const [selectedAdminUserId, setSelectedAdminUserId] = useState("");
+  const [newAdminForm, setNewAdminForm] = useState({
+    fullName: "",
+    email: "",
+    phoneNumber: "",
+    password: "",
+    confirmPassword: "",
+  });
+  const [assignAdminError, setAssignAdminError] = useState("");
+  const [isAssigningAdmin, setIsAssigningAdmin] = useState(false);
+
+  const zoneAdminsRequest = useApiRequest("enterprise-active-zone-admins", (signal) =>
+    getActiveZoneAdmins(signal),
+  );
+
   const zoneRequest = useApiRequest(`zone-details:${zoneId}`, (signal) =>
     getZone(zoneId, signal),
   );
@@ -204,6 +227,83 @@ export default function ZoneDetailsPage() {
     setFieldErrors({});
     setFormError(null);
     setShowEditModal(true);
+  }
+
+  function openAssignAdmin() {
+    if (!zone) return;
+    setAssignAdminError("");
+    const admins = zoneAdminsRequest.data ?? [];
+    setAssignMode(admins.length > 0 ? "existing" : "new");
+    setSelectedAdminUserId(admins[0]?.id ?? "");
+    setNewAdminForm({ fullName: "", email: "", phoneNumber: "", password: "", confirmPassword: "" });
+    setShowAssignAdminModal(true);
+  }
+
+  async function handleAssignAdminSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!zone || isAssigningAdmin) return;
+    setAssignAdminError("");
+
+    let payload: {
+      version: number;
+      existingAdminUserId?: string;
+      newAdmin?: { fullName: string; email: string; phoneNumber?: string; password?: string };
+    };
+
+    if (assignMode === "existing") {
+      if (!selectedAdminUserId) {
+        setAssignAdminError("Select an active Zone Admin account.");
+        return;
+      }
+      payload = { version: zone.version, existingAdminUserId: selectedAdminUserId };
+    } else {
+      const fullName = newAdminForm.fullName.trim();
+      const email = newAdminForm.email.trim();
+      const phoneNumber = newAdminForm.phoneNumber.trim();
+      if (fullName.length < 2) {
+        setAssignAdminError("Admin full name must be at least 2 characters.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setAssignAdminError("Enter a valid email address for the new Zone Admin.");
+        return;
+      }
+      const passwordErr = validatePassword(newAdminForm.password);
+      if (passwordErr) {
+        setAssignAdminError(passwordErr);
+        return;
+      }
+      const confirmErr = validateConfirm(newAdminForm.password, newAdminForm.confirmPassword);
+      if (confirmErr) {
+        setAssignAdminError(confirmErr);
+        return;
+      }
+      payload = {
+        version: zone.version,
+        newAdmin: {
+          fullName,
+          email,
+          phoneNumber: phoneNumber || undefined,
+          password: newAdminForm.password,
+        },
+      };
+    }
+
+    setIsAssigningAdmin(true);
+    try {
+      await assignZoneAdmin(zone.id, payload);
+      setShowAssignAdminModal(false);
+      zoneRequest.retry();
+      userRequest.retry();
+      zoneAdminsRequest.retry();
+      showSuccess(`Zone admin updated for "${zone.name}".`);
+    } catch (err: unknown) {
+      const message = extractApiValidation(err).message;
+      setAssignAdminError(message);
+      showError(message);
+    } finally {
+      setIsAssigningAdmin(false);
+    }
   }
 
   async function handleEditSubmit(event: FormEvent<HTMLFormElement>) {
@@ -347,6 +447,18 @@ export default function ZoneDetailsPage() {
             subtitle="Zone overview, coordinates, assigned meters and zone users."
             actions={
               <div className="zones-action-group">
+                {zone.status === 0 && (
+                  <button
+                    type="button"
+                    className="zones-inline-btn"
+                    onClick={() => setShowAddCustomer(true)}
+                  >
+                    + Add Customer
+                  </button>
+                )}
+                <button type="button" className="zones-inline-btn" onClick={openAssignAdmin}>
+                  {zone.adminName ? "Reassign Admin" : "Assign Admin"}
+                </button>
                 <button type="button" className="zones-inline-btn" onClick={openEdit}>
                   Edit Zone
                 </button>
@@ -702,6 +814,176 @@ export default function ZoneDetailsPage() {
               if (!isUpdatingStatus) setStatusPrompt(null);
             }}
             onConfirm={() => void handleConfirmStatus()}
+          />
+
+          {showAssignAdminModal && (
+            <div
+              className="zones-modal-overlay"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !isAssigningAdmin) {
+                  setShowAssignAdminModal(false);
+                }
+              }}
+            >
+              <section
+                className="zones-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="assign-admin-title"
+              >
+                <div className="zones-form-heading">
+                  <div>
+                    <h2 id="assign-admin-title">Assign Zone Administrator</h2>
+                    <p>Assign an existing active Zone Admin or create a new Zone Admin for {zone.name}.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="zones-close-button"
+                    onClick={() => setShowAssignAdminModal(false)}
+                    disabled={isAssigningAdmin}
+                    aria-label="Close"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <form onSubmit={(e) => void handleAssignAdminSubmit(e)} className="zones-form" noValidate>
+                  <div className="zones-form-full zones-action-group">
+                    <label>
+                      <input
+                        type="radio"
+                        name="assign-admin-mode"
+                        checked={assignMode === "existing"}
+                        onChange={() => {
+                          setAssignMode("existing");
+                          setAssignAdminError("");
+                        }}
+                      />{" "}
+                      Existing Zone Admin
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="assign-admin-mode"
+                        checked={assignMode === "new"}
+                        onChange={() => {
+                          setAssignMode("new");
+                          setAssignAdminError("");
+                        }}
+                      />{" "}
+                      Create New Zone Admin
+                    </label>
+                  </div>
+
+                  {assignMode === "existing" ? (
+                    <label className="zones-form-full">
+                      Select Zone Admin *
+                      <select
+                        value={selectedAdminUserId}
+                        onChange={(e) => setSelectedAdminUserId(e.target.value)}
+                      >
+                        <option value="">Choose a Zone Admin…</option>
+                        {(zoneAdminsRequest.data ?? []).map((admin) => (
+                          <option key={admin.id} value={admin.id}>
+                            {admin.name} ({admin.email})
+                            {admin.zoneName ? ` — ${admin.zoneName}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <>
+                      <label>
+                        Full Name *
+                        <input
+                          value={newAdminForm.fullName}
+                          onChange={(e) =>
+                            setNewAdminForm((prev) => ({ ...prev, fullName: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Email Address *
+                        <input
+                          type="email"
+                          value={newAdminForm.email}
+                          onChange={(e) =>
+                            setNewAdminForm((prev) => ({ ...prev, email: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="zones-form-full">
+                        Phone Number
+                        <input
+                          value={newAdminForm.phoneNumber}
+                          onChange={(e) =>
+                            setNewAdminForm((prev) => ({ ...prev, phoneNumber: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <div className="zones-form-full">
+                        <PasswordInputField
+                          label="Password"
+                          required
+                          showStrength
+                          value={newAdminForm.password}
+                          disabled={isAssigningAdmin}
+                          onChange={(value) =>
+                            setNewAdminForm((prev) => ({ ...prev, password: value }))
+                          }
+                        />
+                      </div>
+                      <div className="zones-form-full">
+                        <PasswordInputField
+                          label="Confirm Password"
+                          required
+                          placeholder="Re-enter password"
+                          value={newAdminForm.confirmPassword}
+                          disabled={isAssigningAdmin}
+                          onChange={(value) =>
+                            setNewAdminForm((prev) => ({ ...prev, confirmPassword: value }))
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {assignAdminError && (
+                    <p className="zones-form-error zones-form-full" role="alert">
+                      {assignAdminError}
+                    </p>
+                  )}
+
+                  <div className="zones-form-actions">
+                    <button
+                      type="button"
+                      className="zones-cancel-button"
+                      disabled={isAssigningAdmin}
+                      onClick={() => setShowAssignAdminModal(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="zones-submit-button" disabled={isAssigningAdmin}>
+                      {isAssigningAdmin ? "Assigning…" : "Save Admin Assignment"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          <AddCustomerDialog
+            isOpen={showAddCustomer}
+            fixedZoneId={zone.id}
+            fixedZoneName={zone.name}
+            onClose={() => setShowAddCustomer(false)}
+            onCreated={() => {
+              setShowAddCustomer(false);
+              setActiveTab("users");
+              zoneRequest.retry();
+              userRequest.retry();
+              meterRequest.retry();
+            }}
           />
         </>
       )}

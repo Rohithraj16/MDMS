@@ -81,8 +81,24 @@ public sealed class MetersController(
         [FromBody] UpdateMeterStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await meterService.UpdateStatusAsync(id, request.Status, cancellationToken);
+        var result = await meterService.UpdateStatusAsync(id, request.Status, request.Reason, cancellationToken);
         return ToMutationActionResult(result, created: false);
+    }
+
+    [HttpGet("{id:guid}/history")]
+    [ProducesResponseType(typeof(IReadOnlyList<MeterStatusHistoryItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<MeterStatusHistoryItemDto>>> GetStatusHistory(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var access = await resourceAccessService.CheckMeterAsync(id, cancellationToken);
+        if (access == ResourceAccessResult.NotFound) return NotFound(CreateNotFoundProblem(id));
+        if (access == ResourceAccessResult.Forbidden) return Forbid();
+
+        var history = await meterQueries.GetStatusHistoryAsync(id, cancellationToken);
+        return history is null ? NotFound(CreateNotFoundProblem(id)) : Ok(history);
     }
 
     [HttpGet("export")]

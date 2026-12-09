@@ -1,3 +1,4 @@
+import { useContext, useMemo } from "react";
 import {
   ArcElement,
   BarElement,
@@ -12,6 +13,7 @@ import {
 } from "chart.js";
 import type { ChartData, ChartOptions } from "chart.js";
 import { Bar, Doughnut, Line } from "react-chartjs-2";
+import { ThemeContext } from "../theme/ThemeContext";
 import "./AnalyticsCharts.css";
 
 ChartJS.register(
@@ -29,7 +31,7 @@ ChartJS.register(
 export interface AnalyticsDataset {
   label: string;
   values: number[];
-  color: string;
+  color?: string;
 }
 
 interface AnalyticsBarChartProps {
@@ -61,6 +63,31 @@ function hasChartData(labels: string[], datasets: AnalyticsDataset[]): boolean {
   return labels.length > 0 && datasets.some((dataset) => dataset.values.length > 0);
 }
 
+function useChartColors() {
+  const themeContext = useContext(ThemeContext);
+  const theme = themeContext?.theme ?? "light";
+
+  return useMemo(() => {
+    if (typeof window === "undefined") {
+      return {
+        textPrimary: "#0f172a",
+        textSecondary: "#475569",
+        gridColor: "#e2e8f0",
+        accent: "#2563eb",
+      };
+    }
+    const styles = getComputedStyle(document.documentElement);
+    const read = (name: string, fallback: string) =>
+      styles.getPropertyValue(name).trim() || fallback;
+    return {
+      textPrimary: read("--text-primary", theme === "dark" ? "#f1f5f9" : "#0f172a"),
+      textSecondary: read("--text-secondary", theme === "dark" ? "#cbd5e1" : "#475569"),
+      gridColor: read("--border-color", theme === "dark" ? "#334155" : "#e2e8f0"),
+      accent: read("--accent-color", theme === "dark" ? "#60a5fa" : "#2563eb"),
+    };
+  }, [theme]);
+}
+
 export function AnalyticsBarChart({
   title,
   labels,
@@ -68,28 +95,32 @@ export function AnalyticsBarChart({
   unit,
   xAxisLabel = "Period",
 }: AnalyticsBarChartProps) {
+  const colors = useChartColors();
   if (!hasChartData(labels, datasets)) {
     return <p className="analytics-chart__empty" role="status">No data is available for this period.</p>;
   }
 
   const data: ChartData<"bar", number[], string> = {
     labels,
-    datasets: datasets.map((dataset) => ({
-      label: dataset.label,
-      data: dataset.values,
-      backgroundColor: dataset.color,
-      borderColor: dataset.color,
-      borderWidth: 1,
-      borderRadius: 4,
-      maxBarThickness: 48,
-    })),
+    datasets: datasets.map((dataset) => {
+      const seriesColor = dataset.color ?? colors.accent;
+      return {
+        label: dataset.label,
+        data: dataset.values,
+        backgroundColor: seriesColor,
+        borderColor: seriesColor,
+        borderWidth: 1,
+        borderRadius: 4,
+        maxBarThickness: 48,
+      };
+    }),
   };
   const options: ChartOptions<"bar"> = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      title: { display: true, text: title },
-      legend: { display: true, position: "bottom" },
+      title: { display: true, text: title, color: colors.textPrimary },
+      legend: { display: true, position: "bottom", labels: { color: colors.textSecondary } },
       tooltip: {
         callbacks: {
           label: (context) =>
@@ -102,8 +133,17 @@ export function AnalyticsBarChart({
       },
     },
     scales: {
-      x: { title: { display: true, text: xAxisLabel } },
-      y: { beginAtZero: true, title: { display: true, text: unit } },
+      x: {
+        title: { display: true, text: xAxisLabel, color: colors.textSecondary },
+        ticks: { color: colors.textSecondary },
+        grid: { color: colors.gridColor },
+      },
+      y: {
+        beginAtZero: true,
+        title: { display: true, text: unit, color: colors.textSecondary },
+        ticks: { color: colors.textSecondary },
+        grid: { color: colors.gridColor },
+      },
     },
   };
 
@@ -121,29 +161,33 @@ export function AnalyticsLineChart({
   unit,
   xAxisLabel = "Period",
 }: AnalyticsLineChartProps) {
+  const colors = useChartColors();
   if (!hasChartData(labels, datasets)) {
     return <p className="analytics-chart__empty" role="status">No data is available for this period.</p>;
   }
 
   const data: ChartData<"line", number[], string> = {
     labels,
-    datasets: datasets.map((dataset) => ({
-      label: dataset.label,
-      data: dataset.values,
-      borderColor: dataset.color,
-      backgroundColor: dataset.color,
-      borderWidth: 2,
-      pointRadius: 3,
-      pointHoverRadius: 5,
-      tension: 0.2,
-    })),
+    datasets: datasets.map((dataset) => {
+      const seriesColor = dataset.color ?? colors.accent;
+      return {
+        label: dataset.label,
+        data: dataset.values,
+        borderColor: seriesColor,
+        backgroundColor: seriesColor,
+        borderWidth: 2,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+        tension: 0.2,
+      };
+    }),
   };
   const options: ChartOptions<"line"> = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      title: { display: true, text: title },
-      legend: { display: true, position: "bottom" },
+      title: { display: true, text: title, color: colors.textPrimary },
+      legend: { display: true, position: "bottom", labels: { color: colors.textSecondary } },
       tooltip: {
         callbacks: {
           label: (context) =>
@@ -156,8 +200,17 @@ export function AnalyticsLineChart({
       },
     },
     scales: {
-      x: { title: { display: true, text: xAxisLabel } },
-      y: { beginAtZero: true, title: { display: true, text: unit } },
+      x: {
+        title: { display: true, text: xAxisLabel, color: colors.textSecondary },
+        ticks: { color: colors.textSecondary },
+        grid: { color: colors.gridColor },
+      },
+      y: {
+        beginAtZero: true,
+        title: { display: true, text: unit, color: colors.textSecondary },
+        ticks: { color: colors.textSecondary },
+        grid: { color: colors.gridColor },
+      },
     },
   };
 
@@ -172,10 +225,11 @@ export function AnalyticsDoughnutChart({
   title,
   labels,
   values,
-  colors,
+  colors: segmentColors,
 }: AnalyticsDoughnutChartProps) {
-  if (labels.length === 0 || values.length === 0 || values.every((value) => value === 0)) {
-    return <p className="analytics-chart__empty" role="status">No data is available for this period.</p>;
+  const colors = useChartColors();
+  if (labels.length === 0 || values.length === 0) {
+    return <p className="analytics-chart__empty" role="status">No data is available.</p>;
   }
 
   const data: ChartData<"doughnut", number[], string> = {
@@ -183,29 +237,23 @@ export function AnalyticsDoughnutChart({
     datasets: [
       {
         data: values,
-        backgroundColor: colors,
-        borderColor: "var(--surface-background, #fff)",
-        borderWidth: 2,
+        backgroundColor: segmentColors,
+        borderWidth: 1,
       },
     ],
   };
+
   const options: ChartOptions<"doughnut"> = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      title: { display: true, text: title },
-      legend: { display: true, position: "bottom" },
-      tooltip: {
-        callbacks: {
-          label: (context) =>
-            `${context.label}: ${numberFormatter.format(Number(context.parsed))}`,
-        },
-      },
+      title: { display: true, text: title, color: colors.textPrimary },
+      legend: { display: true, position: "bottom", labels: { color: colors.textSecondary } },
     },
   };
 
   return (
-    <div className="analytics-chart analytics-chart--doughnut" role="img" aria-label={title}>
+    <div className="analytics-chart analytics-chart--compact" role="img" aria-label={title}>
       <Doughnut data={data} options={options} />
     </div>
   );

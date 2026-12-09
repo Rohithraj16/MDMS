@@ -1,10 +1,13 @@
 using System.Net;
+using System.Xml.Linq;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -165,6 +168,7 @@ public sealed class IdentityPasswordWorkflowServiceTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddDataProtection();
+            services.Configure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryXmlRepository());
             services.AddSingleton<IConfiguration>(configuration);
             services.AddSingleton<IEmailSender>(email);
             services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
@@ -234,4 +238,13 @@ public sealed class IdentityPasswordWorkflowServiceTests
     }
 
     private sealed record EmailMessage(string To, string Subject, string HtmlBody);
+
+    private sealed class InMemoryXmlRepository : IXmlRepository
+    {
+        private readonly List<XElement> elements = [];
+
+        public IReadOnlyCollection<XElement> GetAllElements() => elements.Select(element => new XElement(element)).ToArray();
+
+        public void StoreElement(XElement element, string friendlyName) => elements.Add(new XElement(element));
+    }
 }

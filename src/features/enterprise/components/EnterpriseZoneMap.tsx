@@ -26,6 +26,11 @@ function buildPopupElement(zone: EnterpriseMapZoneDto, onSelectZone?: (zoneId: s
 		row.textContent = line;
 		container.appendChild(row);
 	}
+	for (const alert of zone.recentCriticalAlerts ?? []) {
+		const detail = document.createElement("div");
+		detail.textContent = `Critical: ${alert.meterNumber} · ${alert.details ?? "Meter rule threshold crossed"}`;
+		container.appendChild(detail);
+	}
 
 	if (onSelectZone) {
 		const action = document.createElement("button");

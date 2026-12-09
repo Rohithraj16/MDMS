@@ -1,8 +1,9 @@
 import axios, { type AxiosError } from "axios";
 import { clearAuthSession, getStoredAuthSession } from "./authSession";
 import { clearStoredDevSession, getStoredDevSession } from "../shared/session/DevSession";
+import { rotateNavEpoch } from "../shared/session/navHistory";
 
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5247";
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 let isRedirectingForAuthorization = false;
 
 function redirectForAuthorization(path: string): void {
@@ -15,7 +16,8 @@ function redirectForAuthorization(path: string): void {
 	}
 
 	isRedirectingForAuthorization = true;
-	window.location.assign(path);
+	rotateNavEpoch();
+	window.location.replace(path);
 }
 
 const http = axios.create({
@@ -101,11 +103,8 @@ http.interceptors.response.use(
 				}
 			}
 			if (token) {
-				redirectForAuthorization("/login");
+				redirectForAuthorization("/session-expired");
 			}
-		}
-		if (error.response?.status === 403 && error.config?.url !== "/api/auth/login") {
-			redirectForAuthorization("/access-denied");
 		}
 
 		if (!axios.isCancel(error)) {

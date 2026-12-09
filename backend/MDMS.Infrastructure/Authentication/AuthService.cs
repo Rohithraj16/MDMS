@@ -12,7 +12,8 @@ public sealed class AuthService(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
     ApplicationDbContext dbContext,
-    IJwtTokenService tokenService) : IAuthService
+    IJwtTokenService tokenService,
+    TimeProvider? clock = null) : IAuthService
 {
     private static readonly HashSet<string> SupportedRoles =
         ["EnterpriseAdmin", "ZoneAdmin", "EndUser"];
@@ -35,11 +36,13 @@ public sealed class AuthService(
             lockoutOnFailure: true);
         if (!signInResult.Succeeded)
         {
+            await WriteLoginAuditAsync(user.Id, success: false, cancellationToken);
             return new LoginResult(LoginResultCode.InvalidCredentials);
         }
 
         if (!user.IsActive)
         {
+            await WriteLoginAuditAsync(user.Id, success: false, cancellationToken);
             return new LoginResult(LoginResultCode.AccountDeactivated);
         }
 
@@ -48,9 +51,11 @@ public sealed class AuthService(
             || !SupportedRoles.Contains(roles[0])
             || (roles[0] == "ZoneAdmin" && !user.ZoneId.HasValue))
         {
+            await WriteLoginAuditAsync(user.Id, success: false, cancellationToken);
             return new LoginResult(LoginResultCode.AccountNotConfigured);
         }
 
+        await WriteLoginAuditAsync(user.Id, success: true, cancellationToken);
         var role = roles[0];
         var issuedToken = tokenService.CreateToken(user.Id, role, user.ZoneId);
         return new LoginResult(
@@ -61,6 +66,31 @@ public sealed class AuthService(
                 role,
                 user.ZoneId,
                 user.FullName));
+    }
+
+    public async Task LogLogoutAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await WriteAuditAsync(userId, "Logout", "Success", AuditLogStatus.Success, cancellationToken);
+    }
+
+    private async Task WriteLoginAuditAsync(Guid userId, bool success, CancellationToken cancellationToken) =>
+        await WriteAuditAsync(userId, "Login", success ? "Success" : "Failure",
+            success ? AuditLogStatus.Success : AuditLogStatus.Failure, cancellationToken);
+
+    private async Task WriteAuditAsync(Guid userId, string action, string result, AuditLogStatus status,
+        CancellationToken cancellationToken)
+    {
+        if (!await dbContext.DomainUsers.AnyAsync(user => user.Id == userId, cancellationToken))
+            return;
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = action,
+            Resource = $"Authentication:{result}",
+            Status = status,
+            Timestamp = (clock ?? TimeProvider.System).GetUtcNow()
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<AuthUserDto?> GetCurrentUserAsync(

@@ -21,9 +21,9 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var pageSize = query.PageSize;
         var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var pageItems = await ordered.Skip(skip).Take(pageSize)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.DeactivatedReason, meter.DeactivatedAt })
             .ToListAsync(cancellationToken);
-        var items = await AttachLatestReadingsAsync(pageItems.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading)).ToList(), cancellationToken);
+        var items = await AttachLatestReadingsAsync(pageItems.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading, m.DeactivatedReason, m.DeactivatedAt)).ToList(), cancellationToken);
         return new PagedResult<MeterListItemDto>(items, totalCount, page, pageSize);
     }
 
@@ -32,9 +32,9 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var ordered = BuildOrderedQuery(query, zoneId, status, out _);
         var rows = await ordered
             .Take(10000)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.DeactivatedReason, meter.DeactivatedAt })
             .ToListAsync(cancellationToken);
-        var items = await AttachLatestReadingsAsync(rows.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading)).ToList(), cancellationToken);
+        var items = await AttachLatestReadingsAsync(rows.Select(m => (m.Id, m.MeterNumber, m.OwnerName, m.ZoneId, m.ZoneName, m.Status, m.LastReading, m.DeactivatedReason, m.DeactivatedAt)).ToList(), cancellationToken);
 
         return CsvFormatting.BuildCsvBytes(
             ["MeterNumber", "OwnerName", "ZoneName", "Status", "LastReadingKwh", "LastReadingAtUtc"],
@@ -83,7 +83,7 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
     }
 
     private async Task<List<MeterListItemDto>> AttachLatestReadingsAsync(
-        IReadOnlyList<(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading)> rows,
+        IReadOnlyList<(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading, string? DeactivatedReason, DateTimeOffset? DeactivatedAt)> rows,
         CancellationToken cancellationToken)
     {
         var meterIds = rows.Select(meter => meter.Id).ToArray();
@@ -95,7 +95,7 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
                 .Select(group => new { MeterId = group.Key, Latest = group.Max(reading => reading.Timestamp) })
                 .ToDictionaryAsync(item => item.MeterId, item => item.Latest, cancellationToken);
         return rows.Select(meter => new MeterListItemDto(meter.Id, meter.MeterNumber, meter.OwnerName, meter.ZoneId,
-            meter.ZoneName, meter.Status, meter.LastReading, latestByMeter.GetValueOrDefault(meter.Id))).ToList();
+            meter.ZoneName, meter.Status, meter.LastReading, latestByMeter.GetValueOrDefault(meter.Id), meter.DeactivatedReason, meter.DeactivatedAt)).ToList();
     }
 
     public async Task<MeterDetailsDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -103,13 +103,65 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
         var meter = await dbContext.Meters.AsNoTracking()
             .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId)
             .Where(meter => meter.Id == id)
-            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId })
+            .Select(meter => new { meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId, ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId, meter.DeactivatedReason, meter.DeactivatedAt })
             .SingleOrDefaultAsync(cancellationToken);
         if (meter is null) return null;
         var timestamps = await dbContext.MeterReadings.AsNoTracking().Where(reading => reading.MeterId == id)
             .Select(reading => reading.Timestamp).ToListAsync(cancellationToken);
         return new MeterDetailsDto(meter.Id, meter.MeterNumber, meter.OwnerName, meter.ZoneId, meter.ZoneName, meter.Status,
-            meter.LastReading, timestamps.Count == 0 ? null : timestamps.Max(), null, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId);
+            meter.LastReading, timestamps.Count == 0 ? null : timestamps.Max(), null, meter.InstalledDate, meter.TariffCategory, meter.OwnerUserId, meter.DeactivatedReason, meter.DeactivatedAt);
+    }
+
+    public async Task<MeterReadingDto?> GetLatestReadingAsync(Guid meterId, CancellationToken cancellationToken = default)
+    {
+        var latest = await dbContext.MeterReadings.AsNoTracking()
+            .Where(reading => reading.MeterId == meterId)
+            .OrderByDescending(reading => reading.Timestamp).ThenByDescending(reading => reading.Id)
+            .Select(reading => new { reading.Timestamp, reading.Value })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latest is null) return null;
+        var previousValue = await dbContext.MeterReadings.AsNoTracking()
+            .Where(reading => reading.MeterId == meterId && reading.Timestamp < latest.Timestamp)
+            .OrderByDescending(reading => reading.Timestamp).ThenByDescending(reading => reading.Id)
+            .Select(reading => (decimal?)reading.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return new MeterReadingDto(latest.Timestamp, latest.Value,
+            previousValue.HasValue ? latest.Value - previousValue.Value : null, null);
+    }
+
+    public async Task<IReadOnlyList<MeterConsumptionPointDto>?> GetConsumptionAsync(
+        Guid meterId, DateTimeOffset fromUtc, DateTimeOffset toUtc, bool hourly,
+        CancellationToken cancellationToken = default)
+    {
+        fromUtc = fromUtc.ToUniversalTime();
+        toUtc = toUtc.ToUniversalTime();
+        var maxWindow = hourly ? TimeSpan.FromDays(7) : TimeSpan.FromDays(366);
+        if (fromUtc >= toUtc || toUtc - fromUtc > maxWindow)
+            throw new InvalidPagedQueryException("range", hourly
+                ? "Hourly consumption ranges must be positive and no longer than 7 days."
+                : "Daily consumption ranges must be positive and no longer than 366 days.");
+
+        var accessibleMeter = dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId);
+        if (!await accessibleMeter.AnyAsync(meter => meter.Id == meterId, cancellationToken))
+            return null;
+
+        var usage = ReadingConsumptionQuery.Create(dbContext, fromUtc, toUtc,
+            (reading, previous) => new
+            {
+                Year = reading.Timestamp.Year,
+                Month = reading.Timestamp.Month,
+                Day = reading.Timestamp.Day,
+                Hour = hourly ? reading.Timestamp.Hour : 0,
+                Usage = reading.Value - previous!.Value
+            },
+            DateTimeOffset.UtcNow, meterId: meterId);
+        var rows = await usage.GroupBy(row => new { row.Year, row.Month, row.Day, row.Hour })
+            .Select(group => new { group.Key.Year, group.Key.Month, group.Key.Day, group.Key.Hour, Usage = group.Sum(row => row.Usage) })
+            .OrderBy(row => row.Year).ThenBy(row => row.Month).ThenBy(row => row.Day).ThenBy(row => row.Hour)
+            .ToListAsync(cancellationToken);
+        return rows.Select(row => new MeterConsumptionPointDto(
+            new DateTimeOffset(row.Year, row.Month, row.Day, row.Hour, 0, 0, TimeSpan.Zero), row.Usage)).ToArray();
     }
 
     public async Task<MeterSummaryDto> GetSummaryAsync(Guid? zoneId = null, CancellationToken cancellationToken = default)
@@ -176,5 +228,28 @@ public sealed class MeterQueries(ApplicationDbContext dbContext, ICurrentUser cu
             previous = row.Value;
         }
         return new PagedResult<MeterReadingDto>(result, totalCount, page, pageSize);
+    }
+
+    public async Task<IReadOnlyList<MeterStatusHistoryItemDto>?> GetStatusHistoryAsync(Guid meterId, CancellationToken cancellationToken = default)
+    {
+        var meterInfo = await dbContext.Meters.AsNoTracking()
+            .ApplyAccessScope(currentUser, meter => (Guid?)meter.ZoneId, meter => (Guid?)meter.OwnerUserId)
+            .Where(meter => meter.Id == meterId)
+            .Select(meter => new { meter.Id, meter.MeterNumber })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (meterInfo is null) return null;
+
+        var idToken = meterInfo.Id.ToString();
+        return await dbContext.AuditLogs.AsNoTracking()
+            .Where(log => log.Resource.Contains(idToken))
+            .OrderByDescending(log => log.Timestamp)
+            .Take(25)
+            .Select(log => new MeterStatusHistoryItemDto(
+                log.Id,
+                log.Action,
+                log.Resource,
+                log.User != null ? log.User.Name : "System",
+                log.Timestamp))
+            .ToListAsync(cancellationToken);
     }
 }

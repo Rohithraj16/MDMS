@@ -27,6 +27,9 @@ export interface MeterListItemDto {
   ownerName: string;
   zoneId: string;
   zoneName: string;
+  details?: string | null;
+  note?: string | null;
+  lastChangedAt?: string | null;
   status: MeterStatus;
   lastReading: number;
   lastReadingAt: string | null;
@@ -62,12 +65,60 @@ export interface CriticalAlertDto {
   meterNumber: string;
 }
 
+export interface EnterpriseZonePerformanceDto {
+  zoneId: string;
+  zoneName: string;
+  customerCount: number;
+  meterCount: number;
+  activeMeterCount: number;
+  consumptionKwh: number;
+  billedAmount: number;
+  collectedAmount: number;
+  outstandingAmount: number;
+  collectionRatePercent: number;
+  criticalAlertCount: number;
+}
+
+export interface EnterpriseOverdueCustomerDto {
+  customerId: string;
+  customerName: string;
+  email: string;
+  overdueBillCount: number;
+  overdueAmount: number;
+  earliestDueDate: string;
+}
+
+export interface EnterpriseActivityItemDto {
+  id: string;
+  action: string;
+  actorName: string;
+  resource: string;
+  status: AuditLogStatus;
+  timestamp: string;
+}
+
 export interface EnterpriseDashboardDto {
   totalZones: number;
   totalMeters: number;
   criticalAlertCount: number;
   consumptionPerZone: ZoneConsumptionDto[];
   recentCriticalAlerts: CriticalAlertDto[];
+  totalConsumptionKwh: number;
+  totalBills: number;
+  outstandingAmount: number;
+  successfulPaymentsAmount: number;
+  paymentCount: number;
+  adminName?: string | null;
+  totalCustomers?: number;
+  activeMeters?: number;
+  pendingApprovalCount?: number;
+  openSupportTicketCount?: number;
+  overdueCustomerCount?: number;
+  collectionRatePercent?: number;
+  lastSyncedAt?: string | null;
+  zonePerformance?: EnterpriseZonePerformanceDto[];
+  overdueCustomers?: EnterpriseOverdueCustomerDto[];
+  recentActivity?: EnterpriseActivityItemDto[];
 }
 
 export interface ZoneComparisonDto {

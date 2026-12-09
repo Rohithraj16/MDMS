@@ -68,7 +68,7 @@ public sealed class DashboardController(
         if (!parsedRange.HasValue)
             return BadRequestProblem("range must be one of: day, week, month, year.");
 
-        return Ok(await dashboardQueries.GetEnterpriseAsync(parsedRange.Value, cancellationToken));
+        return Ok(await dashboardQueries.GetEnterpriseAsync(parsedRange.Value, currentUser.UserId, cancellationToken));
     }
 
     [HttpGet("enterprise-map")]

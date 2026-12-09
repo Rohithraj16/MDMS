@@ -23,6 +23,15 @@ public sealed class ExceptionHandlingMiddleware(
 
             await WriteProblemAsync(context, StatusCodes.Status400BadRequest, "Invalid query parameter", exception.Message);
         }
+        catch (KeyNotFoundException exception)
+        {
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
+            await WriteProblemAsync(context, StatusCodes.Status404NotFound, "Resource not found", exception.Message);
+        }
         catch (Exception exception)
         {
             if (context.Response.HasStarted)

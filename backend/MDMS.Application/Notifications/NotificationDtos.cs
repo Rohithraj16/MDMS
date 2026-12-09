@@ -7,7 +7,9 @@ public sealed record NotificationDto(
     NotificationType Type,
     string Message,
     bool IsRead,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    MDMS.Domain.Enums.NotificationChannel Channel = MDMS.Domain.Enums.NotificationChannel.InApp,
+    bool IsSent = true);
 
 public sealed record MarkAllNotificationsReadDto(int MarkedCount);
 

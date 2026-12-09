@@ -9,30 +9,20 @@ import "./SettingsPage.css";
 
 interface ZoneSettingsFormState {
 	highConsumption: string;
-	lowVoltage: string;
-	highVoltage: string;
+	lowConsumption: string;
+	readingFrequency: string;
+	inactiveDays: string;
 	alertNotificationsEnabled: string;
-	smsNotificationsEnabled: boolean;
-	inAppNotificationsEnabled: boolean;
-	defaultTariffCategory: string;
 }
 
 function toFormState(settings: ZoneSettingsDto): ZoneSettingsFormState {
 	return {
 		highConsumption: settings.highConsumption?.toString() ?? "100",
-		lowVoltage: settings.lowVoltageThresholdVolts?.toString() ?? "200",
-		highVoltage: settings.highVoltageThresholdVolts?.toString() ?? "250",
+		lowConsumption: settings.lowConsumptionThresholdKwh?.toString() ?? "1",
+		readingFrequency: settings.abnormalReadingFrequencyMinutes?.toString() ?? "180",
+		inactiveDays: settings.inactiveMeterDays?.toString() ?? "3",
 		alertNotificationsEnabled:
-			(settings.emailNotificationsEnabled ?? settings.alertNotificationsEnabled) === false
-				? "disabled"
-				: "enabled",
-		smsNotificationsEnabled: settings.smsNotificationsEnabled ?? false,
-		inAppNotificationsEnabled:
-			settings.inAppNotificationsEnabled ?? settings.alertNotificationsEnabled ?? true,
-		defaultTariffCategory:
-			settings.defaultTariffCategory === null
-				? ""
-				: String(settings.defaultTariffCategory),
+			settings.alertNotificationsEnabled === false ? "disabled" : "enabled",
 	};
 }
 
@@ -58,25 +48,31 @@ function ZoneSettingsForm({
 	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const highConsumption = Number(form.highConsumption);
-		const lowVoltage = Number(form.lowVoltage);
-		const highVoltage = Number(form.highVoltage);
-		const tariffCategory =
-			form.defaultTariffCategory === "" ? null : Number(form.defaultTariffCategory);
+		const lowConsumption = Number(form.lowConsumption);
+		const readingFrequency = Number(form.readingFrequency);
+		const inactiveDays = Number(form.inactiveDays);
+		const alertsEnabled = form.alertNotificationsEnabled !== "disabled";
 
-		if (!Number.isFinite(highConsumption) || highConsumption <= 0) {
-			const message = "High consumption threshold must be a positive number.";
+		if (!Number.isFinite(highConsumption) || highConsumption <= 0 || highConsumption > 1_000_000) {
+			const message = "High consumption threshold must be between 0.01 and 1,000,000 kWh/day.";
 			setError(message);
 			toastError(message);
 			return;
 		}
-		if (!Number.isFinite(lowVoltage) || lowVoltage <= 0 || !Number.isFinite(highVoltage) || highVoltage <= lowVoltage) {
-			const message = "High voltage must be greater than low voltage (> 0).";
+		if (!Number.isFinite(lowConsumption) || lowConsumption < 0 || lowConsumption >= highConsumption) {
+			const message = "Low consumption must be non-negative and lower than the high consumption threshold.";
 			setError(message);
 			toastError(message);
 			return;
 		}
-		if (tariffCategory !== null && ![0, 1, 2, 3].includes(tariffCategory)) {
-			const message = "Select a valid default tariff category.";
+		if (!Number.isInteger(readingFrequency) || readingFrequency < 1 || readingFrequency > 43_200) {
+			const message = "Abnormal reading gap must be between 1 and 43,200 minutes.";
+			setError(message);
+			toastError(message);
+			return;
+		}
+		if (!Number.isInteger(inactiveDays) || inactiveDays < 1 || inactiveDays > 365) {
+			const message = "Inactive meter duration must be between 1 and 365 days.";
 			setError(message);
 			toastError(message);
 			return;
@@ -88,15 +84,18 @@ function ZoneSettingsForm({
 			const updated = await updateZoneSettings({
 				zoneId,
 				highConsumptionThresholdKwh: highConsumption,
-				lowVoltageThresholdVolts: lowVoltage,
-				highVoltageThresholdVolts: highVoltage,
-				emailNotificationsEnabled: form.alertNotificationsEnabled !== "disabled",
-				smsNotificationsEnabled: form.smsNotificationsEnabled,
-				inAppNotificationsEnabled: form.inAppNotificationsEnabled,
-				defaultTariffCategory: tariffCategory,
+				lowConsumptionThresholdKwh: lowConsumption,
+				abnormalReadingFrequencyMinutes: readingFrequency,
+				inactiveMeterDays: inactiveDays,
+				lowVoltageThresholdVolts: settings.lowVoltageThresholdVolts ?? 200,
+				highVoltageThresholdVolts: settings.highVoltageThresholdVolts ?? 250,
+				emailNotificationsEnabled: alertsEnabled,
+				smsNotificationsEnabled: false,
+				inAppNotificationsEnabled: alertsEnabled,
+				defaultTariffCategory: settings.defaultTariffCategory ?? null,
 			});
 			onSaved(updated);
-			toastSuccess("Zone settings saved.");
+			toastSuccess("Zone alert thresholds and notification preference saved.");
 		} catch (saveError: unknown) {
 			const message = getErrorMessage(saveError);
 			setError(message);
@@ -112,66 +111,86 @@ function ZoneSettingsForm({
 			onSubmit={(event) => void handleSubmit(event)}
 		>
 			<fieldset className="zone-settings__fieldset">
-				<legend>Zone thresholds & notifications</legend>
+				<legend>Consumption Alerts</legend>
 				<p className="zone-settings__help">
-					Configure alert thresholds and notification defaults for this zone.
+					Thresholds evaluated by the alert engine on incoming daily meter readings.
 				</p>
 				<div className="zone-settings__thresholds">
 					<label className="zone-settings__field">
-						<span>High consumption threshold (kWh)</span>
+						<span>High consumption threshold (kWh/day)</span>
 						<input
 							type="number"
 							min="0.1"
+							max="1000000"
 							step="0.1"
 							value={form.highConsumption}
 							onChange={(event) => updateForm({ highConsumption: event.target.value })}
 						/>
+						<small>Triggers Warning (or Critical at 2x) when daily usage rate exceeds this limit.</small>
 					</label>
 					<label className="zone-settings__field">
-						<span>Low voltage threshold (V)</span>
+						<span>Low consumption threshold (kWh/day)</span>
+						<input
+							type="number"
+							min="0"
+							step="0.1"
+							value={form.lowConsumption}
+							onChange={(event) => updateForm({ lowConsumption: event.target.value })}
+						/>
+						<small>Triggers a Warning alert when active meter daily usage drops below this rate.</small>
+					</label>
+				</div>
+			</fieldset>
+
+			<fieldset className="zone-settings__fieldset">
+				<legend>Meter Health Monitoring</legend>
+				<p className="zone-settings__help">
+					Detects delayed reading transmissions and silent meters in your zone.
+				</p>
+				<div className="zone-settings__thresholds">
+					<label className="zone-settings__field">
+						<span>Abnormal reading gap (minutes)</span>
 						<input
 							type="number"
 							min="1"
+							max="43200"
 							step="1"
-							value={form.lowVoltage}
-							onChange={(event) => updateForm({ lowVoltage: event.target.value })}
+							value={form.readingFrequency}
+							onChange={(event) => updateForm({ readingFrequency: event.target.value })}
 						/>
+						<small>Flags delayed transmissions when consecutive readings arrive further apart than this interval.</small>
 					</label>
 					<label className="zone-settings__field">
-						<span>High voltage threshold (V)</span>
+						<span>Inactive meter duration (days)</span>
 						<input
 							type="number"
 							min="1"
+							max="365"
 							step="1"
-							value={form.highVoltage}
-							onChange={(event) => updateForm({ highVoltage: event.target.value })}
+							value={form.inactiveDays}
+							onChange={(event) => updateForm({ inactiveDays: event.target.value })}
 						/>
+						<small>Scheduled health job raises a Critical Inactive Meter alert after this many silent days.</small>
 					</label>
+				</div>
+			</fieldset>
+
+			<fieldset className="zone-settings__fieldset">
+				<legend>Notification Preferences</legend>
+				<p className="zone-settings__help">
+					Controls whether automated meter alerts dispatch zone and customer notifications.
+				</p>
+				<div className="zone-settings__thresholds">
 					<label className="zone-settings__field">
-						<span>Email alert notifications</span>
+						<span>Zone alert notifications</span>
 						<select
 							value={form.alertNotificationsEnabled}
 							onChange={(event) =>
 								updateForm({ alertNotificationsEnabled: event.target.value })
 							}
 						>
-							<option value="enabled">Enabled</option>
-							<option value="disabled">Disabled</option>
-						</select>
-					</label>
-					<label className="zone-settings__field">
-						<span>Default tariff category</span>
-						<select
-							value={form.defaultTariffCategory}
-							onChange={(event) =>
-								updateForm({ defaultTariffCategory: event.target.value })
-							}
-						>
-							<option value="">Not configured</option>
-							<option value="0">Residential</option>
-							<option value="1">Commercial</option>
-							<option value="2">Industrial</option>
-							<option value="3">Agricultural</option>
+							<option value="enabled">Enabled (In-app & Email per user settings)</option>
+							<option value="disabled">Disabled (Log alerts without dispatching notifications)</option>
 						</select>
 					</label>
 				</div>
@@ -223,7 +242,7 @@ export default function SettingsPage() {
 		<section className="zone-settings">
 			<PageHeader
 				title="Zone Settings"
-				subtitle="Configure alert thresholds and defaults for your assigned zone."
+				subtitle="Configure automated alert thresholds and notification preferences for your assigned zone."
 			/>
 
 			{!zoneId ? (

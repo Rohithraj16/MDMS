@@ -10,8 +10,11 @@ public sealed record AlertDto(
     DateTimeOffset CreatedAt,
     string MeterNumber,
     Guid ZoneId,
-    string ZoneName);
+    string ZoneName,
+    string? Details = null,
+    string? Note = null,
+    DateTimeOffset? LastChangedAt = null);
 
 public sealed record AlertSummaryDto(int PendingCount, int CriticalCount);
 
-public sealed record UpdateAlertStatusRequest(AlertStatus Status);
+public sealed record UpdateAlertStatusRequest(AlertStatus Status, string? Note = null);

@@ -6,7 +6,18 @@ const STORAGE_KEY = "mdms-theme";
 type Theme = "light" | "dark";
 
 function getInitialTheme(): Theme {
-  return localStorage.getItem(STORAGE_KEY) === "dark" ? "dark" : "light";
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") {
+      return saved;
+    }
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return "light";
 }
 
 interface ThemeProviderProps {
@@ -18,7 +29,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(STORAGE_KEY, theme);
+    try {
+      localStorage.setItem(STORAGE_KEY, theme);
+    } catch {
+      // ignore storage access errors
+    }
   }, [theme]);
 
   const toggleTheme = () => {

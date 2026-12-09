@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../../components/common";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
+import AddCustomerDialog from "../../../shared/components/AddCustomerDialog";
 import CsvImportModal, { type CsvImportPreviewView } from "../../../shared/components/CsvImportModal";
 import "../../../shared/components/DataTable.css";
 import PageHeader from "../../../shared/components/PageHeader";
@@ -35,6 +36,7 @@ export default function UsersPage() {
 		error?: string;
 	}>({ key: "" });
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+	const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
 	const [isImportOpen, setIsImportOpen] = useState(false);
 	const [bulkAction, setBulkAction] = useState<"Active" | "Inactive" | null>(null);
 	const [singleTarget, setSingleTarget] = useState<{
@@ -182,6 +184,14 @@ export default function UsersPage() {
 							type="button"
 							className="zone-users__details-button"
 							disabled={!zoneId}
+							onClick={() => setIsAddCustomerOpen(true)}
+						>
+							Add Customer
+						</button>
+						<button
+							type="button"
+							className="zone-users__details-button"
+							disabled={!zoneId}
 							onClick={() => setIsImportOpen(true)}
 						>
 							Import Customers CSV
@@ -236,13 +246,13 @@ export default function UsersPage() {
 						<table className="data-table">
 							<thead>
 								<tr>
-									<th scope="col">Select</th>
+									<th scope="col" className="select-col">Select</th>
 									<th scope="col">Customer</th>
 									<th scope="col">Email</th>
-									<th scope="col">Phone</th>
-									<th scope="col">Meters</th>
-									<th scope="col">Status</th>
-									<th scope="col">Actions</th>
+									<th scope="col" style={{ width: "130px" }}>Phone</th>
+									<th scope="col" style={{ width: "95px" }}>Meters</th>
+									<th scope="col" style={{ width: "110px" }}>Status</th>
+									<th scope="col" className="actions-col" style={{ width: "210px" }}>Actions</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -264,7 +274,7 @@ export default function UsersPage() {
 												<td>{customer.name}</td>
 												<td>{customer.email}</td>
 												<td>{customer.phone || "—"}</td>
-												<td>{customer.meterCount}</td>
+												<td>{customer.meterCount} of 2</td>
 												<td>
 													<StatusBadge
 														label={customer.status === 0 ? "Active" : "Inactive"}
@@ -325,6 +335,17 @@ export default function UsersPage() {
 					)}
 				</>
 			)}
+
+			<AddCustomerDialog
+				isOpen={isAddCustomerOpen}
+				fixedZoneId={zoneId}
+				fixedZoneName={visibleCustomers[0]?.zoneName}
+				onClose={() => setIsAddCustomerOpen(false)}
+				onCreated={() => {
+					setIsAddCustomerOpen(false);
+					setRefreshKey((current) => current + 1);
+				}}
+			/>
 
 			<CsvImportModal
 				isOpen={isImportOpen}
