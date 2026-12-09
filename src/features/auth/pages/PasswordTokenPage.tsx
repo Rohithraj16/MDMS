@@ -6,6 +6,7 @@ import { resetPassword, setupAccount } from "../../../services/authService";
 import { getErrorMessage } from "../../../services/http";
 import PasswordField from "../components/PasswordField";
 import { validateConfirm, validatePassword } from "../utils/validators";
+import AuthLayout from "../components/AuthLayout";
 import "./AuthPages.css";
 
 interface PasswordTokenPageProps {
@@ -59,7 +60,7 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 
 	if ((isSetup && !email) || !token) {
 		return (
-			<div className="auth-page">
+			<AuthLayout>
 				<section className="auth-card">
 					<h1>{isSetup ? "Setup link unavailable" : "Reset link unavailable"}</h1>
 					<p className="auth-error" role="alert">
@@ -74,14 +75,14 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 						)}
 					</p>
 				</section>
-			</div>
+			</AuthLayout>
 		);
 	}
 
 	return (
-		<div className="auth-page">
+		<AuthLayout>
 			<form className="auth-card" onSubmit={handleSubmit} noValidate>
-				<h1>{isSetup ? "Set up your account" : "Reset password"}</h1>
+				<h1>{isSetup ? "Set up your account" : "Set a new password"}</h1>
 				<p className="auth-card__subtitle">
 					{isSetup
 						? "Choose a password to finish setting up your account."
@@ -126,6 +127,6 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 					<Link to="/login">Back to sign in</Link>
 				</p>
 			</form>
-		</div>
+		</AuthLayout>
 	);
 }
