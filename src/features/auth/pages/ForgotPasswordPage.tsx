@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { SubmitButton, useToast } from "../../../components/common";
 import { forgotPassword } from "../../../services/authService";
 import { validateEmail } from "../utils/validators";
+import AuthLayout from "../components/AuthLayout";
 import "./AuthPages.css";
 
 export default function ForgotPasswordPage() {
@@ -40,7 +41,7 @@ export default function ForgotPasswordPage() {
 
 	if (sent) {
 		return (
-			<div className="auth-page">
+			<AuthLayout>
 				<section className="auth-card auth-card--check-email">
 					<h1>Check your email</h1>
 					<div className="forgot-password__icon" aria-hidden="true">
@@ -70,14 +71,14 @@ export default function ForgotPasswordPage() {
 						<Link to="/login">Back to Login</Link>
 					</p>
 				</section>
-			</div>
+			</AuthLayout>
 		);
 	}
 
 	return (
-		<div className="auth-page">
+		<AuthLayout>
 			<form className="auth-card" onSubmit={handleSubmit} noValidate>
-				<h1>Forgot password</h1>
+				<h1>Forgot your password?</h1>
 				<p className="auth-card__subtitle">
 					Enter your email and we will send you a reset link.
 				</p>
@@ -115,6 +116,6 @@ export default function ForgotPasswordPage() {
 					<Link to="/login">Back to sign in</Link>
 				</p>
 			</form>
-		</div>
+		</AuthLayout>
 	);
 }
