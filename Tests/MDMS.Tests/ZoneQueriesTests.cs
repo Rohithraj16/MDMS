@@ -3,7 +3,6 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Repositories;
-using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -28,18 +27,6 @@ public sealed class ZoneQueriesTests
         var inlandAdmin = NewUser("Inland Admin", Role.ZoneAdmin);
         var inactiveAdmin = NewUser("Inactive Admin", Role.ZoneAdmin);
         dbContext.DomainUsers.AddRange(coastalAdmin, inlandAdmin, inactiveAdmin);
-        await dbContext.SaveChangesAsync();
-        dbContext.Users.AddRange(new[] { coastalAdmin, inlandAdmin, inactiveAdmin }.Select(user => new ApplicationUser
-        {
-            Id = user.Id,
-            UserName = user.Email,
-            NormalizedUserName = user.Email.ToUpperInvariant(),
-            Email = user.Email,
-            NormalizedEmail = user.Email.ToUpperInvariant(),
-            FullName = user.Name,
-            IsActive = user.IsActive,
-            LockoutEnabled = true
-        }));
         await dbContext.SaveChangesAsync();
 
         var coastalZone = NewZone("Coastal", "South Coast", coastalAdmin.Id, ZoneStatus.Active);

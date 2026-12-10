@@ -9,8 +9,6 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Authorization;
 using MDMS.Infrastructure.Persistence;
-using MDMS.Infrastructure.Persistence.Identity;
-using Microsoft.AspNetCore.Identity;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -35,7 +33,6 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         var userB = NewUser("User B", Role.EndUser);
         dbContext.DomainUsers.AddRange(userA, userB);
         await dbContext.SaveChangesAsync();
-        await AddIdentityUsersAsync(dbContext, userA, userB);
 
         var n1 = new Notification { UserId = userA.Id, Type = NotificationType.Billing, Message = "Bill ready", IsRead = false, CreatedAt = DateTimeOffset.UtcNow };
         var n2 = new Notification { UserId = userA.Id, Type = NotificationType.System, Message = "Welcome", IsRead = false, CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-1) };
@@ -90,7 +87,6 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         var endUser = NewUser("End User", Role.EndUser);
         dbContext.DomainUsers.AddRange(adminA, adminB, endUser);
         await dbContext.SaveChangesAsync();
-        await AddIdentityUsersAsync(dbContext, adminA, adminB, endUser);
 
         var zoneA = NewZone("Zone A", adminA.Id);
         var zoneB = NewZone("Zone B", adminB.Id);
@@ -186,7 +182,6 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         var admin = NewUser("Admin", Role.ZoneAdmin);
         dbContext.DomainUsers.Add(admin);
         await dbContext.SaveChangesAsync();
-        await AddIdentityUsersAsync(dbContext, admin);
 
         var withCoords = NewZone("Coastal", admin.Id, 12.9141m, 74.8560m);
         var withoutCoords = NewZone("Unmapped", admin.Id, null, null);
@@ -196,7 +191,6 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         var customer = NewUser("Cust", Role.EndUser, withCoords.Id);
         dbContext.DomainUsers.Add(customer);
         await dbContext.SaveChangesAsync();
-        await AddIdentityUsersAsync(dbContext, customer);
 
         var asOf = new DateTimeOffset(2026, 2, 15, 10, 0, 0, TimeSpan.Zero); // Feb 2026 (28 days -> 4 weeks)
         var queries = new DashboardQueries(dbContext, new FixedClock(asOf));
@@ -244,39 +238,6 @@ public sealed class ReportsNotificationsSettingsAndMapTests
         ZoneId = zoneId,
         IsActive = true
     };
-
-    private static async Task AddIdentityUsersAsync(ApplicationDbContext dbContext, params User[] users)
-    {
-        var roleNames = users.Select(user => user.Role == Role.Enterprise ? "EnterpriseAdmin" : user.Role.ToString())
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        var roles = new Dictionary<string, IdentityRole<Guid>>(StringComparer.Ordinal);
-        foreach (var name in roleNames)
-        {
-            var role = dbContext.Roles.Local.FirstOrDefault(candidate => candidate.Name == name)
-                ?? await dbContext.Roles.SingleOrDefaultAsync(candidate => candidate.Name == name)
-                ?? new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = name, NormalizedName = name.ToUpperInvariant() };
-            if (dbContext.Entry(role).State == EntityState.Detached)
-                dbContext.Roles.Add(role);
-            roles.Add(name, role);
-        }
-        dbContext.Users.AddRange(users.Select(user => new ApplicationUser
-        {
-            Id = user.Id,
-            FullName = user.Name,
-            Email = user.Email,
-            NormalizedEmail = user.Email.ToUpperInvariant(),
-            UserName = user.Email,
-            NormalizedUserName = user.Email.ToUpperInvariant(),
-            ZoneId = user.ZoneId
-        }));
-        dbContext.UserRoles.AddRange(users.Select(user => new IdentityUserRole<Guid>
-        {
-            UserId = user.Id,
-            RoleId = roles[user.Role == Role.Enterprise ? "EnterpriseAdmin" : user.Role.ToString()].Id
-        }));
-        await dbContext.SaveChangesAsync();
-    }
 
     private static Zone NewZone(string name, Guid adminId, decimal? lat = 12.9m, decimal? lng = 74.8m) => new()
     {

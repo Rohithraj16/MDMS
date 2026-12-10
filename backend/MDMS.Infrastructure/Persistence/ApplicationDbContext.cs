@@ -66,24 +66,6 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
         if (Database.IsNpgsql())
         {
-            modelBuilder.Entity<AuditLog>()
-                .HasOne<ApplicationUser>().WithMany(user => user.AuditLogs)
-                .HasForeignKey(log => log.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
-            modelBuilder.Entity<Bill>()
-                .HasOne<ApplicationUser>().WithMany(user => user.Bills)
-                .HasForeignKey(bill => bill.CustomerId).OnDelete(DeleteBehavior.Restrict).IsRequired();
-            modelBuilder.Entity<Meter>()
-                .HasOne<ApplicationUser>().WithMany(user => user.OwnedMeters)
-                .HasForeignKey(meter => meter.OwnerUserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
-            modelBuilder.Entity<Notification>()
-                .HasOne<ApplicationUser>().WithMany(user => user.Notifications)
-                .HasForeignKey(notification => notification.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
-            modelBuilder.Entity<UserNotificationPreference>()
-                .HasOne<ApplicationUser>().WithMany(user => user.NotificationPreferences)
-                .HasForeignKey(preference => preference.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
-            modelBuilder.Entity<Zone>()
-                .HasOne<ApplicationUser>().WithMany(user => user.AdministeredZones)
-                .HasForeignKey(zone => zone.AdminUserId).OnDelete(DeleteBehavior.Restrict).IsRequired(false);
             modelBuilder.Entity<Zone>()
                 .Property(zone => zone.Version)
                 .HasColumnName("xmin")
@@ -101,8 +83,6 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         {
             entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();
             entity.Property(user => user.IsActive).HasDefaultValue(true).IsRequired();
-            entity.Property(user => user.EmailNotificationsEnabled).HasDefaultValue(true).IsRequired();
-            entity.Property(user => user.SmsNotificationsEnabled).HasDefaultValue(false).IsRequired();
             entity.Property(user => user.CreatedAtUtc)
                 .HasColumnType("timestamp with time zone")
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")

@@ -2,7 +2,6 @@
 
 namespace MDMS.Domain.Entities;
 
-
 public sealed class Meter
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -14,6 +13,7 @@ public sealed class Meter
     public DateTimeOffset InstalledDate { get; set; }
     public TariffCategory TariffCategory { get; set; }
 
+    public User? OwnerUser { get; set; }
     public Zone? Zone { get; set; }
     public ICollection<MeterReading> Readings { get; set; } = new List<MeterReading>();
     public ICollection<Alert> Alerts { get; set; } = new List<Alert>();

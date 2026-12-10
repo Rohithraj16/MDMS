@@ -46,9 +46,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
             "name" => descending ? customers.OrderByDescending(user => user.Name).ThenBy(user => user.Id) : customers.OrderBy(user => user.Name).ThenBy(user => user.Id),
             "email" => descending ? customers.OrderByDescending(user => user.Email).ThenBy(user => user.Id) : customers.OrderBy(user => user.Email).ThenBy(user => user.Id),
             "status" => descending ? customers.OrderBy(user => user.IsActive).ThenBy(user => user.Id) : customers.OrderByDescending(user => user.IsActive).ThenBy(user => user.Id),
-            "metercount" => descending
-                ? customers.OrderByDescending(user => dbContext.Meters.Count(meter => meter.OwnerUserId == user.Id)).ThenBy(user => user.Id)
-                : customers.OrderBy(user => dbContext.Meters.Count(meter => meter.OwnerUserId == user.Id)).ThenBy(user => user.Id),
+            "metercount" => descending ? customers.OrderByDescending(user => user.OwnedMeters.Count()).ThenBy(user => user.Id) : customers.OrderBy(user => user.OwnedMeters.Count()).ThenBy(user => user.Id),
             "zonename" => descending ? customers.OrderByDescending(user => user.Zone!.Name).ThenBy(user => user.Id) : customers.OrderBy(user => user.Zone!.Name).ThenBy(user => user.Id),
             _ => throw new InvalidPagedQueryException("sortBy", "The requested sortBy field is not allowed.")
         };
@@ -58,9 +56,8 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
         var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var items = await ordered.Skip(skip).Take(pageSize)
             .Select(user => new CustomerListItemDto(user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
-                user.Zone == null ? null : user.Zone.Name, dbContext.Meters.Count(meter => meter.OwnerUserId == user.Id),
-                user.IsActive ? UserStatus.Active : UserStatus.Inactive,
-                user.IsActive && dbContext.Users.Any(identityUser => identityUser.Id == user.Id && identityUser.PasswordHash == null)))
+                user.Zone == null ? null : user.Zone.Name, user.OwnedMeters.Count(),
+                user.IsActive ? UserStatus.Active : UserStatus.Inactive))
             .ToListAsync(cancellationToken);
         return new PagedResult<CustomerListItemDto>(items, totalCount, page, pageSize);
     }
@@ -74,8 +71,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
             {
                 user.Id, user.Name, user.Email, user.Phone, user.ZoneId,
                 ZoneName = user.Zone == null ? null : user.Zone.Name,
-                MeterCount = dbContext.Meters.Count(meter => meter.OwnerUserId == user.Id), user.IsActive,
-                InvitePending = user.IsActive && dbContext.Users.Any(identityUser => identityUser.Id == user.Id && identityUser.PasswordHash == null)
+                MeterCount = user.OwnedMeters.Count(), user.IsActive
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (customer is null) return null;
@@ -86,10 +82,7 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
             .OrderBy(meter => meter.MeterNumber)
             .Select(meter => new
             {
-                meter.Id, meter.MeterNumber,
-                OwnerName = dbContext.Users.Where(identityUser => identityUser.Id == meter.OwnerUserId)
-                    .Select(identityUser => identityUser.FullName).FirstOrDefault()!,
-                meter.ZoneId,
+                meter.Id, meter.MeterNumber, OwnerName = meter.OwnerUser!.Name, meter.ZoneId,
                 ZoneName = meter.Zone!.Name, meter.Status, meter.LastReading
             })
             .ToListAsync(cancellationToken);
@@ -106,6 +99,6 @@ public sealed class CustomerQueries(ApplicationDbContext dbContext, ICurrentUser
 
         return new CustomerDetailsDto(customer.Id, customer.Name, customer.Email, customer.Phone, customer.ZoneId,
             customer.ZoneName, customer.MeterCount,
-            customer.IsActive ? UserStatus.Active : UserStatus.Inactive, meters, customer.InvitePending);
+            customer.IsActive ? UserStatus.Active : UserStatus.Inactive, meters);
     }
 }

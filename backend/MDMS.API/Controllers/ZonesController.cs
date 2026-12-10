@@ -228,8 +228,6 @@ public sealed class ZonesController(
                 (StatusCodes.Status409Conflict, "Zone changed", "Refresh the zone and retry with its latest version."),
             ZoneManagementOutcome.InvalidAdmin =>
                 (StatusCodes.Status409Conflict, "Zone Admin conflict", "The supplied Zone Admin email is already in use."),
-            ZoneManagementOutcome.ValidationError =>
-                (StatusCodes.Status400BadRequest, "Invalid Zone Admin details", "The supplied Zone Admin details are invalid."),
             ZoneManagementOutcome.Failed =>
                 (StatusCodes.Status500InternalServerError, "Zone operation failed", "The zone operation could not be completed."),
             _ =>
@@ -287,5 +285,5 @@ public sealed record ZoneAdminAssignmentRequest(
     string FullName,
     [Required, EmailAddress, StringLength(256)]
     string Email,
-    [StringLength(32), Phone]
+    [StringLength(32)]
     string? PhoneNumber);

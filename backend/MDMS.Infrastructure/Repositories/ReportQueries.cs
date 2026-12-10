@@ -143,8 +143,7 @@ public sealed class ReportQueries(
             {
                 m.Id,
                 m.MeterNumber,
-                OwnerName = dbContext.Users.Where(user => user.Id == m.OwnerUserId)
-                    .Select(user => user.FullName).FirstOrDefault()!,
+                OwnerName = m.OwnerUser!.Name,
                 m.ZoneId,
                 ZoneName = m.Zone!.Name,
                 m.Status,

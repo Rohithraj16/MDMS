@@ -11,8 +11,7 @@ public sealed record CustomerListItemDto(
     Guid? ZoneId,
     string? ZoneName,
     int MeterCount,
-    UserStatus Status,
-    bool InvitePending = false);
+    UserStatus Status);
 
 public sealed record CustomerDetailsDto(
     Guid Id,
@@ -23,5 +22,4 @@ public sealed record CustomerDetailsDto(
     string? ZoneName,
     int MeterCount,
     UserStatus Status,
-    IReadOnlyList<MeterListItemDto> Meters,
-    bool InvitePending = false);
+    IReadOnlyList<MeterListItemDto> Meters);

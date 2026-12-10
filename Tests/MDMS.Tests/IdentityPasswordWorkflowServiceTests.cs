@@ -64,15 +64,20 @@ public sealed class IdentityPasswordWorkflowServiceTests
 
         var message = Assert.Single(fixture.Email.Messages);
         var link = GetLink(message.HtmlBody);
-        Assert.Equal("/reset-password", link.AbsolutePath);
+        Assert.Equal("/setup-account", link.AbsolutePath);
         var query = ParseQuery(link.Query);
-        Assert.False(query.ContainsKey("email"));
 
-        var setup = await fixture.Service.ResetPasswordAsync(query["token"], StrongPassword);
-        var repeatedSetup = await fixture.Service.ResetPasswordAsync(query["token"], "AnotherPassword123!");
+        var setup = await fixture.Service.CompleteAccountSetupAsync(
+            query["email"],
+            query["token"],
+            StrongPassword);
+        var repeatedSetup = await fixture.Service.CompleteAccountSetupAsync(
+            query["email"],
+            query["token"],
+            "AnotherPassword123!");
 
         Assert.Equal(PasswordWorkflowStatus.Success, setup.Status);
-        Assert.Equal(PasswordWorkflowStatus.InvalidToken, repeatedSetup.Status);
+        Assert.Equal(PasswordWorkflowStatus.AccountAlreadySetup, repeatedSetup.Status);
         Assert.True(await fixture.UserManager.CheckPasswordAsync(user, StrongPassword));
     }
 

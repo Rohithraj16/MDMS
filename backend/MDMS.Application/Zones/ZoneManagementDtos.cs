@@ -46,7 +46,6 @@ public enum ZoneManagementOutcome
     Conflict,
     ConfirmationRequired,
     InvalidAdmin,
-    ValidationError,
     Failed
 }
 
