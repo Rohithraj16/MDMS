@@ -7,10 +7,11 @@ export function validateEmail(value: string): string {
 
 export function validatePassword(value: string): string {
 	if (!value) return "Password is required";
-	if (value.length < 10) return "Password must be at least 10 characters";
+	if (value.length < 8) return "Password must be at least 8 characters";
 	if (!/[A-Z]/.test(value)) return "Password must include an uppercase letter";
 	if (!/[a-z]/.test(value)) return "Password must include a lowercase letter";
 	if (!/[0-9]/.test(value)) return "Password must include a number";
+	if (!/[^A-Za-z0-9]/.test(value)) return "Password must include a symbol";
 	return "";
 }
 

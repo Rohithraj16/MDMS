@@ -430,7 +430,7 @@ export default function ProfilePage() {
 							<h2>Change password</h2>
 
 							<p className="profile-description">
-								Use at least 10 characters with an uppercase letter, lowercase letter, and number.
+								Use at least 8 characters for your new password.
 							</p>
 
 							<FormField

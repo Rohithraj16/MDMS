@@ -33,8 +33,8 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 			confirm: validateConfirm(password, confirm),
 		};
 		setErrors(nextErrors);
-		if (nextErrors.password || nextErrors.confirm || (isSetup && !email) || !token) {
-			if ((isSetup && !email) || !token) setSubmitError("This account link is incomplete or invalid.");
+		if (nextErrors.password || nextErrors.confirm || !email || !token) {
+			if (!email || !token) setSubmitError("This account link is incomplete or invalid.");
 			return;
 		}
 
@@ -44,7 +44,7 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 				await setupAccount(email, token, password);
 				toast.success("Your account is ready. You can now sign in.");
 			} else {
-				await resetPassword(token, password);
+				await resetPassword(email, token, password);
 				toast.success("Your password has been reset. You can now sign in.");
 			}
 			navigate("/login", { replace: true });
@@ -57,7 +57,7 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 		}
 	};
 
-	if ((isSetup && !email) || !token) {
+	if (!email || !token) {
 		return (
 			<div className="auth-page">
 				<section className="auth-card">
@@ -87,8 +87,7 @@ export default function PasswordTokenPage({ mode }: PasswordTokenPageProps) {
 						? "Choose a password to finish setting up your account."
 						: "Choose a new password for your account."}
 				</p>
-				<p className="auth-card__subtitle">Use at least 10 characters with an uppercase letter, lowercase letter, and number.</p>
-				{email && <p className="auth-card__subtitle">{email}</p>}
+				<p className="auth-card__subtitle">{email}</p>
 
 				<PasswordField
 					id="new-password"

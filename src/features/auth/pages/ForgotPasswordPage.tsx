@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { SubmitButton, useToast } from "../../../components/common";
 import { forgotPassword } from "../../../services/authService";
+import { getErrorMessage } from "../../../services/http";
 import { validateEmail } from "../utils/validators";
 import "./AuthPages.css";
 
@@ -24,10 +25,11 @@ export default function ForgotPasswordPage() {
 		try {
 			await forgotPassword(email.trim());
 			setSent(true);
-			toast.success("If an account exists for this email, a reset link has been sent.");
-		} catch {
-			setSent(true);
-			toast.success("If an account exists for this email, a reset link has been sent.");
+			toast.success("If an active account exists, we sent reset instructions.");
+		} catch (requestError) {
+			const requestMessage = getErrorMessage(requestError);
+			setError(requestMessage);
+			toast.error(requestMessage);
 		} finally {
 			setIsSending(false);
 		}
@@ -47,7 +49,7 @@ export default function ForgotPasswordPage() {
 						@
 					</div>
 					<p className="auth-card__subtitle">
-						If an account exists for this email, a reset link has been sent.
+						We sent a reset link to <strong>{email.trim()}</strong>
 					</p>
 					<p className="forgot-password__validity">
 						The link is valid for 30 minutes

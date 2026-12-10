@@ -19,15 +19,12 @@ public sealed class JwtTokenAccountStatusValidatorTests
         {
             FullName = "Test User",
             UserName = "test@example.test",
-            IsActive = true,
-            SecurityStamp = "stamp-1"
+            IsActive = true
         };
         dbContext.Users.Add(user);
         await dbContext.SaveChangesAsync();
 
         Assert.True(await JwtTokenAccountStatusValidator.IsActiveAsync(dbContext, user.Id));
-        Assert.True(await JwtTokenAccountStatusValidator.IsActiveAsync(dbContext, user.Id, "stamp-1"));
-        Assert.False(await JwtTokenAccountStatusValidator.IsActiveAsync(dbContext, user.Id, "stamp-2"));
 
         user.IsActive = false;
         await dbContext.SaveChangesAsync();

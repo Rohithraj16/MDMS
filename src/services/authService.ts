@@ -3,7 +3,6 @@ import type {
   AuthUser,
   ForgotPasswordResponse,
   LoginResponse,
-  LoginRole,
   PasswordActionResponse,
   ProfileDetails,
   UpdateProfileRequest,
@@ -22,8 +21,8 @@ interface ApiLoginResponse {
   displayName: string;
 }
 
-export async function login(email: string, password: string, role: LoginRole, rememberMe: boolean): Promise<LoginResponse> {
-  const { data } = await http.post<ApiLoginResponse>("/api/auth/login", { email, password, role, rememberMe });
+export async function login(email: string, password: string): Promise<LoginResponse> {
+  const { data } = await http.post<ApiLoginResponse>("/api/auth/login", { email, password });
   const user = await getMe(data.token);
   return {
     token: data.token,
@@ -40,10 +39,12 @@ export async function forgotPassword(email: string): Promise<ForgotPasswordRespo
 }
 
 export async function resetPassword(
+  email: string,
   token: string,
   newPassword: string,
 ): Promise<PasswordActionResponse> {
   const { data } = await http.post<PasswordActionResponse>("/api/auth/reset-password", {
+    email,
     token,
     newPassword,
   });

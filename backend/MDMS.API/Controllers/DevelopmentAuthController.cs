@@ -14,8 +14,7 @@ namespace MDMS.API.Controllers;
 public sealed class DevelopmentAuthController(
     ApplicationDbContext dbContext,
     IJwtTokenService tokenService,
-    IHostEnvironment hostEnvironment,
-    IConfiguration configuration) : ControllerBase
+    IHostEnvironment hostEnvironment) : ControllerBase
 {
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(15);
 
@@ -27,7 +26,7 @@ public sealed class DevelopmentAuthController(
         [FromBody] DevelopmentBootstrapRequest request,
         CancellationToken cancellationToken)
     {
-        if (!hostEnvironment.IsDevelopment() || !configuration.GetValue<bool>("SeedDevUsers"))
+        if (!hostEnvironment.IsDevelopment())
             return NotFound();
 
         var (email, role) = request.Role switch
