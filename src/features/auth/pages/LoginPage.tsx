@@ -10,10 +10,6 @@ import { createDevSession } from "../../../services/devSessionService";
 import type { LoginRole, UserRole } from "../../../types/auth";
 import type { DevRole } from "../../../shared/session/DevSession";
 import PasswordField from "../components/PasswordField";
-import AuthLayout from "../components/AuthLayout";
-import RoleSelector from "../components/RoleSelector";
-import TextField from "../components/TextField";
-import AuthAlert from "../components/AuthAlert";
 import { validateEmail } from "../utils/validators";
 import "./AuthPages.css";
 
@@ -22,6 +18,12 @@ const DASHBOARD_PATHS: Record<UserRole, string> = {
 	ZoneAdmin: "/zone/dashboard",
 	Enterprise: "/enterprise/dashboard",
 };
+
+const ROLE_OPTIONS: { value: LoginRole; label: string }[] = [
+	{ value: "EndUser", label: "End User" },
+	{ value: "ZoneAdmin", label: "Zone Admin" },
+	{ value: "Enterprise", label: "Enterprise Admin" },
+];
 
 const DEV_DASHBOARD_PATHS: Record<DevRole, string> = {
 	"end-user": "/user/dashboard",
@@ -159,13 +161,41 @@ export default function LoginPage() {
 	};
 
 	return (
-		<AuthLayout>
+		<div className="auth-page">
 			<form className="auth-card" onSubmit={handleSubmit} noValidate>
-				<h1>Welcome back</h1>
-				<p className="auth-card__subtitle">Sign in to your MDMS account</p>
-				<RoleSelector value={role} onChange={setRole}/>
+				<h1>Sign in</h1>
+				<p className="auth-card__subtitle">Meter Data Management System</p>
+				<div className="auth-field">
+					<span className="auth-label">Sign in as</span>
+					<div className="auth-role-selector" role="group" aria-label="Account role">
+						{ROLE_OPTIONS.map((option) => (
+							<button key={option.value} type="button" aria-pressed={role === option.value}
+								className={role === option.value ? "auth-role-option is-selected" : "auth-role-option"}
+								onClick={() => setRole(option.value)}>{option.label}</button>
+						))}
+					</div>
+				</div>
 
-				<TextField id="email" label="Email" type="email" value={email} placeholder="you@company.com" autoComplete="email" error={errors.email} onChange={value=>{setEmail(value);setErrors(current=>({...current,email:""}));setSubmitError("");}}/>
+				<div className="auth-field">
+					<label htmlFor="email">Email</label>
+					<input
+						id="email"
+						type="email"
+						value={email}
+						onChange={(e) => {
+							setEmail(e.target.value);
+							setErrors((current) => ({ ...current, email: "" }));
+							setSubmitError("");
+						}}
+						autoComplete="email"
+						aria-invalid={!!errors.email}
+					/>
+					{errors.email && (
+						<p className="auth-error" role="alert">
+							{errors.email}
+						</p>
+					)}
+				</div>
 
 				<PasswordField
 					id="password"
@@ -179,7 +209,11 @@ export default function LoginPage() {
 					error={errors.password}
 					autoComplete="current-password"
 				/>
-				<AuthAlert message={submitError} onDismiss={()=>setSubmitError("")}/>
+				{submitError && (
+					<p className="auth-error" role="alert">
+						{submitError}
+					</p>
+				)}
 
 				<div className="auth-row">
 					<label>
@@ -216,8 +250,7 @@ export default function LoginPage() {
 						))}
 					</div>
 				)}
-				<p className="auth-protected">♢　Protected by role-based access</p><p className="auth-version">© MDMS · Smart energy management</p>
 			</form>
-		</AuthLayout>
+		</div>
 	);
 }

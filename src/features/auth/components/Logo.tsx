@@ -1,1 +1,0 @@
-export default function Logo() { return <div className="auth-brand"><span className="auth-brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.2 2 5 13h5l-.8 9L19 10h-5.2L13.2 2Z" fill="white"/></svg></span><span>MDMS<small>Meter Data Management System</small></span></div>; }
