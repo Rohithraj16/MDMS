@@ -17,3 +17,31 @@
   cursor: not-allowed;
   opacity: 0.65;
 }
+
+.common-submit-button__content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.common-submit-button__spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: common-submit-spin 0.7s linear infinite;
+}
+
+@keyframes common-submit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .common-submit-button__spinner {
+    animation: none;
+  }
+}

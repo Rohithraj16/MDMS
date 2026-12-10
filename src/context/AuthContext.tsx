@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getMe, login as authenticate } from "../services/authService";
+import { refreshCsrfToken } from "../services/http";
 import {
   AUTH_SESSION_CHANGED_EVENT,
   AUTH_SESSION_KEY,
@@ -8,7 +9,8 @@ import {
   getStoredAuthSession,
   storeAuthSession,
 } from "../services/authSession";
-import type { AuthSession, AuthUser } from "../types/auth";
+import { getStoredDevSession } from "../shared/session/DevSession";
+import type { AuthSession, AuthUser, UserRole } from "../types/auth";
 import { AuthContext } from "./AuthContextValue";
 import { rotateNavEpoch } from "../shared/session/navHistory";
 
@@ -18,7 +20,10 @@ interface AuthProviderProps {
 
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<AuthSession | null>(getStoredAuthSession);
-  const revalidatedTokens = useRef(new Set<string>());
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !getStoredAuthSession() && !getStoredDevSession(),
+  );
+  const hasRevalidatedCookie = useRef(false);
 
   const logout = useCallback(() => {
     try {
@@ -31,28 +36,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, []);
 
-  const revalidateSession = useCallback(async (candidate: AuthSession) => {
-    if (revalidatedTokens.current.has(candidate.token)) {
-      return;
-    }
-    revalidatedTokens.current.add(candidate.token);
-
+  const syncFromCookie = useCallback(async () => {
     try {
-      const user = await getMe(candidate.token);
-      const currentSession = getStoredAuthSession();
-      if (!currentSession || currentSession.token !== candidate.token) {
-        setSession(currentSession);
-        return;
-      }
-
-      const nextSession = { ...currentSession, user };
+      const user = await getMe();
+      const existing = getStoredAuthSession();
+      const nextSession: AuthSession = {
+        user,
+        token: "",
+        expiresAt:
+          existing?.expiresAt ?? new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      };
       storeAuthSession(nextSession);
       setSession(nextSession);
+      void refreshCsrfToken();
     } catch {
-      const currentSession = getStoredAuthSession();
-      if (!currentSession || currentSession.token !== candidate.token) {
-        setSession(currentSession);
+      if (getStoredAuthSession()) {
+        clearAuthSession();
       }
+      setSession(null);
+    } finally {
+      setIsLoading(false);
     }
   }, []);
 
@@ -62,15 +65,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (event.key === null || event.key === AUTH_SESSION_KEY) {
         const nextSession = getStoredAuthSession();
         setSession(nextSession);
-        if (event.key === AUTH_SESSION_KEY && nextSession) {
-          void revalidateSession(nextSession);
-        }
       }
     };
 
-    const storedSession = getStoredAuthSession();
-    if (storedSession) {
-      void Promise.resolve().then(() => revalidateSession(storedSession));
+    if (!hasRevalidatedCookie.current) {
+      hasRevalidatedCookie.current = true;
+      if (!getStoredDevSession()) {
+        void Promise.resolve().then(() => syncFromCookie());
+      }
     }
 
     window.addEventListener(AUTH_SESSION_CHANGED_EVENT, syncSession);
@@ -79,7 +81,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       window.removeEventListener(AUTH_SESSION_CHANGED_EVENT, syncSession);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [revalidateSession]);
+  }, [syncFromCookie]);
 
   useEffect(() => {
     if (!session) {
@@ -121,18 +123,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.clearTimeout(timer);
   }, [logout, session]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const response = await authenticate(email, password);
-    const nextSession: AuthSession = {
-      user: response.user,
-      token: response.token,
-      expiresAt: response.expiresAt,
-    };
-    storeAuthSession(nextSession);
-    rotateNavEpoch();
-    setSession(nextSession);
-    return response.user;
-  }, []);
+  const login = useCallback(
+    async (
+      email: string,
+      password: string,
+      role: UserRole = "EndUser",
+      rememberMe = false,
+    ) => {
+      const response = await authenticate(email, password, role, rememberMe);
+      const nextSession: AuthSession = {
+        user: response.user,
+        token: "",
+        expiresAt: response.expiresAt,
+      };
+      storeAuthSession(nextSession);
+      rotateNavEpoch();
+      setSession(nextSession);
+      setIsLoading(false);
+      return response.user;
+    },
+    [],
+  );
 
   const updateUser = useCallback((updates: Pick<AuthUser, "name" | "email">) => {
     const currentSession = getStoredAuthSession();
@@ -152,6 +163,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     user: session?.user ?? null,
     token: session?.token ?? null,
     isAuthenticated: Boolean(session),
+    isLoading,
     login,
     logout,
     updateUser,

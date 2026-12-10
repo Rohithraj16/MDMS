@@ -1,5 +1,7 @@
 export type UserRole = "EndUser" | "ZoneAdmin" | "Enterprise";
 
+export type LoginRoleParam = "end_user" | "zone_admin" | "enterprise_admin";
+
 export interface AuthUser {
   id: string;
   name: string;

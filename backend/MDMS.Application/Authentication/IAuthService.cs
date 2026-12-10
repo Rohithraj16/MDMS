@@ -5,6 +5,8 @@ public interface IAuthService
     Task<LoginResult> LoginAsync(
         string email,
         string password,
+        string role,
+        bool rememberMe = false,
         CancellationToken cancellationToken = default);
 
     Task<AuthUserDto?> GetCurrentUserAsync(

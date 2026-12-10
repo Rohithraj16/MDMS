@@ -23,7 +23,7 @@ async function request(path, options = {}) {
 try {
 	const session = await request("/api/auth/login", {
 		method: "POST",
-		body: JSON.stringify({ email, password }),
+		body: JSON.stringify({ email, password, role: "enterprise_admin" }),
 	});
 	if (session.role !== "Enterprise") {
 		throw new Error("The supplied account must have the Enterprise role.");

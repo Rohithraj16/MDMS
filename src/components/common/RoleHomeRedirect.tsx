@@ -4,8 +4,11 @@ import { getActiveRole, ROLE_DASHBOARD_PATHS } from "../../shared/layout/menuCon
 import { useDevSession } from "../../shared/session/DevSession";
 
 export default function RoleHomeRedirect() {
-	const { user } = useAuth();
+	const { user, isLoading } = useAuth();
 	const { session: devSession } = useDevSession();
 	const role = getActiveRole(user?.role ?? null, devSession?.role ?? null);
+	if (isLoading && !role) {
+		return null;
+	}
 	return <Navigate to={role ? ROLE_DASHBOARD_PATHS[role] : "/login"} replace />;
 }

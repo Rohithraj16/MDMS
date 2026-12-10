@@ -42,16 +42,24 @@ Install the EF CLI tool if `dotnet ef` is not available:
 dotnet tool install --global dotnet-ef --version 10.0.15
 ```
 
-Apply the existing PostgreSQL migrations:
+Apply the existing PostgreSQL migrations (either via `dotnet ef` or the API CLI):
 
 ```powershell
 dotnet ef database update --project backend/MDMS.Infrastructure/MDMS.Infrastructure.csproj --startup-project backend/MDMS.API/MDMS.API.csproj
+# Or using the API CLI (with -e ASPNETCORE_ENVIRONMENT=Development when using User Secrets):
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -e ASPNETCORE_ENVIRONMENT=Development -- migrate
 ```
 
-In Development, starting the API runs pending migrations and idempotently ensures two demo zones, their administrators and customers, and sample meters. Existing Phase 1 data is retained. The hosted seeder only runs in Development and is restricted to the `mdms_db` or `MDMS_Development` databases.
+To create the first real Enterprise Admin account (after configuring `ConnectionStrings:DefaultConnection`):
 
 ```powershell
-dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5000
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -e ASPNETCORE_ENVIRONMENT=Development -- seed-admin --email admin@yourcompany.com --password "YourStrongPassword1!" --name "System Administrator"
+```
+
+Development demo users are disabled by default. To seed local development demo data/accounts, set `SEED_DEV_USERS=true` and `Seed:DefaultPassword` in Development (restricted to `mdms_db` or `MDMS_Development`). Never enable `SEED_DEV_USERS` or `VITE_ENABLE_DEV_LOGIN` in production.
+
+```powershell
+dotnet run --project backend/MDMS.API/MDMS.API.csproj -e ASPNETCORE_ENVIRONMENT=Development --urls http://localhost:5000
 ```
 
 The API is available at `http://localhost:5000`; Swagger UI is at `http://localhost:5000/swagger`.
@@ -68,19 +76,25 @@ The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API
 
 ### Environment variables
 
-The checked-in `.env.example` contains the frontend setting:
+The checked-in `.env.example` documents frontend and backend variables (never commit real `.env` files):
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
 | `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5000` |
+| `VITE_ENABLE_DEV_LOGIN` | React/Vite | Enables dev-only quick-login links when `true` (default `false`) |
+| `FRONTEND_URL` | API | Allowed CORS origin and base URL for password-reset links (e.g. `http://localhost:5173`) |
+| `SEED_DEV_USERS` | API | Enables Development demo user seeding and `/api/dev-auth` when `true` (default `false`) |
 | `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
-| `Seed__DefaultPassword` | API | Password assigned to seeded demo accounts |
+| `Seed__DefaultPassword` | API | Password assigned when `SEED_DEV_USERS=true` |
 | `Authentication__Jwt__Key` | API | JWT signing key; at least 32 characters |
 | `Authentication__Jwt__Issuer` | API | JWT issuer |
 | `Authentication__Jwt__Audience` | API | JWT audience |
 | `Authentication__Jwt__AccessTokenMinutes` | API | Positive access-token lifetime in minutes |
+| `Authentication__Jwt__RememberMeDays` | API | Extended session lifetime in days when "Remember me" is checked (default `7`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | API | SMTP server host, port, and TLS toggle (`false` for Mailpit, `true` for 465/587) |
+| `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | API | SMTP authentication credentials and `From` header (e.g. `MDMS <no-reply@mdms.local>`) |
 
-Use the colon-separated equivalents with `dotnet user-secrets`. Optional SMTP configuration uses `Email__Smtp__Host`, `Email__Smtp__Port`, `Email__Smtp__Username`, `Email__Smtp__Password`, and `Email__Smtp__Sender`.
+Use colon-separated equivalents with `dotnet user-secrets` (e.g. `Email:Smtp:Host`, or set `SMTP_HOST` directly as an environment variable).
 
 ## Repository structure
 
@@ -130,38 +144,51 @@ The Development seeder uses the same password for all listed accounts: the local
 
 ## Authentication and access
 
-- Login uses `POST /api/auth/login` with `{ email, password }`; the response contains a JWT, `expiresAt`, and a user with `id`, `name`, `email`, `role`, and nullable `zoneId`. The React auth context keeps the active user and token in memory and stores the session in browser `sessionStorage` so a refresh in the same tab can revalidate through `GET /api/auth/me`.
-- JWTs are not stored in `localStorage`. `sessionStorage` is cleared when the tab's session ends and on logout, expiry, or an authentication 401; legacy auth-session entries in `localStorage` are removed and require a fresh sign-in. The development role-switcher session is also tab-scoped.
-- `sessionStorage` reduces persistence compared with `localStorage`, but it is still readable by JavaScript running on this origin and therefore does not protect tokens from XSS. The API currently issues bearer JWTs rather than an HttpOnly cookie; use a `Secure`, `HttpOnly`, `SameSite` cookie flow if the backend later supports it. The frontend never stores passwords; “Remember me” stores only the email address.
-- API controllers protect role-specific areas with server-side authorization. `EndUser`, `ZoneAdmin`, and `Enterprise` access is checked on the server, not just hidden in navigation.
-- `ICurrentUser` reads the authenticated user ID, role, and zone from JWT claims. Query code reuses `ApplyAccessScope`: EndUsers see their own records, ZoneAdmins are restricted to their zone, and Enterprise users can access all applicable records.
-- `GET /api/profile` loads profile details; `PUT /api/profile` saves them. `POST /api/profile/change-password` verifies the current password before changing it.
+- Login uses `POST /api/auth/login` with `{ email, password, role, rememberMe }` (`role`: `end_user`, `zone_admin`, or `enterprise_admin`). On success, the API sets an `HttpOnly`, `SameSite=Lax` session cookie (`mdms_auth`, `Secure` outside local HTTP Development/Testing) and a CSRF cookie (`XSRF-TOKEN`). Checking "Remember me" extends both JWT and cookie expiration (`Authentication:Jwt:RememberMeDays`).
+- Wrong email, wrong password, and wrong role all return HTTP `401` with the generic message `"Invalid email, password or role"`. Repeated failures trigger ASP.NET Core Identity lockout and IP rate limiting (`429`).
+- JWTs are not stored in `localStorage` or `sessionStorage`; `sessionStorage` stores only non-secret user metadata (`id`, `name`, `email`, `role`, `zoneId`, `expiresAt`) for tab state, revalidated via `GET /api/auth/me` using the `HttpOnly` cookie. Cookie-authenticated mutating requests require the `X-CSRF-TOKEN` header.
+- API controllers protect role-specific areas with server-side authorization (`EndUser`, `ZoneAdmin`, and `EnterpriseAdmin`), and React routes enforce matching role guards via `ProtectedRoute` and `RoleRoute`.
+- `ICurrentUser` reads the authenticated user ID, role, and zone from JWT claims (`JwtTokenAccountStatusValidator` also checks `IsActive` and `TokenVersion` on every request). Query code reuses `ApplyAccessScope`: EndUsers see their own records, ZoneAdmins are restricted to their zone, and Enterprise users can access all applicable records.
+- `GET /api/profile` loads profile details; `PUT /api/profile` saves or submits approval requests. `POST /api/settings/change-password` verifies the current password before changing it.
 
-## Email and password recovery (Approach B)
+## Email and password recovery with Mailpit & SMTP
 
-The .NET API sends SMTP email through MailKit. For development, create a test account at [Ethereal Email](https://ethereal.email/create). Ethereal captures messages for preview and does not deliver them to real recipients. Store its SMTP settings and the frontend URL in User Secrets:
+The .NET API sends SMTP email through MailKit (`MailKitEmailSender`), configured via `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, and `FRONTEND_URL`.
 
-```powershell
-dotnet user-secrets set "Email:Smtp:Host" "smtp.ethereal.email" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Port" "587" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Username" "YOUR_ETHEREAL_USERNAME" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:Password" "YOUR_ETHEREAL_PASSWORD" --project backend\MDMS.API
-dotnet user-secrets set "Email:Smtp:SenderEmail" "YOUR_SENDER_EMAIL" --project backend\MDMS.API
-dotnet user-secrets set "FrontendBaseUrl" "http://localhost:5173" --project backend\MDMS.API
-```
+### Local testing with Docker + Mailpit
 
-To test the full reset flow:
+1. Start PostgreSQL and Mailpit:
 
-1. Start PostgreSQL, apply migrations, and run the API and frontend.
-2. Open `/forgot-password` and submit an active demo account email.
-3. Open the Ethereal inbox and follow the reset link. It points to `/reset-password?email=...&token=...` and expires after 30 minutes.
-4. Choose a new password, then sign in with it. The reset token is single-use; revisiting or reusing it is rejected.
+   ```powershell
+   docker compose up -d
+   ```
+
+2. Run migrations and create your first Enterprise Admin user (or enable `SEED_DEV_USERS=true` in Development):
+
+   ```powershell
+   dotnet run --project backend/MDMS.API/MDMS.API.csproj -e ASPNETCORE_ENVIRONMENT=Development -- migrate
+   dotnet run --project backend/MDMS.API/MDMS.API.csproj -e ASPNETCORE_ENVIRONMENT=Development -- seed-admin --email admin@mdms.local --password "StrongPassword1!"
+   ```
+
+3. Configure Mailpit environment/user-secret values (`SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `MAIL_FROM=MDMS <no-reply@mdms.local>`, `FRONTEND_URL=http://localhost:5173`), then start the API (`http://localhost:5000`) and Vite (`http://localhost:5173`).
+4. Open `http://localhost:5173/forgot-password`, submit an active user's email, and observe the generic confirmation message.
+5. Open the Mailpit web inbox at `http://localhost:8025` and click the **Reset password** button (links to `http://localhost:5173/reset-password?token=<raw-token>`).
+6. Enter and confirm a new password. The API validates the password policy, invalidates prior sessions (`TokenVersion` + `SecurityStamp`), marks the token used, and sends a confirmation email.
+
+### Switching to a real SMTP provider
+
+Change only the SMTP environment variables (no code changes required):
+
+- **Gmail (App Password):** `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=true`, `SMTP_USER=<your-gmail>`, `SMTP_PASS=<16-char-app-password>`, `MAIL_FROM=MDMS <your-gmail>`
+- **Resend:** `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465` (or `587`), `SMTP_SECURE=true`, `SMTP_USER=resend`, `SMTP_PASS=<RESEND_API_KEY>`, `MAIL_FROM=MDMS <verified-domain-sender>`
+- **SendGrid:** `SMTP_HOST=smtp.sendgrid.net`, `SMTP_PORT=587`, `SMTP_SECURE=true`, `SMTP_USER=apikey`, `SMTP_PASS=<SENDGRID_API_KEY>`, `MAIL_FROM=MDMS <verified-sender>`
+- **Amazon SES:** `SMTP_HOST=email-smtp.<region>.amazonaws.com`, `SMTP_PORT=587`, `SMTP_SECURE=true`, `SMTP_USER=<SES_SMTP_USER>`, `SMTP_PASS=<SES_SMTP_PASSWORD>`, `MAIL_FROM=MDMS <verified-sender>`
 
 ## Security notes
 
-- Passwords are stored using ASP.NET Core Identity's password hasher; password input is never logged.
-- Reset and setup tokens are ASP.NET Core Identity data-protection tokens, expire after 30 minutes, and cannot be reused.
-- Keep JWT secrets, SMTP credentials, database passwords, and other secrets in .NET User Secrets or environment files. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.
+- Passwords are hashed with ASP.NET Core Identity and BCrypt (legacy weak/plaintext hashes are upgraded on login); passwords and raw reset tokens are never logged.
+- Password reset tokens are generated with 32 cryptographic random bytes, stored only as SHA-256 hashes in `PasswordResetTokens`, expire after 30 minutes, are single-use, and invalidate previous unused tokens and active sessions on reset.
+- Keep JWT secrets, SMTP credentials, database passwords, and other secrets in `.env` (git-ignored) or .NET User Secrets. Never commit real values; `.env.example` and `appsettings.Example.json` contain placeholders only.
 
 ## Manasa — charts, map, notifications, reports, CSV & bulk APIs
 

@@ -6,23 +6,16 @@ import { SubmitButton, useToast } from "../../../components/common";
 import { useAuth } from "../../../context";
 import { useDevSession } from "../../../shared/session/DevSession";
 import { rotateNavEpoch } from "../../../shared/session/navHistory";
-import { getErrorMessage } from "../../../services/http";
+import { ensureCsrfToken, getErrorMessage } from "../../../services/http";
 import { createDevSession } from "../../../services/devSessionService";
 import type { AuthUser, UserRole } from "../../../types/auth";
 import type { DevRole } from "../../../shared/session/DevSession";
-import PasswordField from "../components/PasswordField";
+import AuthAlert from "../components/AuthAlert";
+import AuthLayout from "../components/AuthLayout";
+import PasswordInput from "../components/PasswordInput";
+import RoleSelector from "../components/RoleSelector";
 import { validateEmail } from "../utils/validators";
 import "./AuthPages.css";
-
-const REMEMBER_KEY = "mdms_remembered_email";
-
-function getRememberedEmail(): string {
-	try {
-		return localStorage.getItem(REMEMBER_KEY) ?? "";
-	} catch {
-		return "";
-	}
-}
 
 const DASHBOARD_PATHS: Record<UserRole, string> = {
 	EndUser: "/user/dashboard",
@@ -41,6 +34,9 @@ const DEV_ROLE_LABELS: Record<DevRole, string> = {
 	zone: "seeded zone admin",
 	enterprise: "seeded enterprise admin",
 };
+
+const ENABLE_DEV_LOGIN =
+	import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_LOGIN === "true";
 
 function getRoleArea(pathname: string): UserRole | null {
 	const firstSegment = pathname.split("/")[1];
@@ -88,6 +84,13 @@ function getReturnPath(state: unknown, role: UserRole): string | null {
 	return `${safePath}${typeof search === "string" ? search : ""}${typeof hash === "string" ? hash : ""}`;
 }
 
+function getNoticeMessage(state: unknown): string {
+	if (typeof state === "object" && state !== null && "notice" in state && typeof state.notice === "string") {
+		return state.notice;
+	}
+	return "";
+}
+
 function getLoginErrorMessage(error: unknown): string {
 	if (axios.isAxiosError(error)) {
 		const responseData: unknown = error.response?.data;
@@ -110,13 +113,25 @@ export default function LoginPage() {
 	const { user: currentUser, login, logout } = useAuth();
 	const { session: devSession, setSession: setDevSession, clearSession: clearDevSession } = useDevSession();
 	const toast = useToast();
-	const [email, setEmail] = useState(getRememberedEmail);
+	const [role, setRole] = useState<UserRole>("EndUser");
+	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
-	const [remember, setRemember] = useState(() => getRememberedEmail() !== "");
+	const [remember, setRemember] = useState(false);
 	const [errors, setErrors] = useState({ email: "", password: "" });
 	const [submitError, setSubmitError] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 	const [switchingRole, setSwitchingRole] = useState<DevRole | null>(null);
+
+	const noticeMessage = getNoticeMessage(location.state);
+
+	useEffect(() => {
+		try {
+			window.localStorage.removeItem("mdms_remembered_email");
+		} catch {
+			// storage unavailable, ignore
+		}
+		void ensureCsrfToken();
+	}, []);
 
 	useEffect(() => {
 		const activeRole = devSession
@@ -140,19 +155,11 @@ export default function LoginPage() {
 		setErrors(next);
 		if (next.email || next.password) return;
 
-		// Only the email is remembered, never the password
-		try {
-			if (remember) localStorage.setItem(REMEMBER_KEY, email.trim());
-			else localStorage.removeItem(REMEMBER_KEY);
-		} catch {
-			// storage unavailable, ignore
-		}
-
 		setSubmitError("");
 		setIsSaving(true);
 		try {
 			clearDevSession();
-			const user: AuthUser = await login(email.trim(), password);
+			const user: AuthUser = await login(email.trim(), password, role, remember);
 			const returnPath = getReturnPath(location.state, user.role);
 			toast.success("Signed in successfully.");
 			navigate(returnPath ?? DASHBOARD_PATHS[user.role], { replace: true });
@@ -165,18 +172,18 @@ export default function LoginPage() {
 		}
 	};
 
-	const switchToDevRole = async (role: DevRole) => {
+	const switchToDevRole = async (devRole: DevRole) => {
 		if (isSaving || switchingRole) return;
 
 		setSubmitError("");
-		setSwitchingRole(role);
+		setSwitchingRole(devRole);
 		try {
-			const session = await createDevSession(role);
+			const session = await createDevSession(devRole);
 			logout();
 			setDevSession(session);
 			rotateNavEpoch();
-			toast.success(`Continuing as ${DEV_ROLE_LABELS[role]}.`);
-			navigate(DEV_DASHBOARD_PATHS[role], { replace: true });
+			toast.success(`Continuing as ${DEV_ROLE_LABELS[devRole]}.`);
+			navigate(DEV_DASHBOARD_PATHS[devRole], { replace: true });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : getErrorMessage(error);
 			setSubmitError(message);
@@ -187,36 +194,64 @@ export default function LoginPage() {
 	};
 
 	return (
-		<div className="auth-page">
+		<AuthLayout>
 			<form className="auth-card" onSubmit={handleSubmit} noValidate>
-				<h1>Sign in</h1>
-				<p className="auth-card__subtitle">Meter Data Management System</p>
+				<header className="auth-card__header">
+					<h1>Welcome back</h1>
+					<p className="auth-card__subtitle">Sign in to your MDMS account</p>
+				</header>
+
+				{noticeMessage && (
+					<AuthAlert variant="success" role="status">
+						{noticeMessage}
+					</AuthAlert>
+				)}
+
+				<RoleSelector
+					value={role}
+					onChange={(nextRole) => {
+						setRole(nextRole);
+						setSubmitError("");
+					}}
+					disabled={isSaving || Boolean(switchingRole)}
+				/>
 
 				<div className="auth-field">
 					<label htmlFor="email">Email</label>
-					<input
-						id="email"
-						type="email"
-						value={email}
-						onChange={(e) => {
-							setEmail(e.target.value);
-							setErrors((current) => ({ ...current, email: "" }));
-							setSubmitError("");
-						}}
-						autoComplete="email"
-						aria-invalid={!!errors.email}
-					/>
+					<div className="auth-input-wrap">
+						<span className="auth-input-icon" aria-hidden="true">
+							<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6}>
+								<rect x="2.75" y="4.5" width="14.5" height="11" rx="2" />
+								<path d="M3.5 5.5l6.5 5 6.5-5" strokeLinecap="round" strokeLinejoin="round" />
+							</svg>
+						</span>
+						<input
+							id="email"
+							type="email"
+							value={email}
+							placeholder="you@example.com"
+							onChange={(e) => {
+								setEmail(e.target.value);
+								setErrors((current) => ({ ...current, email: "" }));
+								setSubmitError("");
+							}}
+							autoComplete="email"
+							aria-invalid={Boolean(errors.email)}
+							aria-describedby={errors.email ? "email-error" : undefined}
+						/>
+					</div>
 					{errors.email && (
-						<p className="auth-error" role="alert">
+						<p id="email-error" className="auth-error" role="alert">
 							{errors.email}
 						</p>
 					)}
 				</div>
 
-				<PasswordField
+				<PasswordInput
 					id="password"
 					label="Password"
 					value={password}
+					placeholder="Enter your password"
 					onChange={(value) => {
 						setPassword(value);
 						setErrors((current) => ({ ...current, password: "" }));
@@ -225,48 +260,61 @@ export default function LoginPage() {
 					error={errors.password}
 					autoComplete="current-password"
 				/>
-				{submitError && (
-					<p className="auth-error" role="alert">
-						{submitError}
-					</p>
-				)}
 
 				<div className="auth-row">
-					<label>
+					<label className="auth-checkbox">
 						<input
 							type="checkbox"
 							checked={remember}
 							onChange={(e) => setRemember(e.target.checked)}
 						/>
-						Remember me
+						<span>Remember me</span>
 					</label>
 					<Link to="/forgot-password">Forgot password?</Link>
 				</div>
 
-				<SubmitButton type="submit" className="auth-submit" isSaving={isSaving}>
+				{submitError && (
+					<AuthAlert
+						variant="error"
+						role="alert"
+						onDismiss={() => setSubmitError("")}
+					>
+						{submitError}
+					</AuthAlert>
+				)}
+
+				<SubmitButton
+					type="submit"
+					className="auth-submit"
+					isSaving={isSaving}
+					savingText="Signing in..."
+				>
 					Sign in
 				</SubmitButton>
-				{import.meta.env.DEV && (
-					<div className="auth-links" aria-label="Development role switcher">
-						<p>Temporary development access</p>
-						{(["end-user", "zone", "enterprise"] as const).map((role, index) => (
-							<span key={role}>
-								{index > 0 && " · "}
-								<Link
-									to={DEV_DASHBOARD_PATHS[role]}
-									aria-disabled={Boolean(switchingRole) || isSaving}
-									onClick={(event) => {
-										event.preventDefault();
-										void switchToDevRole(role);
-									}}
-								>
-									{switchingRole === role ? "Loading..." : DEV_ROLE_LABELS[role]}
-								</Link>
-							</span>
-						))}
+
+				{ENABLE_DEV_LOGIN && (
+					<div className="auth-links auth-dev-links" aria-label="Development role switcher">
+						<p className="auth-dev-links__label">Temporary development access</p>
+						<div className="auth-dev-links__list">
+							{(["end-user", "zone", "enterprise"] as const).map((devRole, index) => (
+								<span key={devRole}>
+									{index > 0 && " · "}
+									<Link
+										to={DEV_DASHBOARD_PATHS[devRole]}
+										aria-disabled={Boolean(switchingRole) || isSaving}
+										onClick={(event) => {
+											event.preventDefault();
+											void switchToDevRole(devRole);
+										}}
+									>
+										{switchingRole === devRole ? "Loading..." : DEV_ROLE_LABELS[devRole]}
+									</Link>
+								</span>
+							))}
+						</div>
 					</div>
 				)}
 			</form>
-		</div>
+		</AuthLayout>
 	);
 }

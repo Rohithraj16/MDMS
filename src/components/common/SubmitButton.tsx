@@ -26,7 +26,14 @@ export function SubmitButton({
       disabled={disabled || isSaving}
       aria-busy={isSaving}
     >
-      {isSaving ? savingText : children}
+      {isSaving ? (
+        <span className="common-submit-button__content">
+          <span className="common-submit-button__spinner" aria-hidden="true" />
+          <span>{savingText}</span>
+        </span>
+      ) : (
+        children
+      )}
     </button>
   );
 }

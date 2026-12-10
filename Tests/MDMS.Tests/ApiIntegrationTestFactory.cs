@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -33,14 +34,25 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly Dictionary<string, string?> _originalEnvironmentValues = new(StringComparer.Ordinal);
+    private readonly List<string> _capturedErrors = [];
 
     public HttpClient Client { get; private set; } = null!;
     public ApiSeedData SeedData { get; private set; } = null!;
 
+    public string GetCapturedErrors()
+    {
+        lock (_capturedErrors)
+            return string.Join("\n", _capturedErrors);
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.ConfigureLogging(logging => logging.ClearProviders());
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            logging.AddProvider(new ErrorCaptureLoggerProvider(_capturedErrors));
+        });
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -57,6 +69,7 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         });
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IHostedService>();
             services.Configure<KeyManagementOptions>(options => options.XmlRepository = new TestXmlRepository());
             services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
@@ -79,7 +92,7 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         SetEnvironmentVariable("Seed__DefaultPassword", TestPassword);
         try
         {
-            Client = CreateClient();
+            Client = CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         }
         finally
         {
@@ -259,6 +272,23 @@ internal sealed class TestXmlRepository : IXmlRepository
     public IReadOnlyCollection<XElement> GetAllElements() => elements.Select(element => new XElement(element)).ToArray();
 
     public void StoreElement(XElement element, string friendlyName) => elements.Add(new XElement(element));
+}
+
+internal sealed class ErrorCaptureLoggerProvider(List<string> errors) : ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => new ErrorLogger(categoryName, errors);
+    public void Dispose() { }
+
+    private sealed class ErrorLogger(string category, List<string> errors) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (errors)
+                errors.Add($"[{category}] {formatter(state, exception)} :: {exception}");
+        }
+    }
 }
 
 public sealed record ApiSeedData(

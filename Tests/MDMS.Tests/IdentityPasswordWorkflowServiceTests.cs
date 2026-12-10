@@ -2,12 +2,14 @@ using System.Net;
 using System.Xml.Linq;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,39 +23,73 @@ public sealed class IdentityPasswordWorkflowServiceTests
     private const string StrongPassword = "InitialPassword123!";
 
     [Fact]
-    public async Task ForgotPasswordSendsIdentityResetLinkAndTokenCannotBeReused()
+    public async Task ForgotPasswordStoresHashedTokenInvalidatesPreviousAndResetsOnce()
     {
         await using var fixture = await PasswordWorkflowFixture.CreateAsync();
         var user = await fixture.CreateUserAsync("reset@example.test", hasPassword: true);
 
         await fixture.Service.RequestPasswordResetAsync(user.Email!);
+        var firstMessage = Assert.Single(fixture.Email.Messages);
+        var firstLink = GetLink(firstMessage.HtmlBody);
+        var firstToken = ParseQuery(firstLink.Query)["token"];
+
+        // Requesting another reset invalidates the first token
+        await fixture.Service.RequestPasswordResetAsync(user.Email!);
         await fixture.Service.RequestPasswordResetAsync("missing@example.test");
 
-        var message = Assert.Single(fixture.Email.Messages);
-        Assert.Equal(user.Email, message.To);
-        var link = GetLink(message.HtmlBody);
-        Assert.Equal("/reset-password", link.AbsolutePath);
-        var query = ParseQuery(link.Query);
-        Assert.Equal(user.Email, query["email"]);
+        Assert.Equal(2, fixture.Email.Messages.Count);
+        var secondMessage = fixture.Email.Messages[1];
+        Assert.Equal(user.Email, secondMessage.To);
+        var secondLink = GetLink(secondMessage.HtmlBody);
+        Assert.Equal("/reset-password", secondLink.AbsolutePath);
+        var secondQuery = ParseQuery(secondLink.Query);
+        Assert.False(secondQuery.ContainsKey("email"));
+        var secondToken = secondQuery["token"];
 
-        var invalidPassword = await fixture.Service.ResetPasswordAsync(
-            user.Email!,
-            query["token"],
-            "weak");
-        var reset = await fixture.Service.ResetPasswordAsync(
-            user.Email!,
-            query["token"],
-            "UpdatedPassword123!");
-        var reuse = await fixture.Service.ResetPasswordAsync(
-            user.Email!,
-            query["token"],
-            "AnotherPassword123!");
+        // Stored hash must NOT match raw token
+        var storedTokens = await fixture.DbContext.PasswordResetTokens.ToListAsync();
+        Assert.Equal(2, storedTokens.Count);
+        Assert.DoesNotContain(storedTokens, t => t.TokenHash == secondToken);
+
+        // First token was invalidated when second was issued
+        var oldTokenResult = await fixture.Service.ResetPasswordAsync(firstToken, "UpdatedPassword123!");
+        Assert.Equal(PasswordWorkflowStatus.InvalidToken, oldTokenResult.Status);
+
+        var invalidPassword = await fixture.Service.ResetPasswordAsync(secondToken, "weak");
+        var reset = await fixture.Service.ResetPasswordAsync(secondToken, "UpdatedPassword123!");
+        var reuse = await fixture.Service.ResetPasswordAsync(secondToken, "AnotherPassword123!");
 
         Assert.Equal(PasswordWorkflowStatus.PasswordPolicyFailed, invalidPassword.Status);
         Assert.Equal(PasswordWorkflowStatus.Success, reset.Status);
         Assert.Equal(PasswordWorkflowStatus.InvalidToken, reuse.Status);
         Assert.True(await fixture.UserManager.CheckPasswordAsync(user, "UpdatedPassword123!"));
-        Assert.Empty(await fixture.DbContext.PasswordResetTokens.ToListAsync());
+
+        var domainUser = await fixture.DbContext.DomainUsers.AsNoTracking().SingleAsync(u => u.Id == user.Id);
+        Assert.True(BCrypt.Net.BCrypt.Verify("UpdatedPassword123!", domainUser.PasswordHash));
+        Assert.Equal(2, domainUser.TokenVersion);
+
+        // Confirmation email sent after reset
+        Assert.Equal(3, fixture.Email.Messages.Count);
+        Assert.Contains("changed", fixture.Email.Messages[2].Subject, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExpiredResetTokenIsRejected()
+    {
+        await using var fixture = await PasswordWorkflowFixture.CreateAsync();
+        var user = await fixture.CreateUserAsync("expired@example.test", hasPassword: true);
+
+        await fixture.Service.RequestPasswordResetAsync(user.Email!);
+        var message = Assert.Single(fixture.Email.Messages);
+        var rawToken = ParseQuery(GetLink(message.HtmlBody).Query)["token"];
+
+        var tokenRow = await fixture.DbContext.PasswordResetTokens.SingleAsync(t => t.UserId == user.Id);
+        tokenRow.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await fixture.DbContext.SaveChangesAsync();
+
+        Assert.False(await fixture.Service.ValidatePasswordResetTokenAsync(rawToken));
+        var reset = await fixture.Service.ResetPasswordAsync(rawToken, "UpdatedPassword123!");
+        Assert.Equal(PasswordWorkflowStatus.InvalidToken, reset.Status);
     }
 
     [Fact]
@@ -91,12 +127,11 @@ public sealed class IdentityPasswordWorkflowServiceTests
 
         await fixture.Service.RequestPasswordResetAsync(user.Email!);
         var reset = await fixture.Service.ResetPasswordAsync(
-            user.Email!,
             "not-a-token",
             "UpdatedPassword123!");
 
         Assert.Empty(fixture.Email.Messages);
-        Assert.Equal(PasswordWorkflowStatus.AccountInactive, reset.Status);
+        Assert.Equal(PasswordWorkflowStatus.InvalidToken, reset.Status);
     }
 
     [Fact]
@@ -162,7 +197,7 @@ public sealed class IdentityPasswordWorkflowServiceTests
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["FrontendBaseUrl"] = "https://mdms.example.test"
+                    ["FRONTEND_URL"] = "https://mdms.example.test"
                 })
                 .Build();
             var services = new ServiceCollection();
@@ -171,6 +206,7 @@ public sealed class IdentityPasswordWorkflowServiceTests
             services.Configure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryXmlRepository());
             services.AddSingleton<IConfiguration>(configuration);
             services.AddSingleton<IEmailSender>(email);
+            services.AddSingleton(TimeProvider.System);
             services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
             services.AddIdentityCore<ApplicationUser>(options =>
                 {
@@ -200,8 +236,21 @@ public sealed class IdentityPasswordWorkflowServiceTests
             bool hasPassword,
             bool isActive = true)
         {
+            var domainUser = new User
+            {
+                Name = "Test User",
+                Email = email,
+                PasswordHash = hasPassword ? BCrypt.Net.BCrypt.HashPassword(StrongPassword) : "pending",
+                Phone = "+910000000000",
+                Role = Role.EndUser,
+                IsActive = isActive
+            };
+            DbContext.DomainUsers.Add(domainUser);
+            await DbContext.SaveChangesAsync();
+
             var user = new ApplicationUser
             {
+                Id = domainUser.Id,
                 UserName = email,
                 Email = email,
                 FullName = "Test User",
@@ -230,14 +279,22 @@ public sealed class IdentityPasswordWorkflowServiceTests
             string to,
             string subject,
             string htmlBody,
+            CancellationToken cancellationToken = default) =>
+            SendEmailAsync(to, subject, htmlBody, null, cancellationToken);
+
+        public Task SendEmailAsync(
+            string to,
+            string subject,
+            string htmlBody,
+            string? textBody,
             CancellationToken cancellationToken = default)
         {
-            Messages.Add(new EmailMessage(to, subject, htmlBody));
+            Messages.Add(new EmailMessage(to, subject, htmlBody, textBody));
             return Task.CompletedTask;
         }
     }
 
-    private sealed record EmailMessage(string To, string Subject, string HtmlBody);
+    private sealed record EmailMessage(string To, string Subject, string HtmlBody, string? TextBody);
 
     private sealed class InMemoryXmlRepository : IXmlRepository
     {

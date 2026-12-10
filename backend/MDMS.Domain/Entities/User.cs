@@ -12,6 +12,7 @@ public sealed class User
     public string PasswordHash { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public int TokenVersion { get; set; } = 1;
     public bool EmailNotificationsEnabled { get; set; } = true;
     public bool SmsNotificationsEnabled { get; set; } = false;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
