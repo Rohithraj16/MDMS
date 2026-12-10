@@ -13,23 +13,23 @@ public sealed class MailKitEmailSender(
     IHostEnvironment environment,
     ILogger<MailKitEmailSender> logger) : IEmailSender
 {
+    public Task SendEmailAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        CancellationToken cancellationToken = default) =>
+        SendEmailAsync(to, subject, htmlBody, textBody: null, cancellationToken);
+
     public async Task SendEmailAsync(
         string to,
         string subject,
         string htmlBody,
+        string? textBody,
         CancellationToken cancellationToken = default)
     {
-        var smtpSection = configuration.GetSection(SmtpEmailSettings.SectionName);
-        var settings = new SmtpEmailSettings
-        {
-            Host = smtpSection["Host"] ?? string.Empty,
-            Port = int.TryParse(smtpSection["Port"], out var port) ? port : 0,
-            Username = smtpSection["Username"] ?? string.Empty,
-            Password = smtpSection["Password"] ?? string.Empty,
-            SenderEmail = smtpSection["SenderEmail"] ?? string.Empty
-        };
+        var settings = SmtpEmailSettings.Load(configuration);
 
-        if (environment.IsDevelopment() && IsMissingConfiguration(smtpSection))
+        if (environment.IsDevelopment() && IsMissingRequiredConfiguration(settings))
         {
             logger.LogInformation("Email skipped because SMTP is not configured.");
             return;
@@ -40,21 +40,34 @@ public sealed class MailKitEmailSender(
         try
         {
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress("MDMS", settings.SenderEmail));
+            message.From.Add(new MailboxAddress(settings.SenderName, settings.SenderEmail));
             message.To.Add(MailboxAddress.Parse(to));
             message.Subject = subject;
-            message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
+
+            var bodyBuilder = new BodyBuilder
+            {
+                HtmlBody = htmlBody,
+                TextBody = string.IsNullOrWhiteSpace(textBody) ? null : textBody
+            };
+            message.Body = bodyBuilder.ToMessageBody();
+
+            var securityOptions = ResolveSecurityOptions(settings);
 
             using var client = new SmtpClient();
             await client.ConnectAsync(
                 settings.Host,
                 settings.Port,
-                SecureSocketOptions.StartTls,
+                securityOptions,
                 cancellationToken);
-            await client.AuthenticateAsync(
-                settings.Username,
-                settings.Password,
-                cancellationToken);
+
+            if (!string.IsNullOrWhiteSpace(settings.Username))
+            {
+                await client.AuthenticateAsync(
+                    settings.Username,
+                    settings.Password,
+                    cancellationToken);
+            }
+
             await client.SendAsync(FormatOptions.Default, new SmtpSendRequest(message), cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
         }
@@ -71,10 +84,28 @@ public sealed class MailKitEmailSender(
         }
     }
 
-    private static bool IsMissingConfiguration(IConfigurationSection section) =>
-        string.IsNullOrWhiteSpace(section["Host"])
-        || string.IsNullOrWhiteSpace(section["Port"])
-        || string.IsNullOrWhiteSpace(section["SenderEmail"])
-        || string.IsNullOrWhiteSpace(section["Username"])
-        || string.IsNullOrWhiteSpace(section["Password"]);
+    private static SecureSocketOptions ResolveSecurityOptions(SmtpEmailSettings settings)
+    {
+        if (settings.Secure.HasValue)
+        {
+            if (!settings.Secure.Value)
+                return SecureSocketOptions.None;
+
+            return settings.Port == 465
+                ? SecureSocketOptions.SslOnConnect
+                : SecureSocketOptions.StartTls;
+        }
+
+        return settings.Port switch
+        {
+            465 => SecureSocketOptions.SslOnConnect,
+            587 => SecureSocketOptions.StartTls,
+            _ => SecureSocketOptions.Auto
+        };
+    }
+
+    private static bool IsMissingRequiredConfiguration(SmtpEmailSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.Host)
+        || settings.Port is < 1 or > 65535
+        || string.IsNullOrWhiteSpace(settings.SenderEmail);
 }

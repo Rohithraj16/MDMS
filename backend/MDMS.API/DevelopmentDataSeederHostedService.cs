@@ -1,17 +1,22 @@
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 namespace MDMS.API;
 
 internal sealed class DevelopmentDataSeederHostedService(
     IServiceProvider services,
-    IHostEnvironment environment) : IHostedService
+    IHostEnvironment environment,
+    IConfiguration configuration) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (!environment.IsDevelopment())
+            return;
+
+        if (!string.Equals(configuration["SEED_DEV_USERS"], "true", StringComparison.OrdinalIgnoreCase))
             return;
 
         await using (var scope = services.CreateAsyncScope())

@@ -109,10 +109,10 @@ public sealed class Phase4WorkflowTests : IClassFixture<Phase4ApiFactory>
         }
 
         // 6. Login succeeds with new approved email and fails with old email
-        var oldLogin = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = initialEmail, Password = ApiIntegrationTestFactory.TestPassword });
+        var oldLogin = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = initialEmail, Password = ApiIntegrationTestFactory.TestPassword, Role = "end_user" });
         Assert.Equal(HttpStatusCode.Unauthorized, oldLogin.StatusCode);
 
-        var newLogin = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = updatedEmail, Password = ApiIntegrationTestFactory.TestPassword });
+        var newLogin = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = updatedEmail, Password = ApiIntegrationTestFactory.TestPassword, Role = "end_user" });
         Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
 
         // 7. ZoneAdmin profile change -> ZoneAdmin cannot self-approve; Enterprise reject requires reason >= 3 chars
@@ -646,7 +646,7 @@ public sealed class Phase4WorkflowTests : IClassFixture<Phase4ApiFactory>
         Assert.DoesNotContain(adminPassword, entPayloadText, StringComparison.Ordinal);
 
         // Newly created Enterprise Admin can log in immediately with supplied password
-        var loginEntRes = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = enterpriseEmail, Password = adminPassword });
+        var loginEntRes = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = enterpriseEmail, Password = adminPassword, Role = "enterprise_admin" });
         Assert.Equal(HttpStatusCode.OK, loginEntRes.StatusCode);
 
         // Duplicate email returns 409 Conflict
@@ -680,7 +680,7 @@ public sealed class Phase4WorkflowTests : IClassFixture<Phase4ApiFactory>
         var zonePayloadText = await createZoneRes.Content.ReadAsStringAsync();
         Assert.DoesNotContain(adminPassword, zonePayloadText, StringComparison.Ordinal);
 
-        var loginZaRes = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = zoneAdminEmail, Password = adminPassword });
+        var loginZaRes = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = zoneAdminEmail, Password = adminPassword, Role = "zone_admin" });
         Assert.Equal(HttpStatusCode.OK, loginZaRes.StatusCode);
 
         // Enterprise assigns a new ZoneAdmin with password to that zone via PUT /api/zones/{id}/admin
@@ -698,7 +698,7 @@ public sealed class Phase4WorkflowTests : IClassFixture<Phase4ApiFactory>
             }
         });
         Assert.Equal(HttpStatusCode.OK, assignZaRes.StatusCode);
-        var loginReassignedZa = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = reassignedZaEmail, Password = adminPassword });
+        var loginReassignedZa = await _factory.Client.PostAsJsonAsync("/api/auth/login", new { Email = reassignedZaEmail, Password = adminPassword, Role = "zone_admin" });
         Assert.Equal(HttpStatusCode.OK, loginReassignedZa.StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -793,7 +793,7 @@ public sealed class Phase4ApiFactory : WebApplicationFactory<Program>, IAsyncLif
         SetEnv("Seed__DefaultPassword", ApiIntegrationTestFactory.TestPassword);
         try
         {
-            Client = CreateClient();
+            Client = CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
         }
         finally
         {

@@ -32,7 +32,7 @@ async function api(path, options = {}) {
 }
 
 async function signIn() {
-	const session = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+	const session = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, role: "enterprise_admin" }) });
 	if (session.role !== "Enterprise") throw new Error("The simulator requires an Enterprise account.");
 	token = session.token;
 }

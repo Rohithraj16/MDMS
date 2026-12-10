@@ -16,6 +16,7 @@ function clearLegacyAuthSession(): boolean {
 
   try {
     window.localStorage.removeItem(AUTH_SESSION_KEY);
+    window.localStorage.removeItem("mdms_remembered_email");
     legacyAuthStorageState = "cleared";
     return true;
   } catch {
@@ -48,8 +49,7 @@ function isAuthSession(value: unknown): value is AuthSession {
 
   const session = value as Record<string, unknown>;
   return (
-    typeof session.token === "string" &&
-    session.token.length > 0 &&
+    (typeof session.token === "string" || session.token === undefined) &&
     typeof session.expiresAt === "string" &&
     Number.isFinite(Date.parse(session.expiresAt)) &&
     isAuthUser(session.user)
@@ -97,7 +97,11 @@ export function getStoredAuthSession(): AuthSession | null {
     return null;
   }
 
-  return parsedSession;
+  return {
+    user: parsedSession.user,
+    token: parsedSession.token ?? "",
+    expiresAt: parsedSession.expiresAt,
+  };
 }
 
 export function storeAuthSession(session: AuthSession): void {
@@ -105,7 +109,13 @@ export function storeAuthSession(session: AuthSession): void {
     throw new Error("Could not safely store the authentication session.");
   }
 
-  window.sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+  // Never persist JWTs in browser storage; authentication uses the HttpOnly cookie.
+  const sanitized: AuthSession = {
+    user: session.user,
+    token: "",
+    expiresAt: session.expiresAt,
+  };
+  window.sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(sanitized));
   notifySessionChanged();
 }
 
@@ -122,6 +132,7 @@ export function clearAuthSession(): void {
 
   try {
     window.localStorage.removeItem(AUTH_SESSION_KEY);
+    window.localStorage.removeItem("mdms_remembered_email");
     legacyAuthStorageState = "cleared";
   } catch {
     console.error("Could not clear the legacy authentication session.");

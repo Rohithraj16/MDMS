@@ -19,10 +19,13 @@ public sealed class AuthControllerTests
             null,
             "Test User");
         var controller = new AuthController(new StubAuthService(
-            new LoginResult(LoginResultCode.Success, response)));
+            new LoginResult(LoginResultCode.Success, response)))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
 
         var result = await controller.Login(
-            new LoginRequest("user@example.test", "Password123!"),
+            new LoginRequest("user@example.test", "Password123!", "end_user"),
             CancellationToken.None);
 
         Assert.Same(response, Assert.IsType<OkObjectResult>(result.Result).Value);
@@ -32,26 +35,32 @@ public sealed class AuthControllerTests
     public async Task Login_ReturnsTheSameProblemDetailsForInvalidCredentials()
     {
         var controller = new AuthController(new StubAuthService(
-            new LoginResult(LoginResultCode.InvalidCredentials)));
+            new LoginResult(LoginResultCode.InvalidCredentials)))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
 
         var result = await controller.Login(
-            new LoginRequest("user@example.test", "wrong"),
+            new LoginRequest("user@example.test", "wrong", "end_user"),
             CancellationToken.None);
 
         var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result).Value);
         Assert.Equal(StatusCodes.Status401Unauthorized, problem.Status);
-        Assert.Equal("Invalid email or password", problem.Detail);
-        Assert.Equal("Invalid email or password", problem.Title);
+        Assert.Equal("Invalid email, password or role", problem.Detail);
+        Assert.Equal("Invalid email, password or role", problem.Title);
     }
 
     [Fact]
     public async Task Login_ReturnsForbiddenProblemForDeactivatedAccount()
     {
         var controller = new AuthController(new StubAuthService(
-            new LoginResult(LoginResultCode.AccountDeactivated)));
+            new LoginResult(LoginResultCode.AccountDeactivated)))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
 
         var result = await controller.Login(
-            new LoginRequest("user@example.test", "correct"),
+            new LoginRequest("user@example.test", "correct", "end_user"),
             CancellationToken.None);
 
         var problem = Assert.IsType<ProblemDetails>(Assert.IsType<ObjectResult>(result.Result).Value);
@@ -101,6 +110,8 @@ public sealed class AuthControllerTests
         public Task<LoginResult> LoginAsync(
             string email,
             string password,
+            string role,
+            bool rememberMe = false,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(loginResult);
 

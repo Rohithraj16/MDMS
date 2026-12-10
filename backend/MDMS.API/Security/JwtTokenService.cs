@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -11,7 +12,12 @@ public sealed class JwtTokenService(JwtSettings settings, TimeProvider timeProvi
     private static readonly HashSet<string> SupportedRoles =
         ["EnterpriseAdmin", "ZoneAdmin", "EndUser"];
 
-    public IssuedJwt CreateToken(Guid userId, string role, Guid? zoneId, TimeSpan? lifetime = null)
+    public IssuedJwt CreateToken(
+        Guid userId,
+        string role,
+        Guid? zoneId,
+        TimeSpan? lifetime = null,
+        int? tokenVersion = null)
     {
         if (!SupportedRoles.Contains(role))
         {
@@ -37,6 +43,10 @@ public sealed class JwtTokenService(JwtSettings settings, TimeProvider timeProvi
         if (role == "ZoneAdmin")
         {
             claims.Add(new Claim("zone_id", zoneId!.Value.ToString()));
+        }
+        if (tokenVersion.HasValue)
+        {
+            claims.Add(new Claim("ver", tokenVersion.Value.ToString(CultureInfo.InvariantCulture)));
         }
 
         var credentials = new SigningCredentials(

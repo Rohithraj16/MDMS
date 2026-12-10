@@ -8,6 +8,7 @@ public sealed class JwtSettings
     public string Issuer { get; init; } = string.Empty;
     public string Audience { get; init; } = string.Empty;
     public int AccessTokenMinutes { get; init; }
+    public int RememberMeDays { get; init; } = 7;
 
     public static JwtSettings Load(IConfiguration configuration)
     {
@@ -32,6 +33,11 @@ public sealed class JwtSettings
         if (settings.AccessTokenMinutes <= 0)
         {
             throw new InvalidOperationException($"{SectionName}:AccessTokenMinutes must be greater than zero.");
+        }
+
+        if (settings.RememberMeDays <= 0)
+        {
+            throw new InvalidOperationException($"{SectionName}:RememberMeDays must be greater than zero.");
         }
 
         return settings;

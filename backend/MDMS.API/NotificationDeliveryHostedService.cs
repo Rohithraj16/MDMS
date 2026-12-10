@@ -1,5 +1,6 @@
 using MDMS.Application.Email;
 using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Email;
 using MDMS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,13 +73,6 @@ public sealed class NotificationDeliveryHostedService(
             await db.SaveChangesAsync(cancellationToken);
     }
 
-    private bool HasEmailConfiguration()
-    {
-        var section = configuration.GetSection("Email:Smtp");
-        return !string.IsNullOrWhiteSpace(section["Host"])
-            && !string.IsNullOrWhiteSpace(section["Port"])
-            && !string.IsNullOrWhiteSpace(section["Username"])
-            && !string.IsNullOrWhiteSpace(section["Password"])
-            && !string.IsNullOrWhiteSpace(section["SenderEmail"]);
-    }
+    private bool HasEmailConfiguration() =>
+        SmtpEmailSettings.IsConfigured(configuration);
 }

@@ -5,12 +5,14 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace MDMS.API.Security;
 
-public sealed class DevelopmentOnlyControllerFeatureProvider(bool isDevelopment)
+public sealed class DevelopmentOnlyControllerFeatureProvider(
+    bool isDevelopment,
+    bool enableDevAuth = true)
     : IApplicationFeatureProvider<ControllerFeature>
 {
     public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
     {
-        if (!isDevelopment)
+        if (!isDevelopment || !enableDevAuth)
             feature.Controllers.Remove(typeof(DevelopmentAuthController).GetTypeInfo());
     }
 }
