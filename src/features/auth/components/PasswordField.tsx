@@ -23,16 +23,13 @@ export default function PasswordField({
 		<div className="auth-field">
 			<label htmlFor={id}>{label}</label>
 			<div className="auth-password">
-				<span className="auth-input-icon" aria-hidden="true">♙</span>
 				<input
 					id={id}
 					type={visible ? "text" : "password"}
 					value={value}
 					onChange={(e) => onChange(e.target.value)}
 					autoComplete={autoComplete}
-					placeholder="Enter your password"
 					aria-invalid={!!error}
-					aria-describedby={error ? `${id}-error` : undefined}
 				/>
 				<button
 					type="button"
@@ -44,7 +41,7 @@ export default function PasswordField({
 				</button>
 			</div>
 			{error && (
-				<p className="auth-error" id={`${id}-error`}>
+				<p className="auth-error" role="alert">
 					{error}
 				</p>
 			)}
