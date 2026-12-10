@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Enums;
+using MDMS.Domain.Enums;
 
 namespace MDMS.Domain.Entities;
 
@@ -12,6 +12,8 @@ public sealed class Meter
     public decimal LastReading { get; set; }
     public DateTimeOffset InstalledDate { get; set; }
     public TariffCategory TariffCategory { get; set; }
+    public string? DeactivatedReason { get; set; }
+    public DateTimeOffset? DeactivatedAt { get; set; }
 
     public User? OwnerUser { get; set; }
     public Zone? Zone { get; set; }

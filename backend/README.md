@@ -77,7 +77,7 @@ Run the API on the frontend's default development URL:
 dotnet run --project backend\MDMS.API --urls http://localhost:5247
 ```
 
-In Development, the API applies migrations and idempotently seeds sample data on startup. The hosted seeder is restricted to a database named `mdms_db` to avoid changing other databases. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
+In Development, the API applies migrations and idempotently seeds sample data on startup. The hosted seeder is restricted to databases named `mdms_db` or `MDMS_Development` to avoid changing other databases. Date/time values stored as PostgreSQL `timestamp with time zone` must use UTC; the current entities use `DateTimeOffset`, and the seeder constructs UTC values.
 
 ## Endpoints
 

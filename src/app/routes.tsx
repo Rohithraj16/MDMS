@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { ProtectedRoute, RoleRoute } from "../components/common";
+import RoleHomeRedirect from "../components/common/RoleHomeRedirect";
 import AppLayout from "../shared/layout/AppLayout";
 import ServerErrorPage from "../shared/pages/ServerErrorPage";
 
@@ -15,7 +16,8 @@ export const router = createBrowserRouter([
 	{
 		errorElement: <ServerErrorPage />,
 		children: [
-			{ path: "/", element: <Navigate to="/login" replace /> },
+			{ path: "/", element: <RoleHomeRedirect /> },
+			{ path: "/dashboard", element: <RoleHomeRedirect /> },
 
 			// Auth
 			{
@@ -43,6 +45,10 @@ export const router = createBrowserRouter([
 			{
 				path: "/access-denied",
 				lazy: page(() => import("../shared/pages/AccessDeniedPage")),
+			},
+			{
+				path: "/session-expired",
+				lazy: page(() => import("../shared/pages/SessionExpiredPage")),
 			},
 
 			// All three roles share one layout
@@ -80,6 +86,14 @@ export const router = createBrowserRouter([
 										),
 									},
 									{
+										path: "bills/:billId/pay",
+										lazy: page(() => import("../features/end-user/pages/PaymentPage")),
+									},
+									{
+										path: "payments",
+										lazy: page(() => import("../features/end-user/pages/PaymentHistoryPage")),
+									},
+									{
 										path: "meter-data",
 										lazy: page(
 											() => import("../features/end-user/pages/MeterDataPage"),
@@ -90,6 +104,10 @@ export const router = createBrowserRouter([
 										lazy: page(
 											() => import("../features/end-user/pages/AlertsPage"),
 										),
+									},
+									{
+										path: "support",
+										lazy: page(() => import("../shared/pages/SupportTicketsPage")),
 									},
 								],
 							},
@@ -125,6 +143,14 @@ export const router = createBrowserRouter([
 										),
 									},
 									{
+										path: "approvals",
+										lazy: page(() => import("../shared/pages/ApprovalCenterPage")),
+									},
+									{
+										path: "support",
+										lazy: page(() => import("../shared/pages/SupportTicketsPage")),
+									},
+									{
 										path: "reports",
 										lazy: page(() => import("../features/zone/pages/ReportsPage")),
 									},
@@ -148,6 +174,18 @@ export const router = createBrowserRouter([
 										lazy: page(
 											() => import("../features/enterprise/pages/DashboardPage"),
 										),
+									},
+									{
+										path: "billing",
+										lazy: page(() => import("../features/enterprise/pages/BillingPage")),
+									},
+									{
+										path: "approvals",
+										lazy: page(() => import("../shared/pages/ApprovalCenterPage")),
+									},
+									{
+										path: "support",
+										lazy: page(() => import("../shared/pages/SupportTicketsPage")),
 									},
 									{
 										path: "zones",
@@ -178,6 +216,14 @@ export const router = createBrowserRouter([
 										lazy: page(
 											() => import("../features/enterprise/pages/UsersPage"),
 										),
+									},
+									{
+										path: "approvals",
+										lazy: page(() => import("../shared/pages/ApprovalCenterPage")),
+									},
+									{
+										path: "support",
+										lazy: page(() => import("../shared/pages/SupportTicketsPage")),
 									},
 									{
 										path: "reports",

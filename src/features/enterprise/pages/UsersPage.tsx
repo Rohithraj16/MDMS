@@ -4,6 +4,7 @@ import { useToast } from "../../../components/common/ToastContext";
 import { useAuth } from "../../../context";
 import { getErrorMessage } from "../../../services/http";
 import { AnalyticsDoughnutChart } from "../../../shared/components/AnalyticsCharts";
+import AddCustomerDialog from "../../../shared/components/AddCustomerDialog";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
@@ -12,6 +13,8 @@ import {
   bulkDeactivateUsers,
   type BulkDeactivateUsersResponse,
 } from "../../zone/services/zoneApi";
+import { getEnterpriseZones } from "../services/enterpriseApi";
+import AddAdminDialog from "../components/AddAdminDialog";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
@@ -69,6 +72,8 @@ export default function UsersPage() {
     targetStatus: "Active" | "Inactive";
   } | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [showAddAdmin, setShowAddAdmin] = useState(false);
   const [bulkSummary, setBulkSummary] = useState<{
     action: "Active" | "Inactive";
     result: BulkDeactivateUsersResponse;
@@ -103,6 +108,9 @@ export default function UsersPage() {
   const summaryRequest = useApiRequest(
     `user-status-summary:${selectedYear}`,
     (signal) => getUserStatusSummary(selectedYear, signal),
+  );
+  const zonesRequest = useApiRequest("enterprise-users:zones", (signal) =>
+    getEnterpriseZones(signal),
   );
 
   const summary = summaryRequest.data;
@@ -186,6 +194,9 @@ export default function UsersPage() {
         key: "id",
         id: "select",
         header: "Select",
+        width: "56px",
+        align: "center",
+        className: "select-col",
         render: (u) => {
           const isSelf = currentUser?.id === u.id;
           return (
@@ -203,30 +214,34 @@ export default function UsersPage() {
         key: "name",
         header: "User",
         sortBy: "name",
+        width: "190px",
         render: (user) => (
-          <div className="users-name-cell">
+          <div className="users-name-cell" title={user.name}>
             <span className="users-avatar">{user.name.charAt(0).toUpperCase()}</span>
             <strong>{user.name}</strong>
           </div>
         ),
       },
-      { key: "email", header: "Email", sortBy: "email" },
+      { key: "email", header: "Email", sortBy: "email", width: "220px" },
       {
         key: "role",
         header: "Role",
         sortBy: "role",
+        width: "145px",
         render: (user) => <span className="users-role">{roleLabel[user.role]}</span>,
       },
       {
         key: "zoneName",
         header: "Zone",
         sortBy: "zoneName",
+        width: "130px",
         render: (user) => user.zoneName ?? "All zones",
       },
       {
         key: "status",
         header: "Status",
         sortBy: "status",
+        width: "110px",
         render: (user) => (
           <StatusBadge
             label={statusLabel[user.status]}
@@ -238,6 +253,8 @@ export default function UsersPage() {
         key: "id",
         id: "action",
         header: "Action",
+        width: "140px",
+        className: "actions-col",
         render: (user) => {
           if (currentUser?.id === user.id) {
             return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Current user</span>;
@@ -266,6 +283,20 @@ export default function UsersPage() {
         subtitle="Monitor enterprise administrators, zone administrators and consumers."
         actions={
           <div className="zones-action-group">
+            <button
+              type="button"
+              className="zones-add-button"
+              onClick={() => setShowAddAdmin(true)}
+            >
+              <span>+</span> Add Admin
+            </button>
+            <button
+              type="button"
+              className="zones-inline-btn"
+              onClick={() => setShowAddCustomer(true)}
+            >
+              <span>+</span> Add Customer
+            </button>
             <button
               type="button"
               className="zones-inline-btn"
@@ -549,6 +580,31 @@ export default function UsersPage() {
         }}
         onConfirm={() => {
           if (bulkAction) void handleBulkStatusChange(Array.from(selectedIds), bulkAction);
+        }}
+      />
+
+      <AddCustomerDialog
+        isOpen={showAddCustomer}
+        zones={zonesRequest.data ?? []}
+        onClose={() => setShowAddCustomer(false)}
+        onCreated={() => {
+          setShowAddCustomer(false);
+          setActiveTab("consumers");
+          setPage(1);
+          usersRequest.retry();
+          summaryRequest.retry();
+        }}
+      />
+
+      <AddAdminDialog
+        isOpen={showAddAdmin}
+        onClose={() => setShowAddAdmin(false)}
+        onCreated={() => {
+          setShowAddAdmin(false);
+          setActiveTab("admins");
+          setPage(1);
+          usersRequest.retry();
+          summaryRequest.retry();
         }}
       />
     </main>

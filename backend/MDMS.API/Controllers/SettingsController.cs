@@ -16,7 +16,8 @@ public sealed class SettingsController(
     ISettingsQueries settingsQueries,
     IResourceAccessService resourceAccessService,
     ICurrentUserService currentUser,
-    IPasswordWorkflowService passwordWorkflowService) : ControllerBase
+    IPasswordWorkflowService passwordWorkflowService,
+    IRetentionCleanupService? retentionCleanupService = null) : ControllerBase
 {
     [HttpPost("change-password")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -95,6 +96,22 @@ public sealed class SettingsController(
     {
         var settings = await settingsQueries.GetEnterpriseSettingsAsync(cancellationToken);
         return settings is null ? NotFoundSetting("No enterprise settings are configured.") : Ok(settings);
+    }
+
+    [HttpGet("client-policy")]
+    [ProducesResponseType(typeof(EnterpriseSettingsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<EnterpriseSettingsDto>> GetClientPolicy(CancellationToken cancellationToken) =>
+        Ok(await settingsQueries.GetClientPolicyAsync(cancellationToken));
+
+    [HttpPost("enterprise/retention-cleanup")]
+    [Authorize(Policy = AuthorizationPolicies.EnterpriseAdminOnly)]
+    [ProducesResponseType(typeof(RetentionCleanupResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RetentionCleanupResult>> RunRetentionCleanup(CancellationToken cancellationToken)
+    {
+        if (retentionCleanupService is null)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var result = await retentionCleanupService.RunAsync(currentUser.UserId, cancellationToken);
+        return Ok(result);
     }
 
     [HttpPut("enterprise")]

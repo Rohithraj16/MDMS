@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import axios from "axios";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { SubmitButton, useToast } from "../../../components/common";
 import { useAuth } from "../../../context";
 import { useDevSession } from "../../../shared/session/DevSession";
+import { rotateNavEpoch } from "../../../shared/session/navHistory";
 import { getErrorMessage } from "../../../services/http";
 import { createDevSession } from "../../../services/devSessionService";
 import type { AuthUser, UserRole } from "../../../types/auth";
@@ -106,8 +107,8 @@ function getLoginErrorMessage(error: unknown): string {
 export default function LoginPage() {
 	const navigate = useNavigate();
 	const location = useLocation();
-	const { login, logout } = useAuth();
-	const { setSession: setDevSession, clearSession: clearDevSession } = useDevSession();
+	const { user: currentUser, login, logout } = useAuth();
+	const { session: devSession, setSession: setDevSession, clearSession: clearDevSession } = useDevSession();
 	const toast = useToast();
 	const [email, setEmail] = useState(getRememberedEmail);
 	const [password, setPassword] = useState("");
@@ -116,6 +117,17 @@ export default function LoginPage() {
 	const [submitError, setSubmitError] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 	const [switchingRole, setSwitchingRole] = useState<DevRole | null>(null);
+
+	useEffect(() => {
+		const activeRole = devSession
+			? DEV_DASHBOARD_PATHS[devSession.role]
+			: currentUser
+				? DASHBOARD_PATHS[currentUser.role]
+				: null;
+		if (activeRole) {
+			navigate(activeRole, { replace: true });
+		}
+	}, [currentUser, devSession, navigate]);
 
 	const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
@@ -160,8 +172,9 @@ export default function LoginPage() {
 		setSwitchingRole(role);
 		try {
 			const session = await createDevSession(role);
-			setDevSession(session);
 			logout();
+			setDevSession(session);
+			rotateNavEpoch();
 			toast.success(`Continuing as ${DEV_ROLE_LABELS[role]}.`);
 			navigate(DEV_DASHBOARD_PATHS[role], { replace: true });
 		} catch (error) {

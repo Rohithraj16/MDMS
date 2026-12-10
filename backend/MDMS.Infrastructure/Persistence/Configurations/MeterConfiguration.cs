@@ -1,4 +1,4 @@
-﻿using MDMS.Domain.Entities;
+using MDMS.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -14,6 +14,8 @@ public sealed class MeterConfiguration : IEntityTypeConfiguration<Meter>
         builder.Property(x => x.InstalledDate).IsRequired();
         builder.Property(x => x.Status).IsRequired();
         builder.Property(x => x.TariffCategory).IsRequired();
+        builder.Property(x => x.DeactivatedReason).HasMaxLength(500);
+        builder.Property(x => x.DeactivatedAt);
         builder.HasIndex(x => x.MeterNumber).IsUnique();
         builder.HasIndex(x => x.OwnerUserId);
         builder.HasIndex(x => x.ZoneId);

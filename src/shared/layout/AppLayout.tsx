@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
+import Breadcrumbs from "../components/Breadcrumbs";
+import SessionTimeoutMonitor from "../session/SessionTimeoutMonitor";
+import { stampCurrentHistoryEpoch } from "../session/navHistory";
 import "./AppLayout.css";
 
 export default function AppLayout() {
 	const [menuOpen, setMenuOpen] = useState(false);
+	const location = useLocation();
+
+	useEffect(() => {
+		stampCurrentHistoryEpoch();
+	}, [location.pathname, location.search]);
 
 	// Close the mobile menu with the Escape key
 	useEffect(() => {
@@ -19,6 +27,7 @@ export default function AppLayout() {
 
 	return (
 		<div className="app-layout">
+			<SessionTimeoutMonitor />
 			<Sidebar
 				open={menuOpen}
 				onNavigate={() => setMenuOpen(false)}
@@ -35,6 +44,7 @@ export default function AppLayout() {
 					onToggleMenu={() => setMenuOpen((v) => !v)}
 				/>
 				<main className="app-layout__content">
+					<Breadcrumbs />
 					<Outlet />
 				</main>
 			</div>

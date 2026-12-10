@@ -445,6 +445,14 @@ public sealed partial class CsvImportService(
             })
             .ToDictionaryAsync(u => u.Email, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
+        var customerIds = customersByEmail.Values.Select(c => c.Id).Distinct().ToArray();
+        var existingMeterCounts = await dbContext.Meters.AsNoTracking()
+            .Where(m => customerIds.Contains(m.OwnerUserId))
+            .GroupBy(m => m.OwnerUserId)
+            .Select(g => new { OwnerUserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.OwnerUserId, x => x.Count, cancellationToken);
+        var queuedMeterCounts = new Dictionary<Guid, int>();
+
         var seenMeterNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var previews = new List<MeterImportRowPreview>(inputs.Count);
         var now = timeProvider.GetUtcNow();
@@ -505,9 +513,19 @@ public sealed partial class CsvImportService(
             }
             else
             {
-                resolvedOwnerId = customer.Id;
-                resolvedZoneId = customer.ZoneId;
-                resolvedZoneName = customer.ZoneName;
+                var existingCount = existingMeterCounts.GetValueOrDefault(customer.Id, 0);
+                var batchCount = queuedMeterCounts.GetValueOrDefault(customer.Id, 0);
+                if (existingCount + batchCount >= 2)
+                {
+                    errors.Add($"Customer '{customerEmail}' already has the maximum of 2 meters assigned.");
+                }
+                else
+                {
+                    queuedMeterCounts[customer.Id] = batchCount + 1;
+                    resolvedOwnerId = customer.Id;
+                    resolvedZoneId = customer.ZoneId;
+                    resolvedZoneName = customer.ZoneName;
+                }
             }
 
             var tariff = TariffCategory.Residential;

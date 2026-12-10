@@ -11,6 +11,12 @@ export interface BillListItemDto {
 	dueDate: string;
 	status: BillStatus;
 	paidOn: string | null;
+	meterId: string | null;
+	meterNumber: string | null;
+	energyCharge: number;
+	fixedCharge: number;
+	tax: number;
+	lateFee: number;
 }
 
 export interface BillDayDto {
@@ -29,6 +35,12 @@ export interface BillDetailsDto {
 	status: BillStatus;
 	paidOn: string | null;
 	days: BillDayDto[];
+	meterId: string | null;
+	meterNumber: string | null;
+	energyCharge: number;
+	fixedCharge: number;
+	tax: number;
+	lateFee: number;
 }
 
 export interface MeterListItemDto {

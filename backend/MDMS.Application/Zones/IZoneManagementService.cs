@@ -13,4 +13,8 @@ public interface IZoneManagementService
     Task<ZoneManagementResult<ZoneStatusChangeDto>> ChangeStatusAsync(
         ChangeZoneStatusCommand command,
         CancellationToken cancellationToken = default);
+
+    Task<ZoneManagementResult<ZoneDto>> AssignAdminAsync(
+        AssignZoneAdminCommand command,
+        CancellationToken cancellationToken = default);
 }

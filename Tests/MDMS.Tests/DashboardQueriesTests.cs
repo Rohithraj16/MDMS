@@ -16,11 +16,13 @@ public sealed class DashboardQueriesTests
     [Fact]
     public async Task ConsumptionQuery_ReturnsTwentyFourHourlyAndSevenDailyPoints()
     {
-        var connectionString = new ConfigurationBuilder()
+        var configuration = new ConfigurationBuilder()
             .AddUserSecrets(typeof(global::Program).Assembly, optional: true)
-            .AddEnvironmentVariables()
-            .Build()
-            .GetConnectionString("DefaultConnection");
+            .Build();
+        // Use an explicit test-only override; shared ASP.NET environment variables are
+        // temporarily changed by the parallel API integration-test fixture.
+        var connectionString = Environment.GetEnvironmentVariable("MDMS_TEST_POSTGRES")
+            ?? configuration.GetConnectionString("TestConnection");
         if (string.IsNullOrWhiteSpace(connectionString))
             throw SkipException.ForSkip("The PostgreSQL test connection is not configured.");
 

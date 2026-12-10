@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
 import { AnalyticsLineChart } from "../../../shared/components/AnalyticsCharts";
@@ -16,6 +17,7 @@ import type {
 } from "../types/billing";
 import type { PagedResultDto } from "../types/common";
 import { useActiveCustomerId } from "../hooks/useActiveCustomerId";
+import { formatDateTime } from "../../../services/clientPolicy";
 import "./MeterDataPage.css";
 
 interface MeterReadingsData {
@@ -61,9 +63,10 @@ function formatReadingTimestamp(value: string) {
 
 export default function MeterDataPage() {
 	const { error: toastError, success: toastSuccess } = useToast();
+	const [searchParams] = useSearchParams();
 	const userId = useActiveCustomerId();
 	const [period, setPeriod] = useState<MeterReadingRange>("week");
-	const [selectedMeterId, setSelectedMeterId] = useState("");
+	const [selectedMeterId, setSelectedMeterId] = useState(() => searchParams.get("meterId") ?? "");
 	const [downloading, setDownloading] = useState(false);
 	const [requestState, setRequestState] = useState<{
 		key: string;
@@ -72,6 +75,7 @@ export default function MeterDataPage() {
 		loading: boolean;
 	}>({ key: "", data: null, error: "", loading: true });
 	const [attempt, setAttempt] = useState(0);
+	const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 	const requestKey = `${userId ?? ""}:${period}:${selectedMeterId}:${attempt}`;
 	const isCurrentRequest = requestState.key === requestKey;
 	const data = isCurrentRequest ? requestState.data : null;
@@ -108,6 +112,7 @@ export default function MeterDataPage() {
 			})
 			.then((result) => {
 				if (!controller.signal.aborted) {
+					setLastSyncedAt(new Date().toISOString());
 					setRequestState({
 						key: requestKey,
 						data: result,
@@ -128,6 +133,12 @@ export default function MeterDataPage() {
 			});
 		return () => controller.abort();
 	}, [attempt, period, requestKey, selectedMeterId, userId]);
+
+	useEffect(() => {
+		if (!userId) return;
+		const timer = window.setInterval(() => setAttempt((value) => value + 1), 10_000);
+		return () => window.clearInterval(timer);
+	}, [userId]);
 
 	const activeMeterId = data?.meter.id ?? "";
 	const meters = data?.meters ?? [];
@@ -162,7 +173,7 @@ export default function MeterDataPage() {
 				title="Meter data"
 				subtitle={
 					data
-						? `Detailed consumption for meter ${data.meter.meterNumber}.`
+						? `Detailed consumption for meter ${data.meter.meterNumber}.${lastSyncedAt ? ` Last synced ${formatDateTime(lastSyncedAt)}.` : ""}`
 						: "Review readings recorded for your meter."
 				}
 				actions={
@@ -244,7 +255,6 @@ export default function MeterDataPage() {
 								{
 									label: "Consumption",
 									values: chartReadings.map((reading) => reading.difference),
-									color: "#2563eb",
 								},
 							]}
 							unit="kWh"

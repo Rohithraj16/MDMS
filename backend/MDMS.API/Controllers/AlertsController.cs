@@ -44,7 +44,7 @@ public sealed class AlertsController(IAlertQueries alertQueries) : ControllerBas
         [FromBody] UpdateAlertStatusRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await alertQueries.UpdateStatusAsync(id, request.Status, cancellationToken);
+        var result = await alertQueries.UpdateStatusAsync(id, request.Status, request.Note, cancellationToken);
         return result.Outcome switch
         {
             AlertUpdateOutcome.Success => Ok(result.Alert),

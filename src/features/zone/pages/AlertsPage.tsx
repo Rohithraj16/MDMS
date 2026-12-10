@@ -43,6 +43,7 @@ export default function AlertsPage() {
 	const [filter, setFilter] = useState<AlertFilter>("all");
 	const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [notes, setNotes] = useState<Record<string, string>>({});
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [alertsResult, setAlertsResult] = useState<{
 		key: string;
@@ -87,9 +88,14 @@ export default function AlertsPage() {
 
 	const handleStatusChange = useCallback(
 		async (alert: AlertDto, nextStatus: AlertStatusFilter) => {
+			const note = notes[alert.id]?.trim() ?? "";
+			if (!note) {
+				toastError("Add a note before changing this alert status.");
+				return;
+			}
 			setBusyId(alert.id);
 			try {
-				await updateZoneAlertStatus(alert.id, nextStatus);
+				await updateZoneAlertStatus(alert.id, nextStatus, note);
 				toastSuccess(`Alert for ${alert.meterNumber} marked as ${nextStatus}.`);
 				setRefreshKey((k) => k + 1);
 			} catch (err: unknown) {
@@ -98,12 +104,13 @@ export default function AlertsPage() {
 				setBusyId(null);
 			}
 		},
-		[toastError, toastSuccess],
+		[notes, toastError, toastSuccess],
 	);
 
 	const columns = useMemo<DataTableColumn<AlertDto>[]>(
 		() => [
 			{ key: "title", header: "Alert" },
+			{ key: "details", header: "Details", render: (alert) => alert.details || "—" },
 			{ key: "meterNumber", header: "Meter" },
 			{
 				key: "severity",
@@ -144,7 +151,11 @@ export default function AlertsPage() {
 					const disabled = busyId === alert.id;
 					return (
 						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-							{alert.status !== 1 && (
+							<div style={{ flexBasis: "100%" }}>
+								<label htmlFor={`alert-note-${alert.id}`}>Action note</label>
+								<textarea id={`alert-note-${alert.id}`} required maxLength={2000} value={notes[alert.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [alert.id]: event.target.value }))} />
+							</div>
+							{alert.status === 0 && (
 								<button
 									type="button"
 									disabled={disabled}
@@ -162,21 +173,12 @@ export default function AlertsPage() {
 									Resolve
 								</button>
 							)}
-							{alert.status === 2 && (
-								<button
-									type="button"
-									disabled={disabled}
-									onClick={() => void handleStatusChange(alert, "Open")}
-								>
-									Reopen
-								</button>
-							)}
 						</div>
 					);
 				},
 			},
 		],
-		[busyId, handleStatusChange],
+		[busyId, handleStatusChange, notes],
 	);
 
 	return (

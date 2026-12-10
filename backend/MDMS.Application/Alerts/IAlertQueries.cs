@@ -17,6 +17,7 @@ public interface IAlertQueries
     Task<AlertStatusUpdateResult> UpdateStatusAsync(
         Guid alertId,
         AlertStatus status,
+        string? note = null,
         CancellationToken cancellationToken = default);
 }
 

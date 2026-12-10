@@ -2,9 +2,11 @@ using MDMS.Domain.Enums;
 
 namespace MDMS.Application.Meters;
 
-public sealed record MeterListItemDto(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading, DateTimeOffset? LastReadingAt);
-public sealed record MeterDetailsDto(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading, DateTimeOffset? LastReadingAt, string? Address, DateTimeOffset InstalledDate, TariffCategory TariffCategory, Guid? OwnerUserId = null);
+public sealed record MeterListItemDto(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading, DateTimeOffset? LastReadingAt, string? DeactivatedReason = null, DateTimeOffset? DeactivatedAt = null);
+public sealed record MeterDetailsDto(Guid Id, string MeterNumber, string OwnerName, Guid ZoneId, string ZoneName, MeterStatus Status, decimal LastReading, DateTimeOffset? LastReadingAt, string? Address, DateTimeOffset InstalledDate, TariffCategory TariffCategory, Guid? OwnerUserId = null, string? DeactivatedReason = null, DateTimeOffset? DeactivatedAt = null);
+public sealed record MeterStatusHistoryItemDto(Guid Id, string Action, string Details, string ActorName, DateTimeOffset Timestamp);
 public sealed record MeterReadingDto(DateTimeOffset Timestamp, decimal Value, decimal? Difference, string? Notes);
+public sealed record MeterConsumptionPointDto(DateTimeOffset BucketStartUtc, decimal ConsumptionKwh);
 
 public sealed record MeterSummaryDto(
     int Total,
@@ -28,7 +30,7 @@ public sealed record UpdateMeterRequest(
     TariffCategory TariffCategory,
     MeterStatus Status);
 
-public sealed record UpdateMeterStatusRequest(MeterStatus Status);
+public sealed record UpdateMeterStatusRequest(MeterStatus Status, string? Reason = null);
 
 public enum MeterMutationOutcome
 {

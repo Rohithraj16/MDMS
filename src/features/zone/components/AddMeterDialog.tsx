@@ -9,14 +9,18 @@ interface AddMeterDialogProps {
 	isOpen: boolean;
 	zoneId: string;
 	zoneName?: string;
+	fixedCustomerId?: string;
 	onClose: () => void;
 	onCreated?: () => void;
 }
+
+const MAX_METERS_PER_END_USER = 2;
 
 export default function AddMeterDialog({
 	isOpen,
 	zoneId,
 	zoneName,
+	fixedCustomerId,
 	onClose,
 	onCreated,
 }: AddMeterDialogProps) {
@@ -26,15 +30,18 @@ export default function AddMeterDialog({
 		items?: CustomerListItemDto[];
 		error?: string;
 	} | null>(null);
-	const [selectedCustomerId, setSelectedCustomerId] = useState("");
+	const [selectedCustomerId, setSelectedCustomerId] = useState(fixedCustomerId ?? "");
 	const [meterNumber, setMeterNumber] = useState("");
 	const [formError, setFormError] = useState<string | null>(null);
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const customerQueryKey = zoneId ?? "";
+	const [openSeq, setOpenSeq] = useState(0);
+	const customerQueryKey = `${zoneId ?? ""}:${fixedCustomerId ?? ""}:${openSeq}`;
 	const customers =
 		customerResult?.queryKey === customerQueryKey
 			? (customerResult.items ?? [])
 			: [];
+	const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) ?? null;
+	const isSelectedCustomerAtLimit = (selectedCustomer?.meterCount ?? 0) >= MAX_METERS_PER_END_USER;
 	const customerLoadError =
 		customerResult?.queryKey === customerQueryKey
 			? (customerResult.error ?? null)
@@ -54,11 +61,19 @@ export default function AddMeterDialog({
 					return;
 				}
 				setCustomerResult({ queryKey: customerQueryKey, items: result.items });
-				setSelectedCustomerId((current) =>
-					result.items.some((customer) => customer.id === current)
-						? current
-						: result.items[0]?.id ?? "",
-				);
+				setSelectedCustomerId((current) => {
+					if (fixedCustomerId && result.items.some((customer) => customer.id === fixedCustomerId)) {
+						return fixedCustomerId;
+					}
+					if (result.items.some((customer) => customer.id === current)) {
+						return current;
+					}
+					return (
+						result.items.find((customer) => customer.meterCount < MAX_METERS_PER_END_USER)?.id ??
+						result.items[0]?.id ??
+						""
+					);
+				});
 			})
 			.catch((error: unknown) => {
 				if (!controller.signal.aborted) {
@@ -70,7 +85,7 @@ export default function AddMeterDialog({
 			});
 
 		return () => controller.abort();
-	}, [customerQueryKey, isOpen, zoneId]);
+	}, [customerQueryKey, fixedCustomerId, isOpen, zoneId]);
 
 	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -88,6 +103,12 @@ export default function AddMeterDialog({
 			toastError(message);
 			return;
 		}
+		if (customer.meterCount >= MAX_METERS_PER_END_USER) {
+			const message = `${customer.name} already has ${customer.meterCount} of ${MAX_METERS_PER_END_USER} meters assigned. An End User can have at most 2 meters.`;
+			setFormError(message);
+			toastError(message);
+			return;
+		}
 
 		setFormError(null);
 		setIsSubmitting(true);
@@ -98,6 +119,8 @@ export default function AddMeterDialog({
 				zoneId,
 			});
 			toastSuccess(`Meter ${trimmedMeterNumber} created for ${customer.name}.`);
+			setMeterNumber("");
+			setOpenSeq((seq) => seq + 1);
 			onCreated?.();
 			onClose();
 		} catch (err: unknown) {
@@ -156,15 +179,22 @@ export default function AddMeterDialog({
 								setSelectedCustomerId(event.target.value);
 								setFormError(null);
 							}}
-							disabled={isLoadingCustomers || customers.length === 0}
+							disabled={isLoadingCustomers || customers.length === 0 || Boolean(fixedCustomerId)}
 						>
 							{customers.map((customer) => (
 								<option key={customer.id} value={customer.id}>
-									{customer.name} — {customer.email}
+									{customer.name} ({customer.meterCount} of 2 meters assigned) — {customer.email}
 								</option>
 							))}
 						</select>
 					</label>
+					{selectedCustomer && (
+						<p className={isSelectedCustomerAtLimit ? "add-meter-dialog__error" : "add-meter-dialog__status"}>
+							{isSelectedCustomerAtLimit
+								? `Meter limit reached: ${selectedCustomer.meterCount} of 2 meters assigned. Cannot assign a 3rd meter.`
+								: `Customer quota: ${selectedCustomer.meterCount} of 2 meters assigned.`}
+						</p>
+					)}
 					{isLoadingCustomers && (
 						<p className="add-meter-dialog__status" role="status">
 							Loading customers…
@@ -194,7 +224,7 @@ export default function AddMeterDialog({
 						<button
 							className="add-meter-dialog__button add-meter-dialog__button--primary"
 							type="submit"
-							disabled={isLoadingCustomers || customers.length === 0 || isSubmitting}
+							disabled={isLoadingCustomers || customers.length === 0 || isSubmitting || isSelectedCustomerAtLimit}
 						>
 							{isSubmitting ? "Creating…" : "Create Meter"}
 						</button>

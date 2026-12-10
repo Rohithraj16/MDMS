@@ -1,5 +1,6 @@
 using MDMS.Application.Access;
 using MDMS.Application.Meters;
+using MDMS.Application.Notifications;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
@@ -10,8 +11,11 @@ namespace MDMS.Infrastructure.Repositories;
 public sealed class MeterService(
     ApplicationDbContext dbContext,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : IMeterService
+    TimeProvider timeProvider,
+    INotificationEventPublisher? notificationPublisher = null) : IMeterService
 {
+    public const int MaxMetersPerEndUser = 2;
+
     public async Task<MeterMutationResult> CreateAsync(
         CreateMeterRequest request,
         CancellationToken cancellationToken = default)
@@ -22,6 +26,9 @@ public sealed class MeterService(
         var tariff = request.TariffCategory ?? TariffCategory.Residential;
         var status = request.Status ?? MeterStatus.Active;
         var initialReading = request.LastReading ?? 0m;
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await AcquireCustomerMeterLockAsync(request.CustomerId, cancellationToken);
 
         var validation = await ValidatePayloadAsync(
             null, null, request.MeterNumber, request.CustomerId, request.ZoneId, tariff, status, initialReading, cancellationToken);
@@ -43,6 +50,7 @@ public sealed class MeterService(
         dbContext.Meters.Add(meter);
         AddAuditLog("Created", $"Meter:{meter.MeterNumber} ({meter.Id})");
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new MeterMutationResult(
             MeterMutationOutcome.Success,
@@ -56,6 +64,9 @@ public sealed class MeterService(
     {
         if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise))
             return new MeterMutationResult(MeterMutationOutcome.Forbidden, ErrorMessage: "Only Zone Admins and Enterprise Admins can edit meters.");
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await AcquireCustomerMeterLockAsync(request.CustomerId, cancellationToken);
 
         var meter = await dbContext.Meters
             .SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
@@ -78,6 +89,7 @@ public sealed class MeterService(
 
         AddAuditLog("Updated", $"Meter:{meter.MeterNumber} ({meter.Id})");
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         var latestTimestamp = await dbContext.MeterReadings.AsNoTracking()
             .Where(r => r.MeterId == meter.Id)
@@ -89,10 +101,36 @@ public sealed class MeterService(
             BuildDetailsDto(meter, validation.Customer, validation.Zone, latestTimestamp.Count == 0 ? null : latestTimestamp.Max()));
     }
 
-    public async Task<MeterMutationResult> UpdateStatusAsync(
+    private async Task AcquireCustomerMeterLockAsync(Guid customerId, CancellationToken cancellationToken)
+    {
+        if (customerId == Guid.Empty || !dbContext.Database.IsNpgsql())
+            return;
+        var lockHash = BitConverter.ToInt32(customerId.ToByteArray(), 0);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0}, {1})",
+            new object[] { 20261209, lockHash },
+            cancellationToken);
+    }
+
+    public Task<MeterMutationResult> UpdateStatusAsync(
         Guid id,
         MeterStatus status,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        UpdateStatusInternalAsync(id, status, reason: null, requireReason: false, cancellationToken);
+
+    public Task<MeterMutationResult> UpdateStatusAsync(
+        Guid id,
+        MeterStatus status,
+        string? reason,
+        CancellationToken cancellationToken = default) =>
+        UpdateStatusInternalAsync(id, status, reason, requireReason: true, cancellationToken);
+
+    private async Task<MeterMutationResult> UpdateStatusInternalAsync(
+        Guid id,
+        MeterStatus status,
+        string? reason,
+        bool requireReason,
+        CancellationToken cancellationToken)
     {
         if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise))
             return new MeterMutationResult(MeterMutationOutcome.Forbidden, ErrorMessage: "Only Zone Admins and Enterprise Admins can update meter status.");
@@ -105,6 +143,15 @@ public sealed class MeterService(
                 FieldErrors: new Dictionary<string, string[]> { ["status"] = ["Invalid meter status."] });
         }
 
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (requireReason && status != MeterStatus.Active && (trimmedReason is null || trimmedReason.Length < 3 || trimmedReason.Length > 500))
+        {
+            return new MeterMutationResult(
+                MeterMutationOutcome.ValidationError,
+                ErrorMessage: "A reason (3–500 characters) is required when deactivating a meter.",
+                FieldErrors: new Dictionary<string, string[]> { ["reason"] = ["Provide a reason between 3 and 500 characters."] });
+        }
+
         var meter = await dbContext.Meters
             .Include(m => m.OwnerUser)
             .Include(m => m.Zone)
@@ -115,14 +162,66 @@ public sealed class MeterService(
         if (currentUser.Role == Role.ZoneAdmin && (!currentUser.ZoneId.HasValue || meter.ZoneId != currentUser.ZoneId.Value))
             return new MeterMutationResult(MeterMutationOutcome.Forbidden, ErrorMessage: "You can only update meters within your assigned zone.");
 
+        if (meter.Status == MeterStatus.Retired && status == MeterStatus.Active)
+        {
+            return new MeterMutationResult(
+                MeterMutationOutcome.ValidationError,
+                ErrorMessage: "Retired meters cannot be reactivated.",
+                FieldErrors: new Dictionary<string, string[]> { ["status"] = ["Retired meters cannot be reactivated."] });
+        }
+
+        if (status == MeterStatus.Active)
+        {
+            if (meter.Zone is not { Status: ZoneStatus.Active })
+            {
+                return new MeterMutationResult(
+                    MeterMutationOutcome.ValidationError,
+                    ErrorMessage: $"Cannot activate meter because zone '{meter.Zone?.Name ?? "unknown"}' is inactive.",
+                    FieldErrors: new Dictionary<string, string[]> { ["status"] = ["Cannot activate a meter in an inactive zone."] });
+            }
+
+            if (meter.OwnerUser is not { IsActive: true })
+            {
+                return new MeterMutationResult(
+                    MeterMutationOutcome.ValidationError,
+                    ErrorMessage: $"Cannot activate meter because customer '{meter.OwnerUser?.Name ?? "unknown"}' is deactivated.",
+                    FieldErrors: new Dictionary<string, string[]> { ["status"] = ["Cannot activate a meter for a deactivated customer."] });
+            }
+        }
+
+        var now = timeProvider.GetUtcNow();
         meter.Status = status;
+        if (status == MeterStatus.Active)
+        {
+            meter.DeactivatedReason = null;
+            meter.DeactivatedAt = null;
+        }
+        else
+        {
+            meter.DeactivatedReason = trimmedReason ?? meter.DeactivatedReason;
+            meter.DeactivatedAt = now;
+        }
+
         var action = status switch
         {
             MeterStatus.Active => "Activated",
             MeterStatus.Inactive => "Deactivated",
             _ => "Updated"
         };
-        AddAuditLog(action, $"Meter:{meter.MeterNumber} ({meter.Id})->Status:{status}");
+        var reasonSegment = trimmedReason is null ? string.Empty : $";Reason:{trimmedReason}";
+        AddAuditLog(action, $"Meter:{meter.MeterNumber} ({meter.Id})->Status:{status}{reasonSegment}");
+
+        if (notificationPublisher is not null && meter.OwnerUserId != Guid.Empty)
+        {
+            var reasonText = trimmedReason is null ? string.Empty : $" Reason: {trimmedReason}.";
+            await notificationPublisher.PublishAsync(
+                meter.OwnerUserId,
+                NotificationType.MeterAlert,
+                $"Meter {meter.MeterNumber} {status.ToString().ToLowerInvariant()}",
+                $"Your meter {meter.MeterNumber} status changed to {status}.{reasonText}",
+                cancellationToken);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var latestTimestamp = await dbContext.MeterReadings.AsNoTracking()
@@ -189,6 +288,22 @@ public sealed class MeterService(
                 ErrorMessage: "Selected customer must be an active End User account.",
                 FieldErrors: new Dictionary<string, string[]> { ["customerId"] = ["Selected customer must be an active End User account."] }),
                 meterNumber, null, null);
+        }
+
+        if (customer.Role == Role.EndUser)
+        {
+            var assignedCount = await dbContext.Meters.AsNoTracking()
+                .CountAsync(
+                    m => m.OwnerUserId == customer.Id && (!existingMeterId.HasValue || m.Id != existingMeterId.Value),
+                    cancellationToken);
+            if (assignedCount >= MaxMetersPerEndUser)
+            {
+                return (new MeterMutationResult(
+                    MeterMutationOutcome.ValidationError,
+                    ErrorMessage: $"This customer already has the maximum of {MaxMetersPerEndUser} meters assigned ({assignedCount} of {MaxMetersPerEndUser}).",
+                    FieldErrors: new Dictionary<string, string[]> { ["customerId"] = [$"An End User can have at most {MaxMetersPerEndUser} meters assigned."] }),
+                    meterNumber, null, null);
+            }
         }
 
         var effectiveZoneId = requestedZoneId ?? customer.ZoneId;
@@ -264,7 +379,9 @@ public sealed class MeterService(
             null,
             meter.InstalledDate,
             meter.TariffCategory,
-            owner.Id);
+            owner.Id,
+            meter.DeactivatedReason,
+            meter.DeactivatedAt);
 
     private void AddAuditLog(string action, string resource)
     {

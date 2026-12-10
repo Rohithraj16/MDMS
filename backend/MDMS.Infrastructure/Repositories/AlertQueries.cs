@@ -93,7 +93,10 @@ public sealed class AlertQueries(
                 alert.CreatedAt,
                 alert.Meter!.MeterNumber,
                 alert.ZoneId,
-                alert.Zone!.Name))
+                alert.Zone!.Name,
+                alert.Details,
+                alert.Note,
+                alert.LastChangedAt))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<AlertDto>(items, totalCount, page, pageSize);
@@ -118,10 +121,16 @@ public sealed class AlertQueries(
     public async Task<AlertStatusUpdateResult> UpdateStatusAsync(
         Guid alertId,
         AlertStatus status,
+        string? note = null,
         CancellationToken cancellationToken = default)
     {
         if (!Enum.IsDefined(status))
             throw new InvalidPagedQueryException("status", "status is not a supported alert status.");
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (status != AlertStatus.Open && note is null)
+            throw new InvalidPagedQueryException("note", "Add a note when acknowledging or resolving an alert.");
+        if (note?.Length > 2000)
+            throw new InvalidPagedQueryException("note", "Alert notes cannot exceed 2,000 characters.");
 
         var alert = await dbContext.Alerts
             .Include(a => a.Meter)
@@ -136,14 +145,28 @@ public sealed class AlertQueries(
         if (currentUser.Role is not (Role.ZoneAdmin or Role.Enterprise))
             return new AlertStatusUpdateResult(AlertUpdateOutcome.Forbidden);
 
+        if (alert.Status == AlertStatus.Resolved && status != AlertStatus.Resolved)
+            throw new InvalidPagedQueryException("status", "Resolved alerts cannot be reopened.");
+        if (status == AlertStatus.Open && alert.Status != AlertStatus.Open)
+            throw new InvalidPagedQueryException("status", "Alerts can only move from Open to Acknowledged or Resolved.");
+        if (alert.Status == status)
+            return new AlertStatusUpdateResult(AlertUpdateOutcome.Success, new AlertDto(
+                alert.Id, alert.Type.ToString(), alert.Severity, alert.Status, alert.CreatedAt,
+                alert.Meter!.MeterNumber, alert.ZoneId, alert.Zone!.Name, alert.Details, alert.Note, alert.LastChangedAt));
+
         alert.Status = status;
+        alert.Note = note;
+        if (status == AlertStatus.Resolved)
+            alert.ActiveRuleKey = null;
         if (currentUser.UserId is Guid actorId)
         {
+            alert.LastChangedByUserId = actorId;
+            alert.LastChangedAt = timeProvider.GetUtcNow();
             dbContext.AuditLogs.Add(new AuditLog
             {
                 UserId = actorId,
-                Action = "Updated",
-                Resource = $"Alert:{alert.Id}->{status}",
+                Action = status == AlertStatus.Acknowledged ? "AlertAcknowledged" : "AlertResolved",
+                Resource = $"Alert:{alert.Id};Status:{status};Note:{note}",
                 Status = AuditLogStatus.Success,
                 Timestamp = timeProvider.GetUtcNow()
             });
@@ -161,6 +184,9 @@ public sealed class AlertQueries(
                 alert.CreatedAt,
                 alert.Meter!.MeterNumber,
                 alert.ZoneId,
-                alert.Zone!.Name));
+                alert.Zone!.Name,
+                alert.Details,
+                alert.Note,
+                alert.LastChangedAt));
     }
 }

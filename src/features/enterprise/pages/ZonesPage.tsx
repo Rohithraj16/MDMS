@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog, useToast } from "../../../components/common";
+import { validateConfirm, validatePassword } from "../../auth/utils/validators";
 import PageHeader from "../../../shared/components/PageHeader";
+import PasswordInputField from "../../../shared/components/PasswordInputField";
 import StatCard from "../../../shared/components/StatCard";
 import StatusBadge from "../../../shared/components/StatusBadge";
 import EnterpriseDataTable, {
@@ -36,6 +38,8 @@ interface ZoneFormState {
   adminFullName: string;
   adminEmail: string;
   adminPhone: string;
+  adminPassword: string;
+  adminConfirmPassword: string;
 }
 
 const initialFormState: ZoneFormState = {
@@ -48,6 +52,8 @@ const initialFormState: ZoneFormState = {
   adminFullName: "",
   adminEmail: "",
   adminPhone: "",
+  adminPassword: "",
+  adminConfirmPassword: "",
 };
 
 interface DeactivationPromptState {
@@ -142,6 +148,8 @@ export default function ZonesPage() {
       adminFullName: "",
       adminEmail: "",
       adminPhone: "",
+      adminPassword: "",
+      adminConfirmPassword: "",
     });
     setFieldErrors({});
     setFormError(null);
@@ -249,7 +257,9 @@ export default function ZonesPage() {
     const hasAdminInput =
       Boolean(formState.adminFullName.trim()) ||
       Boolean(formState.adminEmail.trim()) ||
-      Boolean(formState.adminPhone.trim());
+      Boolean(formState.adminPhone.trim()) ||
+      Boolean(formState.adminPassword) ||
+      Boolean(formState.adminConfirmPassword);
 
     if (!editingZone && hasAdminInput) {
       if (!formState.adminFullName.trim()) {
@@ -257,6 +267,14 @@ export default function ZonesPage() {
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.adminEmail.trim())) {
         nextErrors.adminEmail = "Enter a valid Zone Admin email address.";
+      }
+      const pwdErr = validatePassword(formState.adminPassword);
+      if (pwdErr) {
+        nextErrors.adminPassword = pwdErr;
+      }
+      const confirmErr = validateConfirm(formState.adminPassword, formState.adminConfirmPassword);
+      if (confirmErr) {
+        nextErrors.adminConfirmPassword = confirmErr;
       }
     }
 
@@ -294,6 +312,7 @@ export default function ZonesPage() {
                 fullName: formState.adminFullName.trim(),
                 email: formState.adminEmail.trim(),
                 phoneNumber: formState.adminPhone.trim() || null,
+                password: formState.adminPassword,
               }
             : null,
         });
@@ -699,6 +718,40 @@ export default function ZonesPage() {
                       }
                     />
                   </label>
+                  <div className="zones-form-full">
+                    <PasswordInputField
+                      label="Admin Password"
+                      showStrength
+                      required={
+                        Boolean(formState.adminFullName.trim()) ||
+                        Boolean(formState.adminEmail.trim()) ||
+                        Boolean(formState.adminPhone.trim())
+                      }
+                      value={formState.adminPassword}
+                      disabled={isSaving}
+                      error={fieldErrors.adminPassword}
+                      onChange={(value) =>
+                        setFormState((s) => ({ ...s, adminPassword: value }))
+                      }
+                    />
+                  </div>
+                  <div className="zones-form-full">
+                    <PasswordInputField
+                      label="Confirm Admin Password"
+                      placeholder="Re-enter password"
+                      required={
+                        Boolean(formState.adminFullName.trim()) ||
+                        Boolean(formState.adminEmail.trim()) ||
+                        Boolean(formState.adminPhone.trim())
+                      }
+                      value={formState.adminConfirmPassword}
+                      disabled={isSaving}
+                      error={fieldErrors.adminConfirmPassword}
+                      onChange={(value) =>
+                        setFormState((s) => ({ ...s, adminConfirmPassword: value }))
+                      }
+                    />
+                  </div>
                 </>
               )}
 

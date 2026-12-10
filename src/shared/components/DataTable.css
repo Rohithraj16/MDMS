@@ -1,7 +1,7 @@
 .data-table-container {
   display: grid;
   gap: 14px;
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .data-table-container > input[type="search"] {
@@ -24,33 +24,88 @@
   box-shadow: var(--focus-ring);
 }
 
+.data-table__wrap {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  background: var(--surface-background);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow-xs);
+}
+
 .data-table {
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
+  table-layout: fixed;
   background: var(--surface-background);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg, 12px);
-  overflow: hidden;
   font-size: 0.875rem;
 }
 
-.data-table th,
-.data-table td {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-color);
-  text-align: left;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+.data-table__wrap .data-table,
+.zone-users__table-wrap .data-table,
+.server-data-table__scroll .data-table {
+  border: 0;
+  border-radius: 0;
 }
 
-.data-table th {
+.data-table thead th {
+  height: 44px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color);
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table tbody td {
+  height: 52px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th.select-col,
+.data-table td.select-col {
+  width: 56px;
+  text-align: center;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.data-table td.actions-col,
+.data-table th.actions-col {
+  width: 170px;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.data-table td.num-col,
+.data-table th.num-col {
+  text-align: right;
+}
+
+.data-table td.nowrap,
+.data-table th.nowrap {
+  white-space: nowrap;
 }
 
 .data-table tbody tr {

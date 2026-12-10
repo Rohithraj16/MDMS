@@ -7,11 +7,12 @@ import type {
 } from "../../../types/consumption";
 
 export async function getEnterpriseDashboard(
+  range: ConsumptionRange = "month",
   signal?: AbortSignal,
 ): Promise<EnterpriseDashboardDto> {
   const { data } = await http.get<EnterpriseDashboardDto>(
     "/api/dashboard/enterprise",
-    { signal },
+    { params: { range }, signal },
   );
   return data;
 }

@@ -7,6 +7,7 @@ import StatCard from "../../../shared/components/StatCard";
 import StatusBadge, {
   type StatusBadgeTone,
 } from "../../../shared/components/StatusBadge";
+import Modal from "../../../shared/pages/Modal";
 import EnterpriseDataTable, {
   type EnterpriseDataTableColumn,
 } from "../components/EnterpriseDataTable";
@@ -81,6 +82,7 @@ export default function MetersPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [editingMeterId, setEditingMeterId] = useState<string | null>(null);
+  const [editingOriginalCustomerId, setEditingOriginalCustomerId] = useState<string | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [formState, setFormState] = useState<MeterFormState>(initialMeterForm);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -95,8 +97,16 @@ export default function MetersPage() {
   const customersKey = showForm ? (formState.zoneId || "all") : "";
   const customers = customersState.key === customersKey ? customersState.items : [];
   const isLoadingCustomers = showForm && customersState.key !== customersKey;
+  const selectedCustomer = customers.find((c) => c.id === formState.customerId) ?? null;
+  const isSelectedCustomerAtLimit = Boolean(
+    selectedCustomer &&
+      (selectedCustomer.meterCount ?? 0) >= 2 &&
+      formState.customerId !== editingOriginalCustomerId,
+  );
 
   const [statusTarget, setStatusTarget] = useState<MeterListItemDto | null>(null);
+  const [deactivationReason, setDeactivationReason] = useState("");
+  const [statusModalError, setStatusModalError] = useState("");
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -104,7 +114,7 @@ export default function MetersPage() {
     getZones({ page: 1, pageSize: 100, sortBy: "name", sortDir: "asc" }, signal),
   );
   const dashboardRequest = useApiRequest("meter-zone-consumption", (signal) =>
-    getEnterpriseDashboard(signal),
+    getEnterpriseDashboard("month", signal),
   );
   const summaryRequest = useApiRequest(
     `meter-summary:${zoneId || "all"}`,
@@ -166,6 +176,7 @@ export default function MetersPage() {
     if (isSaving) return;
     setShowForm(false);
     setEditingMeterId(null);
+    setEditingOriginalCustomerId(null);
     setFieldErrors({});
     setFormError(null);
   }, [isSaving]);
@@ -181,6 +192,7 @@ export default function MetersPage() {
 
   function openAddModal() {
     setEditingMeterId(null);
+    setEditingOriginalCustomerId(null);
     setIsLoadingDetails(false);
     setFormState({
       ...initialMeterForm,
@@ -208,6 +220,7 @@ export default function MetersPage() {
       setIsLoadingDetails(true);
       try {
         const details = await getMeterById(meter.id);
+        setEditingOriginalCustomerId(details.ownerUserId ?? null);
         setFormState({
           meterNumber: details.meterNumber,
           zoneId: details.zoneId,
@@ -238,6 +251,9 @@ export default function MetersPage() {
     }
     if (!formState.customerId) {
       nextErrors.customerId = "Please select an active customer in the selected zone.";
+    } else if (isSelectedCustomerAtLimit) {
+      nextErrors.customerId =
+        "This customer already has 2 of 2 meters assigned. An End User cannot exceed 2 meters.";
     }
     if (!editingMeterId) {
       const reading = Number(formState.lastReading);
@@ -291,17 +307,30 @@ export default function MetersPage() {
   }
 
   async function handleConfirmStatusToggle() {
-    if (!statusTarget) return;
-    const nextStatus: MeterStatusValue = statusTarget.status === 0 ? "Inactive" : "Active";
+    if (!statusTarget || isUpdatingStatus) return;
+    const isDeactivating = statusTarget.status === 0;
+    const nextStatus: MeterStatusValue = isDeactivating ? "Inactive" : "Active";
+    if (isDeactivating && deactivationReason.trim().length < 3) {
+      setStatusModalError("Please provide a deactivation reason (at least 3 characters).");
+      return;
+    }
+    setStatusModalError("");
     setIsUpdatingStatus(true);
     try {
-      await updateMeterStatus(statusTarget.id, nextStatus);
+      await updateMeterStatus(
+        statusTarget.id,
+        nextStatus,
+        isDeactivating ? deactivationReason.trim() : undefined,
+      );
       showSuccess(`Meter "${statusTarget.meterNumber}" marked as ${nextStatus}.`);
       setStatusTarget(null);
+      setDeactivationReason("");
       metersRequest.retry();
       summaryRequest.retry();
     } catch (err: unknown) {
-      showError(extractApiValidation(err).message);
+      const msg = extractApiValidation(err).message;
+      setStatusModalError(msg);
+      showError(msg);
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -331,24 +360,29 @@ export default function MetersPage() {
         key: "meterNumber",
         header: "Meter",
         sortBy: "meterNumber",
+        width: "145px",
         render: (meter) => (
           <Link to={`/enterprise/meters/${encodeURIComponent(meter.id)}`} className="zone-view-link">
             <strong className="meter-id">{meter.meterNumber}</strong>
           </Link>
         ),
       },
-      { key: "ownerName", header: "Consumer", sortBy: "ownerName" },
-      { key: "zoneName", header: "Zone", sortBy: "zoneName" },
+      { key: "ownerName", header: "Consumer", sortBy: "ownerName", width: "175px" },
+      { key: "zoneName", header: "Zone", sortBy: "zoneName", width: "130px" },
       {
         key: "lastReading",
         header: "Reading (kWh)",
         sortBy: "lastReading",
+        width: "135px",
+        align: "right",
+        className: "num-col",
         render: (meter) => `${meter.lastReading.toLocaleString("en-IN")} kWh`,
       },
       {
         key: "status",
         header: "Status",
         sortBy: "status",
+        width: "110px",
         render: (meter) => (
           <StatusBadge
             label={meterStatusLabel[meter.status]}
@@ -360,6 +394,8 @@ export default function MetersPage() {
         key: "id",
         id: "actions",
         header: "Action",
+        width: "175px",
+        className: "actions-col",
         render: (meter) => (
           <div className="zones-action-group">
             <button
@@ -369,13 +405,19 @@ export default function MetersPage() {
             >
               Edit
             </button>
-            <button
-              type="button"
-              className="zones-inline-btn"
-              onClick={() => setStatusTarget(meter)}
-            >
-              {meter.status === 0 ? "Deactivate" : "Activate"}
-            </button>
+            {meter.status !== 3 && (
+              <button
+                type="button"
+                className="zones-inline-btn"
+                onClick={() => {
+                  setDeactivationReason("");
+                  setStatusModalError("");
+                  setStatusTarget(meter);
+                }}
+              >
+                {meter.status === 0 ? "Deactivate" : "Activate"}
+              </button>
+            )}
           </div>
         ),
       },
@@ -658,10 +700,17 @@ export default function MetersPage() {
                     </option>
                     {customers.map((customer) => (
                       <option key={customer.id} value={customer.id}>
-                        {customer.name} ({customer.email})
+                        {customer.name} ({customer.meterCount ?? 0} of 2 meters assigned) — {customer.email}
                       </option>
                     ))}
                   </select>
+                  {selectedCustomer && (
+                    <span className={isSelectedCustomerAtLimit ? "zones-field-error" : "zones-field-hint"}>
+                      {isSelectedCustomerAtLimit
+                        ? `Limit reached: ${selectedCustomer.meterCount ?? 0} of 2 meters assigned. Select another customer.`
+                        : `Customer meter quota: ${selectedCustomer.meterCount ?? 0} of 2 meters assigned.`}
+                    </span>
+                  )}
                   {fieldErrors.customerId && (
                     <span className="zones-field-error">{fieldErrors.customerId}</span>
                   )}
@@ -725,7 +774,7 @@ export default function MetersPage() {
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="zones-submit-button" disabled={isSaving}>
+                  <button type="submit" className="zones-submit-button" disabled={isSaving || isSelectedCustomerAtLimit}>
                     {isSaving ? "Saving…" : editingMeterId ? "Save Changes" : "Create Meter"}
                   </button>
                 </div>
@@ -742,24 +791,82 @@ export default function MetersPage() {
       )}
 
       <ConfirmDialog
-        isOpen={Boolean(statusTarget)}
-        title={
-          statusTarget?.status === 0
-            ? `Deactivate meter "${statusTarget.meterNumber}"?`
-            : `Activate meter "${statusTarget?.meterNumber}"?`
-        }
-        message={
-          statusTarget?.status === 0
-            ? "Deactivated meters stop active billing/reading workflows until reactivated."
-            : "Activating this meter restores it to operational status."
-        }
-        confirmText={statusTarget?.status === 0 ? "Deactivate" : "Activate"}
+        isOpen={Boolean(statusTarget && statusTarget.status !== 0)}
+        title={`Activate meter "${statusTarget?.meterNumber}"?`}
+        message="Activating this meter restores it to operational status."
+        confirmText="Activate"
         loading={isUpdatingStatus}
         onCancel={() => {
           if (!isUpdatingStatus) setStatusTarget(null);
         }}
         onConfirm={() => void handleConfirmStatusToggle()}
       />
+
+      <Modal
+        isOpen={Boolean(statusTarget && statusTarget.status === 0)}
+        title={statusTarget ? `Deactivate meter "${statusTarget.meterNumber}"?` : "Deactivate meter"}
+        onClose={() => {
+          if (!isUpdatingStatus) {
+            setStatusTarget(null);
+            setDeactivationReason("");
+            setStatusModalError("");
+          }
+        }}
+        footer={
+          <div className="zones-action-group">
+            <button
+              type="button"
+              className="zones-cancel-button"
+              disabled={isUpdatingStatus}
+              onClick={() => {
+                setStatusTarget(null);
+                setDeactivationReason("");
+                setStatusModalError("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="zones-submit-button"
+              disabled={isUpdatingStatus}
+              onClick={() => void handleConfirmStatusToggle()}
+            >
+              {isUpdatingStatus ? "Deactivating…" : "Deactivate"}
+            </button>
+          </div>
+        }
+      >
+        <p style={{ marginTop: 0 }}>
+          Deactivated meters stop active billing/reading workflows until reactivated. Provide an operational reason.
+        </p>
+        <label style={{ display: "grid", gap: "6px", fontWeight: 600 }}>
+          Deactivation Reason *
+          <textarea
+            rows={3}
+            required
+            placeholder="e.g., Customer moved out, meter seal broken, scheduled replacement"
+            value={deactivationReason}
+            onChange={(event) => {
+              setDeactivationReason(event.target.value);
+              if (statusModalError) setStatusModalError("");
+            }}
+            style={{
+              padding: "8px 10px",
+              borderRadius: "8px",
+              border: "1px solid var(--border-color)",
+              background: "var(--input-background, var(--surface-background))",
+              color: "var(--text-primary)",
+              font: "inherit",
+            }}
+          />
+        </label>
+        {statusModalError && (
+          <p className="zones-form-error" role="alert" style={{ marginTop: "8px" }}>
+            {statusModalError}
+          </p>
+        )}
+      </Modal>
     </main>
   );
 }

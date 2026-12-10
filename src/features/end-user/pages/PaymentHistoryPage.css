@@ -1,0 +1,4 @@
+.payment-history-page { display: grid; gap: 16px; }
+.payment-history-table-wrap { overflow-x: auto; }
+.payment-history-table-wrap code { overflow-wrap: anywhere; }
+.payment-history-pagination { display: flex; justify-content: center; align-items: center; gap: 12px; }

@@ -54,13 +54,39 @@ function SidebarIcon({ path }: { path: string }) {
 			</svg>
 		);
 	}
-	if (path.includes("/bills")) {
+	if (path.includes("/bills") || path.includes("/billing")) {
 		return (
 			<svg {...common}>
 				<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z" />
 				<path d="M8 8h8" />
 				<path d="M8 12h8" />
 				<path d="M8 16h5" />
+			</svg>
+		);
+	}
+	if (path.includes("/payments")) {
+		return (
+			<svg {...common}>
+				<rect x="2" y="5" width="20" height="14" rx="2" />
+				<path d="M2 10h20" />
+				<path d="M6 15h4" />
+			</svg>
+		);
+	}
+	if (path.includes("/approvals")) {
+		return (
+			<svg {...common}>
+				<path d="M9 11l3 3L22 4" />
+				<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+			</svg>
+		);
+	}
+	if (path.includes("/support")) {
+		return (
+			<svg {...common}>
+				<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+				<path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5" />
+				<path d="M12 16h.01" />
 			</svg>
 		);
 	}

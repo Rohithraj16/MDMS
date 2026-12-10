@@ -1,4 +1,4 @@
-# MDMS Phase 2
+# MDMS Phase 3
 
 Meter Data Management System with a React and TypeScript frontend, an ASP.NET Core Web API, and PostgreSQL.
 
@@ -48,13 +48,13 @@ Apply the existing PostgreSQL migrations:
 dotnet ef database update --project backend/MDMS.Infrastructure/MDMS.Infrastructure.csproj --startup-project backend/MDMS.API/MDMS.API.csproj
 ```
 
-In Development, starting the API runs pending migrations and idempotently ensures two demo zones, their administrators and customers, and sample meters. Existing Phase 1 data is retained. The hosted seeder only runs in Development and is restricted to the `mdms_db` database.
+In Development, starting the API runs pending migrations and idempotently ensures two demo zones, their administrators and customers, and sample meters. Existing Phase 1 data is retained. The hosted seeder only runs in Development and is restricted to the `mdms_db` or `MDMS_Development` databases.
 
 ```powershell
-dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5247
+dotnet run --project backend/MDMS.API/MDMS.API.csproj --urls http://localhost:5000
 ```
 
-The API is available at `http://localhost:5247`; Swagger UI is at `http://localhost:5247/swagger`.
+The API is available at `http://localhost:5000`; Swagger UI is at `http://localhost:5000/swagger`.
 
 ### Configure and run the frontend
 
@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API_URL` (default: `http://localhost:5247`); keep backend secrets in .NET User Secrets, not in frontend environment files. Run `npm run build` for a production type-check and build, and `npm run lint` for ESLint.
+The frontend runs at `http://localhost:5173`. `.env.example` documents `VITE_API_URL` (default: `http://localhost:5000`); keep backend secrets in .NET User Secrets, not in frontend environment files. Run `npm run build` for a production type-check and build, and `npm run lint` for ESLint.
 
 ### Environment variables
 
@@ -72,7 +72,7 @@ The checked-in `.env.example` contains the frontend setting:
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5247` |
+| `VITE_API_URL` | React/Vite | API base URL; defaults to `http://localhost:5000` |
 | `ConnectionStrings__DefaultConnection` | API | PostgreSQL connection string |
 | `Seed__DefaultPassword` | API | Password assigned to seeded demo accounts |
 | `Authentication__Jwt__Key` | API | JWT signing key; at least 32 characters |
@@ -188,3 +188,25 @@ Implemented Phase 2 backend APIs, EF Core migrations, xUnit tests, and frontend 
 ### Reports & PDF Generation
 
 - Reports endpoints under `/api/reports` (`/zone-comparison`, `/zone-trend`, `/zone-consumption`, `/meter`, `/enterprise-comparison`) with `/export` (CSV) and `/export-pdf` (PDF 1.4 via `SimplePdfDocument`), plus `GET /api/audit-logs/export`, `GET /api/audit-logs/export-pdf`, and `GET /api/bills/{id}/pdf`.
+
+## Phase 3 billing, payments and live operations
+
+- Official tariff lives in `backend/MDMS.Application/Bills/OfficialTariff.cs`: first 100 kWh at ₹3.50, next 100 at ₹4.80, remaining at ₹6.00, ₹50 monthly fixed charge and 5% tax. Due date is the 12th of the following month; late fee is ₹25.
+- Enterprise bill generation API: `POST /api/bills/generate` with `{ "billingMonth": "2026-11-01" }`. It is idempotent per meter and month. Run the script with `MDMS_API_URL`, `MDMS_ENTERPRISE_EMAIL`, `MDMS_ENTERPRISE_PASSWORD`, and `BILLING_MONTH=YYYY-MM`, then `npm run bills:generate`. Daily costs are allocated by daily usage share, rounded to paise, with the remainder assigned to the last reading day.
+- Development billing demo: the existing-data flow never invents missing history. For a separate demonstration meter, set `MDMS_DEMO_PREPARE=YES` and run `npm run demo:prepare-billing` against the local Development API. The script first requires the Development-only bootstrap endpoint, creates a new `PHASE3-DEMO-*` meter for the seeded customer, records its commissioning value and 256 live-timestamp units, then generates the current-month bill twice to verify idempotency. It does not backdate readings or modify existing meters. The bill engine accepts the first commissioning reading as a baseline only when a meter was installed during that billing month.
+- Run the reading simulator with `MDMS_API_URL`, `MDMS_ENTERPRISE_EMAIL`, and `MDMS_ENTERPRISE_PASSWORD`, then `npm run readings:simulate`. It produces monotonic cumulative readings every 10–30 seconds and can be stopped with Ctrl+C.
+- The API hosts monthly bill generation, overdue/due reminder processing, inactive-meter alert checks, and notification delivery. The mock payment gateway accepts UPI, card or net banking method selection; it does not collect or process real card details. Successful payment receipts are downloadable PDFs.
+- Backend tests: set `MDMS_TEST_POSTGRES` to a PostgreSQL test connection string, then run `dotnet test Tests/MDMS.Tests/MDMS.Tests.csproj`. The dashboard query integration test runs inside a rolled-back transaction. Frontend tests: `npm test`; production type-check/build: `npm run build`; ESLint: `npm run lint`.
+- Demo sequence: run PostgreSQL and the API on port 5000, start Vite on port 5173, run the reading simulator, generate the selected billing month as Enterprise, inspect alerts as ZoneAdmin, then sign in as the meter owner to review/pay the bill and download its receipt.
+
+Known delivery limits: the payment gateway is a mock service, SMS delivery is simulated in the backend log, and email delivery requires SMTP configuration. This repository setup is for a local demo; deployment credentials are not included.
+
+## Phase 4 enhancements & workflows
+
+- **Theme & Global UX:** Persistent light/dark theme (`ThemeProvider` with pre-hydration `<script>` and OS preference fallback), role-specific sidebar/breadcrumbs, accessible modals/dialogs, and interactive profile menu.
+- **Session Inactivity Timeout:** `SessionTimeoutMonitor` tracks active JWT/`DevSession` sessions against the server policy (`autoLogoutMinutes`), warns/navigates cleanly to `/session-expired`, and handles HTTP `401` expirations.
+- **Profile Change Approval Workflow:** `EndUser` and `ZoneAdmin` profile edits create persistent `ProfileChangeRequest` rows (`GET/POST /api/profile/requests`, `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `POST /api/approvals/{id}/reject` with mandatory rejection reason) reviewed by Enterprise Admins; approval atomically synchronizes both domain `Users` and Identity `AspNetUsers` (`Email`, `UserName`, `NormalizedEmail`, `NormalizedUserName`, `FullName`, `PhoneNumber`).
+- **Support Tickets & Customer Onboarding:** Full support ticket lifecycle (`GET/POST /api/support-tickets`, `PATCH /api/support-tickets/{id}/status`, optional linked bill/payment references) and centralized customer provisioning (`POST /api/customers`) plus Zone Admin assignment/reassignment (`PUT /api/zones/{id}/admin`).
+- **Billing Run History & Itemized Statements:** Persistent `BillGenerationRun` audit records (`GET /api/bills/generation-history`), enterprise billing overview (`GET /api/bills/overview`), role-scoped bill filtering (`GET /api/bills`, `GET /api/bills/{id}`, `GET /api/bills/{id}/pdf`), and deterministic Development-only gateway simulation modes (`Default`, `Success`, `Failure`) on `POST /api/payments/pay`.
+- **Meter Deactivation Audit & History:** Mandatory deactivation reason stored on `Meters.DeactivatedReason` and `Meters.DeactivatedAt`, reactivation checks preventing retired or inactive-zone/owner reactivation, and per-meter status audit history (`GET /api/meters/{id}/history`).
+

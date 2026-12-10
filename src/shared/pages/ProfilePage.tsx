@@ -5,10 +5,15 @@ import { useToast } from "../../components/common/ToastContext";
 import { useAuth } from "../../context";
 import {
 	changePassword,
+	getMyProfileRequests,
 	getProfile,
 	updateProfile as saveProfile,
 } from "../../services/authService";
+import { formatDateTime } from "../../services/clientPolicy";
 import { getErrorMessage } from "../../services/http";
+import { notifyNotificationsChanged } from "../../services/notificationsService";
+import StatusBadge, { type StatusBadgeTone } from "../../shared/components/StatusBadge";
+import type { ProfileChangeRequestDto, ProfileChangeStatus } from "../../types/auth";
 import {
 	getNotificationPreferences,
 	updateNotificationPreferences,
@@ -54,6 +59,18 @@ const notificationTypeLabels: Record<NotificationType, string> = {
 	2: "System",
 };
 
+const requestStatusLabel: Record<ProfileChangeStatus, string> = {
+	0: "Pending",
+	1: "Approved",
+	2: "Rejected",
+};
+
+const requestStatusTone: Record<ProfileChangeStatus, StatusBadgeTone> = {
+	0: "warning",
+	1: "success",
+	2: "danger",
+};
+
 export default function ProfilePage() {
 	const { user, updateUser } = useAuth();
 	const { error: toastError, success: toastSuccess } = useToast();
@@ -61,6 +78,9 @@ export default function ProfilePage() {
 	const [name, setName] = useState(user?.name ?? "");
 	const [email, setEmail] = useState(user?.email ?? "");
 	const [phone, setPhone] = useState("");
+	const [changeReason, setChangeReason] = useState("");
+	const [profileRequests, setProfileRequests] = useState<ProfileChangeRequestDto[]>([]);
+	const [requestsAttempt, setRequestsAttempt] = useState(0);
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
@@ -125,6 +145,17 @@ export default function ProfilePage() {
 			isActive = false;
 		};
 	}, [reloadAttempt, toastError, updateUser]);
+
+	useEffect(() => {
+		if (!user?.id || user.role === "Enterprise") return;
+		const controller = new AbortController();
+		getMyProfileRequests(controller.signal)
+			.then((items) => {
+				if (!controller.signal.aborted) setProfileRequests(items);
+			})
+			.catch(() => undefined);
+		return () => controller.abort();
+	}, [user?.id, user?.role, requestsAttempt]);
 
 	useEffect(() => {
 		if (!user?.id) return;
@@ -192,22 +223,31 @@ export default function ProfilePage() {
 			setIsSaving(true);
 
 			try {
-				const profile = await saveProfile({
+				const result = await saveProfile({
 					name: name.trim(),
 					email: email.trim(),
 					phone: phone.trim(),
+					reason: changeReason.trim() || undefined,
 				});
 
-				setName(profile.name);
-				setEmail(profile.email);
-				setPhone(profile.phone);
+				setName(result.name);
+				setEmail(result.email);
+				setPhone(result.phone);
 
-				updateUser({
-					name: profile.name,
-					email: profile.email,
-				});
-
-				toastSuccess("Profile updated successfully.");
+				if (result.requiresApproval) {
+					setChangeReason("");
+					setFeedback(result.message || "Profile change request submitted for administrator approval.");
+					toastSuccess(result.message || "Profile change request submitted for approval.");
+					setRequestsAttempt((n) => n + 1);
+					notifyNotificationsChanged();
+				} else {
+					updateUser({
+						name: result.name,
+						email: result.email,
+					});
+					setFeedback(result.message || "Profile updated successfully.");
+					toastSuccess("Profile updated successfully.");
+				}
 			} catch (error) {
 				const message = getErrorMessage(error);
 				setSubmitError(message);
@@ -352,7 +392,9 @@ export default function ProfilePage() {
 							<h2>Personal details</h2>
 
 							<p className="profile-description">
-								Keep your contact details up to date.
+								{user?.role !== "Enterprise"
+									? `Profile updates for ${user?.role === "ZoneAdmin" ? "Zone Admins" : "End Users"} require administrator approval before taking effect.`
+									: "Keep your contact details up to date."}
 							</p>
 
 							{isLoadingProfile && (
@@ -422,6 +464,17 @@ export default function ProfilePage() {
 								}
 								error={errors.phone}
 							/>
+
+							{user?.role !== "Enterprise" && (
+								<FormField
+									id="profile-reason"
+									name="reason"
+									label="Reason for change (optional)"
+									value={changeReason}
+									onChange={(event) => setChangeReason(event.target.value)}
+									error=""
+								/>
+							)}
 						</>
 					)}
 
@@ -604,7 +657,7 @@ export default function ProfilePage() {
 					isSaving={isSaving}
 					className="profile-save"
 					disabled={
-						(tab === "profile" && (isLoadingProfile || !!profileLoadError)) ||
+						(tab === "profile" && (isLoadingProfile || !!profileLoadError || profileRequests.some((r) => r.status === 0))) ||
 						(tab === "notifications" && (isLoadingPreferences || Boolean(preferencesError) || !preferences))
 					}
 					savingText="Saving..."
@@ -613,9 +666,45 @@ export default function ProfilePage() {
 						? "Save preferences"
 						: tab === "security"
 							? "Update password"
-							: "Save changes"}
+							: user?.role === "Enterprise"
+								? "Save changes"
+								: "Submit change request"}
 				</SubmitButton>
 			</form>
+
+			{tab === "profile" && user?.role !== "Enterprise" && (
+				<section className="profile-card profile-requests" aria-label="Profile change request history">
+					<h2>Profile Change Request History</h2>
+					{profileRequests.length === 0 ? (
+						<p className="profile-description">No profile change requests have been submitted yet.</p>
+					) : (
+						<ul className="profile-requests__list">
+							{profileRequests.map((req) => (
+								<li key={req.id} className="profile-requests__item">
+									<div className="profile-requests__top">
+										<StatusBadge label={requestStatusLabel[req.status]} tone={requestStatusTone[req.status]} />
+										<span>Submitted {formatDateTime(req.createdAt)}</span>
+									</div>
+									<div className="profile-requests__values">
+										<span>Requested: <strong>{req.requestedName}</strong> · {req.requestedEmail} · {req.requestedPhone}</span>
+										{req.reason && <small>Reason: {req.reason}</small>}
+									</div>
+									{req.reviewedAt && (
+										<div className="profile-requests__decision">
+											<span>Reviewed by {req.reviewedByName ?? "Administrator"} on {formatDateTime(req.reviewedAt)}</span>
+											{req.reviewerNote && (
+												<p className={req.status === 2 ? "profile-error" : "profile-description"}>
+													{req.status === 2 ? `Rejection reason: ${req.reviewerNote}` : `Note: ${req.reviewerNote}`}
+												</p>
+											)}
+										</div>
+									)}
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
+			)}
 		</section>
 	);
 }

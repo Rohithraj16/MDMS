@@ -26,6 +26,13 @@
   line-height: 1.6;
 }
 
+.access-denied__actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .access-denied__button {
   min-height: 42px;
   padding: 10px 20px;
@@ -36,6 +43,12 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.access-denied__button--secondary {
+  border: 1px solid var(--control-border);
+  background: var(--surface-background);
+  color: var(--text-primary);
 }
 
 .access-denied__button:hover {

@@ -23,6 +23,12 @@ public interface IDashboardQueries
         ConsumptionRange range,
         CancellationToken cancellationToken = default);
 
+    Task<EnterpriseDashboardDto> GetEnterpriseAsync(
+        ConsumptionRange range,
+        Guid? adminUserId,
+        CancellationToken cancellationToken = default) =>
+        GetEnterpriseAsync(range, cancellationToken);
+
     /// <summary>Returns persisted zone map markers with customer, consumption, and critical alert metrics.</summary>
     Task<IReadOnlyList<EnterpriseMapZoneDto>> GetEnterpriseMapAsync(
         CancellationToken cancellationToken = default);

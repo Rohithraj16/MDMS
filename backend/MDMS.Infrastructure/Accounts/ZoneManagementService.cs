@@ -59,11 +59,16 @@ public sealed class ZoneManagementService(
                     Errors: ["An account with this email address already exists."]);
             }
 
+            var adminPassword = string.IsNullOrWhiteSpace(command.Admin.Password)
+                ? null
+                : command.Admin.Password;
             var domainAdmin = new User
             {
                 Name = command.Admin.FullName.Trim(),
                 Email = adminEmail,
-                PasswordHash = CreateLegacyPasswordHash(),
+                PasswordHash = adminPassword is not null
+                    ? BCrypt.Net.BCrypt.HashPassword(adminPassword)
+                    : CreateLegacyPasswordHash(),
                 Phone = command.Admin.PhoneNumber?.Trim() ?? string.Empty,
                 Role = Role.ZoneAdmin,
                 IsActive = true,
@@ -95,7 +100,9 @@ public sealed class ZoneManagementService(
                 LockoutEnabled = true
             };
 
-            var createResult = await userManager.CreateAsync(identityAdmin);
+            var createResult = string.IsNullOrWhiteSpace(command.Admin.Password)
+                ? await userManager.CreateAsync(identityAdmin)
+                : await userManager.CreateAsync(identityAdmin, command.Admin.Password);
             if (!createResult.Succeeded)
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -115,7 +122,8 @@ public sealed class ZoneManagementService(
             var domainAdmin = zone.AdminUser!;
             domainAdmin.ZoneId = zone.Id;
             await dbContext.SaveChangesAsync(cancellationToken);
-            await passwordWorkflowService.SendAccountSetupLinkAsync(identityAdmin.Id, cancellationToken);
+            if (string.IsNullOrWhiteSpace(command.Admin.Password))
+                await passwordWorkflowService.SendAccountSetupLinkAsync(identityAdmin.Id, cancellationToken);
         }
 
         dbContext.AuditLogs.Add(CreateAuditLog(actorId, "Zone.Created", zone.Id, AuditLogStatus.Success));
@@ -353,6 +361,158 @@ public sealed class ZoneManagementService(
         }
 
         return new(ZoneManagementOutcome.Failed, Errors: ["The zone status could not be changed."]);
+    }
+
+    public async Task<ZoneManagementResult<ZoneDto>> AssignAdminAsync(
+        AssignZoneAdminCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        if (currentUser.UserId is not Guid actorId)
+            return new(ZoneManagementOutcome.Failed, Errors: ["The authenticated user could not be identified."]);
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var zone = await dbContext.Zones.SingleOrDefaultAsync(item => item.Id == command.ZoneId, cancellationToken);
+        if (zone is null)
+            return new(ZoneManagementOutcome.NotFound);
+
+        if (zone.Version != command.Version)
+        {
+            dbContext.AuditLogs.Add(CreateAuditLog(actorId, "Zone.AdminAssigned", zone.Id, AuditLogStatus.Failure));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new(ZoneManagementOutcome.Conflict);
+        }
+
+        User? assignedAdmin;
+        Guid? setupUserId = null;
+        if (command.ExistingAdminUserId is Guid existingId && existingId != Guid.Empty)
+        {
+            assignedAdmin = await dbContext.DomainUsers.SingleOrDefaultAsync(u => u.Id == existingId, cancellationToken);
+            if (assignedAdmin is null || !assignedAdmin.IsActive || assignedAdmin.Role != Role.ZoneAdmin)
+            {
+                return new(
+                    ZoneManagementOutcome.InvalidAdmin,
+                    Errors: ["Select an active Zone Admin account to assign to this zone."]);
+            }
+
+            if (assignedAdmin.ZoneId.HasValue && assignedAdmin.ZoneId.Value != zone.Id)
+            {
+                var previousZone = await dbContext.Zones
+                    .SingleOrDefaultAsync(z => z.Id == assignedAdmin.ZoneId.Value && z.AdminUserId == assignedAdmin.Id, cancellationToken);
+                if (previousZone is not null)
+                {
+                    previousZone.AdminUserId = null;
+                    IncrementTestProviderVersion(previousZone);
+                }
+            }
+
+            assignedAdmin.ZoneId = zone.Id;
+            var identityExisting = await userManager.FindByIdAsync(assignedAdmin.Id.ToString());
+            if (identityExisting is not null)
+            {
+                identityExisting.ZoneId = zone.Id;
+                var updateResult = await userManager.UpdateAsync(identityExisting);
+                if (!updateResult.Succeeded)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return IdentityFailure(updateResult);
+                }
+            }
+        }
+        else if (command.NewAdmin is not null)
+        {
+            var adminEmail = User.NormalizeEmail(command.NewAdmin.Email);
+            var upperEmail = adminEmail.ToUpperInvariant();
+            if (await dbContext.DomainUsers.AnyAsync(u => u.Email == adminEmail, cancellationToken)
+                || await dbContext.Users.AnyAsync(u => u.NormalizedEmail == upperEmail || u.NormalizedUserName == upperEmail, cancellationToken))
+            {
+                return new(
+                    ZoneManagementOutcome.InvalidAdmin,
+                    Errors: ["An account with this email address already exists."]);
+            }
+
+            var adminPassword = string.IsNullOrWhiteSpace(command.NewAdmin.Password)
+                ? null
+                : command.NewAdmin.Password;
+            assignedAdmin = new User
+            {
+                Name = command.NewAdmin.FullName.Trim(),
+                Email = adminEmail,
+                PasswordHash = adminPassword is not null
+                    ? BCrypt.Net.BCrypt.HashPassword(adminPassword)
+                    : CreateLegacyPasswordHash(),
+                Phone = command.NewAdmin.PhoneNumber?.Trim() ?? string.Empty,
+                Role = Role.ZoneAdmin,
+                ZoneId = zone.Id,
+                IsActive = true,
+                CreatedAt = timeProvider.GetUtcNow()
+            };
+            dbContext.DomainUsers.Add(assignedAdmin);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            var identityAdmin = new ApplicationUser
+            {
+                Id = assignedAdmin.Id,
+                UserName = adminEmail,
+                Email = adminEmail,
+                PhoneNumber = assignedAdmin.Phone,
+                FullName = assignedAdmin.Name,
+                ZoneId = zone.Id,
+                IsActive = true,
+                CreatedAtUtc = timeProvider.GetUtcNow(),
+                LockoutEnabled = true
+            };
+            var createResult = adminPassword is null
+                ? await userManager.CreateAsync(identityAdmin)
+                : await userManager.CreateAsync(identityAdmin, adminPassword);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return IdentityFailure(createResult);
+            }
+
+            if (!await roleManager.RoleExistsAsync("ZoneAdmin"))
+                throw new InvalidOperationException("The Identity role 'ZoneAdmin' has not been seeded.");
+
+            var roleResult = await userManager.AddToRoleAsync(identityAdmin, "ZoneAdmin");
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return IdentityFailure(roleResult);
+            }
+            if (adminPassword is null)
+                setupUserId = identityAdmin.Id;
+        }
+        else
+        {
+            return new(ZoneManagementOutcome.InvalidAdmin, Errors: ["Choose an existing Zone Admin or provide new Zone Admin details."]);
+        }
+
+        zone.AdminUserId = assignedAdmin.Id;
+        dbContext.Entry(zone).Property(item => item.Version).OriginalValue = command.Version;
+        IncrementTestProviderVersion(zone);
+        dbContext.AuditLogs.Add(CreateAuditLog(actorId, "Zone.AdminAssigned", zone.Id, AuditLogStatus.Success));
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var dto = await GetZoneDtoAsync(zone.Id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        if (setupUserId.HasValue)
+        {
+            try
+            {
+                await passwordWorkflowService.SendAccountSetupLinkAsync(setupUserId.Value, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Zone admin assignment already persisted; optional email delivery may not be configured locally.
+            }
+        }
+        return new(ZoneManagementOutcome.Success, dto);
     }
 
     private async Task<ZoneDto> GetZoneDtoAsync(Guid id, CancellationToken cancellationToken) =>

@@ -98,6 +98,9 @@ export interface ZoneAlert {
 	meterNumber: string;
 	zoneId: string;
 	zoneName: string;
+	details?: string | null;
+	note?: string | null;
+	lastChangedAt?: string | null;
 }
 
 export interface UpdateZoneSettingsPayload {
@@ -109,6 +112,9 @@ export interface UpdateZoneSettingsPayload {
 	smsNotificationsEnabled: boolean;
 	inAppNotificationsEnabled: boolean;
 	defaultTariffCategory?: number | null;
+	lowConsumptionThresholdKwh: number;
+	abnormalReadingFrequencyMinutes: number;
+	inactiveMeterDays: number;
 }
 
 export async function getCustomers(
@@ -292,6 +298,7 @@ export async function getZoneAlerts(
 export async function updateZoneAlertStatus(
 	alertId: string,
 	status: ZoneAlertStatus,
+	note: string,
 ): Promise<ZoneAlert> {
 	const { data } = await http.patch<{
 		id: string;
@@ -302,8 +309,12 @@ export async function updateZoneAlertStatus(
 		meterNumber: string;
 		zoneId: string;
 		zoneName: string;
+		details: string | null;
+		note: string | null;
+		lastChangedAt: string | null;
 	}>(`/api/alerts/${encodeURIComponent(alertId)}/status`, {
 		status: toAlertStatusApiValue(status),
+		note,
 	});
 	return {
 		id: data.id,

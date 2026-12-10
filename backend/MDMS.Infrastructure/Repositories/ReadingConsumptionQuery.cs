@@ -16,7 +16,8 @@ internal static class ReadingConsumptionQuery
         DateTimeOffset asOf,
         Guid? userId = null,
         Guid? zoneId = null,
-        bool activeMetersOnly = false)
+        bool activeMetersOnly = false,
+        Guid? meterId = null)
     {
         IQueryable<MeterReading> readings = dbContext.MeterReadings.AsNoTracking()
             .Where(reading =>
@@ -28,6 +29,8 @@ internal static class ReadingConsumptionQuery
             readings = readings.Where(reading => reading.Meter!.OwnerUserId == userId.Value);
         if (zoneId.HasValue)
             readings = readings.Where(reading => reading.Meter!.ZoneId == zoneId.Value);
+        if (meterId.HasValue)
+            readings = readings.Where(reading => reading.MeterId == meterId.Value);
         if (activeMetersOnly)
             readings = readings.Where(reading => reading.Meter!.Status == MeterStatus.Active);
 

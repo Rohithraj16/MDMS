@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
@@ -9,9 +9,10 @@ import StatusBadge, {
 } from "../../../shared/components/StatusBadge";
 import Tabs, { type TabItem } from "../../../shared/components/Tabs";
 import "../../../shared/components/DataTable.css";
+import Modal from "../../../shared/pages/Modal";
 import AddMeterDialog from "../components/AddMeterDialog";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
-import { getMeters, type ZoneMeterSortKey } from "../services/metersApi";
+import { getMeters, updateMeterStatus, type ZoneMeterSortKey } from "../services/metersApi";
 import {
   confirmMeterImport,
   exportMetersCsv,
@@ -74,6 +75,13 @@ export default function MetersPage() {
   const [isAddMeterOpen, setIsAddMeterOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [statusModal, setStatusModal] = useState<{
+    meter: MeterListItemDto;
+    targetStatus: MeterStatusFilter;
+  } | null>(null);
+  const [statusReason, setStatusReason] = useState("");
+  const [statusError, setStatusError] = useState("");
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const lastPreviewRef = useRef<MeterImportPreviewResponse | null>(null);
 
   useEffect(() => {
@@ -182,6 +190,41 @@ export default function MetersPage() {
     return confirmMeterImport(lastPreviewRef.current);
   }
 
+  async function handleStatusSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!statusModal || isUpdatingStatus) return;
+
+    const isDeactivating = statusModal.targetStatus !== "Active";
+    if (isDeactivating && statusReason.trim().length < 3) {
+      setStatusError("Please provide a deactivation reason (at least 3 characters).");
+      return;
+    }
+
+    setStatusError("");
+    setIsUpdatingStatus(true);
+    try {
+      await updateMeterStatus(
+        statusModal.meter.id,
+        statusModal.targetStatus,
+        isDeactivating ? statusReason.trim() : undefined,
+      );
+      toastSuccess(
+        statusModal.targetStatus === "Active"
+          ? `Meter ${statusModal.meter.meterNumber} activated.`
+          : `Meter ${statusModal.meter.meterNumber} deactivated.`,
+      );
+      setStatusModal(null);
+      setStatusReason("");
+      setRefreshKey((k) => k + 1);
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err);
+      setStatusError(msg);
+      toastError(msg);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
   return (
     <section>
       <PageHeader
@@ -278,6 +321,7 @@ export default function MetersPage() {
                     </button>
                   </th>
                   <th scope="col">Last updated</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -296,14 +340,45 @@ export default function MetersPage() {
                           label={statusLabels[meter.status]}
                           tone={statusTones[meter.status]}
                         />
+                        {meter.deactivatedReason && (
+                          <div><small>{meter.deactivatedReason}</small></div>
+                        )}
                       </td>
                       <td>{meter.lastReading.toLocaleString("en-IN")}</td>
                       <td>{formatLastUpdated(meter.lastReadingAt)}</td>
+                      <td>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <Link to={`/zone/meters/${encodeURIComponent(meter.id)}`}>Details</Link>
+                          {meter.status === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStatusModal({ meter, targetStatus: "Inactive" });
+                                setStatusReason("");
+                                setStatusError("");
+                              }}
+                            >
+                              Deactivate
+                            </button>
+                          ) : meter.status !== 3 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStatusModal({ meter, targetStatus: "Active" });
+                                setStatusReason("");
+                                setStatusError("");
+                              }}
+                            >
+                              Activate
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6}>No meters found.</td>
+                    <td colSpan={7}>No meters found.</td>
                   </tr>
                 )}
               </tbody>
@@ -359,6 +434,51 @@ export default function MetersPage() {
           setRefreshKey((current) => current + 1);
         }}
       />
+
+      <Modal
+        isOpen={Boolean(statusModal)}
+        onClose={() => !isUpdatingStatus && setStatusModal(null)}
+        title={
+          statusModal?.targetStatus === "Active"
+            ? `Activate meter ${statusModal.meter.meterNumber}?`
+            : `Deactivate meter ${statusModal?.meter.meterNumber}?`
+        }
+      >
+        {statusModal && (
+          <form onSubmit={(e) => void handleStatusSubmit(e)} style={{ display: "grid", gap: 12 }}>
+            <p style={{ margin: 0 }}>
+              {statusModal.targetStatus === "Active"
+                ? `Reactivate meter ${statusModal.meter.meterNumber} for billing and automated readings?`
+                : `Deactivating meter ${statusModal.meter.meterNumber} excludes it from future billing and reading ingestion.`}
+            </p>
+            {statusModal.targetStatus !== "Active" && (
+              <label style={{ display: "grid", gap: 4, fontSize: "0.86rem" }}>
+                <span>Deactivation reason (required)</span>
+                <textarea
+                  required
+                  minLength={3}
+                  maxLength={500}
+                  value={statusReason}
+                  onChange={(e) => setStatusReason(e.target.value)}
+                  placeholder="Specify why this meter is being deactivated..."
+                  style={{ minHeight: 84, padding: 8, borderRadius: 8, border: "1px solid var(--control-border)", background: "var(--surface-background)", color: "var(--text-primary)" }}
+                />
+              </label>
+            )}
+            {statusError && <p role="alert" style={{ margin: 0, color: "var(--danger-text)" }}>{statusError}</p>}
+            <div className="modal__footer">
+              <button type="button" onClick={() => setStatusModal(null)} disabled={isUpdatingStatus}>Cancel</button>
+              <button
+                type="submit"
+                disabled={isUpdatingStatus}
+                className={statusModal.targetStatus === "Active" ? "zone-meters__import-button" : "confirm-dialog__danger"}
+              >
+                {isUpdatingStatus ? "Updating…" : statusModal.targetStatus === "Active" ? "Confirm Activate" : "Confirm Deactivate"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </section>
   );
 }

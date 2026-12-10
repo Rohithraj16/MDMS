@@ -53,7 +53,7 @@
   border-top: 1px solid var(--border-color);
 }
 .confirm-dialog__danger {
-  background: #dc2626;
+  background: var(--danger-text);
   color: var(--danger-button-foreground);
   border: none;
   padding: 0.5rem 1rem;
@@ -62,5 +62,5 @@
 }
 
 .confirm-dialog__danger:hover {
-  background: #b91c1c;
+  opacity: 0.9;
 }

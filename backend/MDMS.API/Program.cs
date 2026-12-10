@@ -166,6 +166,11 @@ if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddHostedService<DevelopmentDataSeederHostedService>();
 }
+builder.Services.AddHostedService<MonthlyBillGenerationHostedService>();
+builder.Services.AddHostedService<BillLifecycleHostedService>();
+builder.Services.AddHostedService<AlertChecksHostedService>();
+builder.Services.AddHostedService<NotificationDeliveryHostedService>();
+builder.Services.AddHostedService<RetentionCleanupHostedService>();
 
 var app = builder.Build();
 

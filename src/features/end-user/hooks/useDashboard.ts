@@ -6,66 +6,71 @@ import type { DashboardData, Period } from "../types/dashboard";
 
 export function useDashboard(period: Period) {
 	const userId = useActiveCustomerId();
-	const [requestState, setRequestState] = useState<{
-		key: string;
-		data: DashboardData | null;
-		error: string;
-		loading: boolean;
-	}>({ key: "", data: null, error: "", loading: true });
+	const [data, setData] = useState<DashboardData | null>(null);
+	const [error, setError] = useState("");
+	const [loadedKey, setLoadedKey] = useState("");
 	const [attempt, setAttempt] = useState(0);
-	const requestKey = `${userId ?? ""}:${period}:${attempt}`;
-	const isCurrentRequest = requestState.key === requestKey;
-	const data = isCurrentRequest ? requestState.data : null;
-	const loading = Boolean(userId) && (!isCurrentRequest || requestState.loading);
-	const error = userId
-		? isCurrentRequest
-			? requestState.error
-			: ""
-		: "A signed-in end-user account is required to load dashboard data.";
+
+	const activeKey = userId ? `${userId}:${period}` : "";
 
 	useEffect(() => {
+		if (!userId) return;
 		const controller = new AbortController();
-		if (!userId) {
-			return () => {
-				controller.abort();
-			};
-		}
-
 		Promise.all([
 			getEndUserDashboard(userId, controller.signal),
 			getConsumption(userId, period, controller.signal),
 		])
 			.then(([dashboard, consumption]) => {
-				setRequestState({
-					key: requestKey,
-					data: {
-						userName: dashboard.userName,
-						currentConsumption: dashboard.currentConsumptionKwh,
-						currentBill: dashboard.thisMonthBillAmount,
-						activeMeters: null,
-						unreadAlerts: null,
-						consumption,
-					},
-					error: "",
-					loading: false,
+				if (controller.signal.aborted) return;
+				setData({
+					userName: dashboard.userName,
+					zoneName: dashboard.zoneName,
+					currentConsumption: dashboard.currentConsumptionKwh,
+					currentMonthConsumption: dashboard.currentMonthConsumptionKwh ?? 0,
+					currentBill: dashboard.thisMonthBillAmount,
+					nextDueDate: dashboard.thisMonthBillDueDate,
+					activeMeters: dashboard.activeMeterCount,
+					unreadNotifications: dashboard.unreadAlertCount,
+					openMeterAlerts: dashboard.openMeterAlertCount ?? 0,
+					openSupportTickets: dashboard.openSupportTicketCount ?? 0,
+					outstandingBalance: dashboard.outstandingBalance,
+					lastPaymentAmount: dashboard.lastPaymentAmount,
+					lastPaymentPaidOn: dashboard.lastPaymentPaidOn,
+					latestReadingValue: dashboard.latestReadingValue ?? null,
+					dataSourceMeterNumber: dashboard.dataSourceMeterNumber,
+					lastSyncedAt: dashboard.lastSyncedTime,
+					meters: dashboard.meters ?? [],
+					recentBills: dashboard.recentBills ?? [],
+					recentPayments: dashboard.recentPayments ?? [],
+					recentNotifications: dashboard.recentNotifications ?? [],
+					recentAlerts: dashboard.recentAlerts ?? [],
+					consumption,
 				});
+				setError("");
+				setLoadedKey(activeKey);
 			})
 			.catch((err) => {
 				if (!controller.signal.aborted) {
-					setRequestState({
-						key: requestKey,
-						data: null,
-						error: getErrorMessage(err),
-						loading: false,
-					});
+					setError(getErrorMessage(err));
+					setLoadedKey(activeKey);
 				}
 			});
-		return () => {
-			controller.abort();
-		};
-	}, [period, attempt, userId, requestKey]);
+
+		return () => controller.abort();
+	}, [activeKey, attempt, period, userId]);
+
+	useEffect(() => {
+		if (!userId) return;
+		const timer = window.setInterval(() => setAttempt((value) => value + 1), 10_000);
+		return () => window.clearInterval(timer);
+	}, [userId]);
 
 	const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-	return { data, loading, error, retry };
+	const loading = Boolean(userId) && data === null && loadedKey !== activeKey;
+	const resolvedError = !userId
+		? "A signed-in end-user account is required to load dashboard data."
+		: error;
+
+	return { data, loading, error: resolvedError, retry };
 }

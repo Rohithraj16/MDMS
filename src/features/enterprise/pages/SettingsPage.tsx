@@ -6,6 +6,7 @@ import { useApiRequest } from "../hooks/useApiRequest";
 import {
   getEnterpriseSettings as getEnterpriseSettingsFull,
   updateEnterpriseSettings,
+  runRetentionCleanup,
   type EnterpriseSettingsState,
 } from "../services/enterpriseApi";
 import "./SettingsPage.css";
@@ -18,6 +19,7 @@ const defaultSettings: EnterpriseSettingsState = {
   auditLogRetentionDays: 365,
   timeZone: "Asia/Kolkata",
   defaultLanguage: "en",
+	dateFormat: "dd/MM/yyyy",
   currency: "INR",
   organizationName: "MDMS Demo Enterprise",
   supportEmail: "support@mdms.example.test",
@@ -34,6 +36,7 @@ export default function SettingsPage() {
   const [draft, setDraft] = useState<EnterpriseSettingsState | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
+  const [cleaning, setCleaning] = useState(false);
 
   const settings = draft ?? request.data ?? defaultSettings;
 
@@ -81,6 +84,20 @@ export default function SettingsPage() {
       toastError(msg);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRetentionCleanup() {
+    setCleaning(true);
+    try {
+      const result = await runRetentionCleanup();
+      const message = `Retention complete: ${result.meterReadingsRemoved} readings, ${result.notificationsRemoved} notifications, ${result.notificationDeliveriesRemoved} messages and ${result.auditEntriesRemoved} audit entries removed.`;
+      setSavedMessage(message);
+      toastSuccess(message);
+    } catch (error: unknown) {
+      toastError(getErrorMessage(error));
+    } finally {
+      setCleaning(false);
     }
   }
 
@@ -143,6 +160,9 @@ export default function SettingsPage() {
                   </select>
                 </div>
               </div>
+              <button type="button" className="settings-reset-button" disabled={cleaning || saving} onClick={() => void handleRetentionCleanup()}>
+                {cleaning ? "Cleaning up…" : "Run retention cleanup now"}
+              </button>
             </section>
 
             <section className="settings-card">
@@ -251,6 +271,15 @@ export default function SettingsPage() {
                         {option}
                       </option>
                     ))}
+                  </select>
+                </div>
+
+                <div className="settings-field">
+                  <label htmlFor="date-format">Date format</label>
+                  <select id="date-format" value={settings.dateFormat} onChange={(event) => updateSetting("dateFormat", event.target.value)}>
+                    <option value="dd/MM/yyyy">DD/MM/YYYY</option>
+                    <option value="MM/dd/yyyy">MM/DD/YYYY</option>
+                    <option value="yyyy-MM-dd">YYYY-MM-DD</option>
                   </select>
                 </div>
               </div>

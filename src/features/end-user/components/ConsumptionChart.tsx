@@ -14,7 +14,6 @@ export default function ConsumptionChart({ points }: ConsumptionChartProps) {
 				{
 					label: "Consumption",
 					values: points.map((point) => point.valueKwh),
-					color: "#2563eb",
 				},
 			]}
 			unit="kWh"

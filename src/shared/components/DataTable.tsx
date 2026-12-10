@@ -6,6 +6,9 @@ export interface DataTableColumn<T extends object> {
   key: keyof T;
   header: string;
   sortable?: boolean;
+  width?: string;
+  align?: "left" | "center" | "right";
+  className?: string;
   render?: (row: T) => ReactNode;
 }
 
@@ -80,74 +83,84 @@ export default function DataTable<T extends object>({
           setCurrentPage(1);
         }}
       />
-      <table className="data-table">
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={String(column.key)}
-                scope="col"
-                aria-sort={
-                  sortConfig?.key === column.key
-                    ? sortConfig.direction === "asc"
-                      ? "ascending"
-                      : "descending"
-                    : "none"
-                }
-              >
-                {column.sortable === false ? (
-                  column.header
-                ) : (
-                  <button
-                    type="button"
-                    className="data-table__sort-button"
-                    onClick={() => {
-                      setCurrentPage(1);
-                      setSortConfig((current) =>
-                        current?.key === column.key
-                          ? {
-                              ...current,
-                              direction:
-                                current.direction === "asc" ? "desc" : "asc",
-                            }
-                          : { key: column.key, direction: "asc" },
-                      );
-                    }}
-                  >
-                    {column.header}
-                    {sortConfig?.key === column.key
-                      ? sortConfig.direction === "asc"
-                        ? " ↑"
-                        : " ↓"
-                      : ""}
-                  </button>
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filteredData.length === 0 ? (
+      <div className="data-table__wrap">
+        <table className="data-table">
+          <thead>
             <tr>
-              <td colSpan={Math.max(columns.length, 1)}>
-                {data.length === 0 ? "No records found." : "No matching records."}
-              </td>
+              {columns.map((column) => (
+                <th
+                  key={String(column.key)}
+                  scope="col"
+                  className={column.className}
+                  style={{ width: column.width, textAlign: column.align }}
+                  aria-sort={
+                    sortConfig?.key === column.key
+                      ? sortConfig.direction === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none"
+                  }
+                >
+                  {column.sortable === false ? (
+                    column.header
+                  ) : (
+                    <button
+                      type="button"
+                      className="data-table__sort-button"
+                      onClick={() => {
+                        setCurrentPage(1);
+                        setSortConfig((current) =>
+                          current?.key === column.key
+                            ? {
+                                ...current,
+                                direction:
+                                  current.direction === "asc" ? "desc" : "asc",
+                              }
+                            : { key: column.key, direction: "asc" },
+                        );
+                      }}
+                    >
+                      {column.header}
+                      {sortConfig?.key === column.key
+                        ? sortConfig.direction === "asc"
+                          ? " ↑"
+                          : " ↓"
+                        : ""}
+                    </button>
+                  )}
+                </th>
+              ))}
             </tr>
-          ) : (
-            paginatedData.map((row) => (
-              <tr key={getRowKey(row)}>
-                {columns.map((column) => (
-                  <td key={String(column.key)}>
-                    {column.render
-                      ? column.render(row)
-                      : String(row[column.key] ?? "—")}
-                  </td>
-                ))}
+          </thead>
+          <tbody>
+            {filteredData.length === 0 ? (
+              <tr>
+                <td colSpan={Math.max(columns.length, 1)}>
+                  {data.length === 0 ? "No records found." : "No matching records."}
+                </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              paginatedData.map((row) => (
+                <tr key={getRowKey(row)}>
+                  {columns.map((column) => {
+                    const rawText = column.render ? undefined : String(row[column.key] ?? "—");
+                    return (
+                      <td
+                        key={String(column.key)}
+                        className={column.className}
+                        style={{ width: column.width, textAlign: column.align }}
+                        title={rawText}
+                      >
+                        {column.render ? column.render(row) : rawText}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
       {totalPages > 1 && (
         <nav className="data-table__pagination" aria-label="Table pagination">
           <span>

@@ -8,6 +8,7 @@ import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge, { type StatusBadgeTone } from "../../../shared/components/StatusBadge";
 import { useActiveZoneId } from "../hooks/useActiveZoneId";
 import { getCustomerDetails, updateUserStatus } from "../services/zoneApi";
+import AddMeterDialog from "../components/AddMeterDialog";
 import type { MeterStatus } from "../types/Meter";
 import type { CustomerDetailsDto } from "../types/Zone";
 import "./MeterDetailsPage.css";
@@ -43,6 +44,7 @@ export default function CustomerDetailsPage() {
 	}>({ key: "" });
 	const [pendingTargetStatus, setPendingTargetStatus] = useState<"Active" | "Inactive" | null>(null);
 	const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+	const [showAddMeter, setShowAddMeter] = useState(false);
 
 	const requestKey = `${zoneId ?? ""}:${customerId ?? ""}:${refreshKey}`;
 	const customer = result.key === requestKey ? (result.data ?? null) : null;
@@ -163,7 +165,33 @@ export default function CustomerDetailsPage() {
 					</section>
 
 					<section className="meter-details__card" aria-labelledby="customer-meters-title">
-						<h2 id="customer-meters-title">Registered meters ({visibleMeters.length})</h2>
+						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
+							<div>
+								<h2 id="customer-meters-title" style={{ margin: 0 }}>
+									Registered meters ({Math.max(visibleMeters.length, customer.meterCount)} of 2 meters assigned)
+								</h2>
+								{Math.max(visibleMeters.length, customer.meterCount) >= 2 && (
+									<p className="meter-details__message" style={{ margin: "4px 0 0" }}>
+										Maximum limit of 2 meters per End User reached.
+									</p>
+								)}
+							</div>
+							{zoneId && (
+								<button
+									type="button"
+									className="zone-users__details-button"
+									disabled={Math.max(visibleMeters.length, customer.meterCount) >= 2 || customer.status !== 0}
+									onClick={() => setShowAddMeter(true)}
+									title={
+										Math.max(visibleMeters.length, customer.meterCount) >= 2
+											? "Maximum of 2 meters assigned"
+											: "Assign a new meter to this customer"
+									}
+								>
+									{Math.max(visibleMeters.length, customer.meterCount) >= 2 ? "2 of 2 Assigned" : "Add Meter"}
+								</button>
+							)}
+						</div>
 						{visibleMeters.length ? (
 							<div className="zone-users__table-wrap">
 								<table className="data-table">
@@ -223,6 +251,17 @@ export default function CustomerDetailsPage() {
 				}}
 				onConfirm={() => void handleConfirmStatusChange()}
 			/>
+
+			{zoneId && customer && (
+				<AddMeterDialog
+					isOpen={showAddMeter}
+					zoneId={zoneId}
+					zoneName={customer.zoneName ?? undefined}
+					fixedCustomerId={customer.id}
+					onClose={() => setShowAddMeter(false)}
+					onCreated={() => setRefreshKey((k) => k + 1)}
+				/>
+			)}
 		</section>
 	);
 }

@@ -10,4 +10,6 @@ public interface IAuthService
     Task<AuthUserDto?> GetCurrentUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    Task LogLogoutAsync(Guid userId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
