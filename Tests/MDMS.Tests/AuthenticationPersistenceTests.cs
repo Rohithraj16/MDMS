@@ -48,16 +48,6 @@ public sealed class AuthenticationPersistenceTests
             ExpiresAt = createdAt.AddHours(1),
             UsedAt = createdAt
         };
-        dbContext.Users.Add(new ApplicationUser
-        {
-            Id = user.Id,
-            UserName = user.Email,
-            NormalizedUserName = user.Email.ToUpperInvariant(),
-            Email = user.Email,
-            NormalizedEmail = user.Email.ToUpperInvariant(),
-            FullName = user.Name,
-            SecurityStamp = Guid.NewGuid().ToString("N")
-        });
         dbContext.PasswordResetTokens.Add(resetToken);
         await dbContext.SaveChangesAsync();
         Assert.Equal(TimeSpan.Zero, resetToken.CreatedAt.Offset);

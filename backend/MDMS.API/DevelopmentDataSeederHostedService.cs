@@ -1,6 +1,5 @@
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Seed;
-using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 
@@ -29,12 +28,8 @@ internal sealed class DevelopmentDataSeederHostedService(
             await dbContext.Database.MigrateAsync(cancellationToken);
         }
 
-        var configuration = services.GetRequiredService<IConfiguration>();
-        if (configuration.GetValue<bool>("SeedDevUsers"))
-        {
-            await DataSeeder.SeedAsync(services, cancellationToken);
-            await AuthenticationSeeder.SeedAsync(services, cancellationToken);
-        }
+        await DataSeeder.SeedAsync(services, cancellationToken);
+        await AuthenticationSeeder.SeedAsync(services, cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

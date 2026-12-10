@@ -38,33 +38,6 @@
 	font-size: 0.9rem;
 	font-weight: 500;
 }
-.auth-label {
-	display: block;
-	margin-bottom: 6px;
-	font-size: 0.9rem;
-	font-weight: 500;
-}
-.auth-role-selector {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 4px;
-	padding: 4px;
-	border: 1px solid var(--border, #d1d5db);
-	border-radius: 9px;
-}
-.auth-role-option {
-	min-height: 38px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--text-secondary, #6b7280);
-	cursor: pointer;
-	font-size: 0.8rem;
-}
-.auth-role-option.is-selected {
-	background: var(--primary, #2563eb);
-	color: var(--accent-foreground);
-}
 .auth-field input[type="email"],
 .auth-field input[type="text"],
 .auth-field input[type="password"] {

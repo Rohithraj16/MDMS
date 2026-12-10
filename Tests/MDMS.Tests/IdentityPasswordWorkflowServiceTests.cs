@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
 using MDMS.Infrastructure.Accounts;
@@ -20,7 +18,7 @@ public sealed class IdentityPasswordWorkflowServiceTests
     private const string StrongPassword = "InitialPassword123!";
 
     [Fact]
-    public async Task ForgotPasswordStoresOnlyTokenHashAndTokenCannotBeReused()
+    public async Task ForgotPasswordSendsIdentityResetLinkAndTokenCannotBeReused()
     {
         await using var fixture = await PasswordWorkflowFixture.CreateAsync();
         var user = await fixture.CreateUserAsync("reset@example.test", hasPassword: true);
@@ -33,15 +31,18 @@ public sealed class IdentityPasswordWorkflowServiceTests
         var link = GetLink(message.HtmlBody);
         Assert.Equal("/reset-password", link.AbsolutePath);
         var query = ParseQuery(link.Query);
-        Assert.False(query.ContainsKey("email"));
+        Assert.Equal(user.Email, query["email"]);
 
         var invalidPassword = await fixture.Service.ResetPasswordAsync(
+            user.Email!,
             query["token"],
             "weak");
         var reset = await fixture.Service.ResetPasswordAsync(
+            user.Email!,
             query["token"],
             "UpdatedPassword123!");
         var reuse = await fixture.Service.ResetPasswordAsync(
+            user.Email!,
             query["token"],
             "AnotherPassword123!");
 
@@ -49,9 +50,7 @@ public sealed class IdentityPasswordWorkflowServiceTests
         Assert.Equal(PasswordWorkflowStatus.Success, reset.Status);
         Assert.Equal(PasswordWorkflowStatus.InvalidToken, reuse.Status);
         Assert.True(await fixture.UserManager.CheckPasswordAsync(user, "UpdatedPassword123!"));
-        var storedToken = Assert.Single(await fixture.DbContext.PasswordResetTokens.ToListAsync());
-        Assert.NotEqual(query["token"], storedToken.TokenHash);
-        Assert.NotNull(storedToken.UsedAt);
+        Assert.Empty(await fixture.DbContext.PasswordResetTokens.ToListAsync());
     }
 
     [Fact]
@@ -82,27 +81,6 @@ public sealed class IdentityPasswordWorkflowServiceTests
     }
 
     [Fact]
-    public async Task ExpiredResetTokenIsRejected()
-    {
-        await using var fixture = await PasswordWorkflowFixture.CreateAsync();
-        var user = await fixture.CreateUserAsync("expired@example.test", hasPassword: true);
-        const string rawToken = "expired-raw-token";
-        fixture.DbContext.PasswordResetTokens.Add(new MDMS.Domain.Entities.PasswordResetToken
-        {
-            UserId = user.Id,
-            TokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken))),
-            CreatedAt = DateTimeOffset.UtcNow.AddHours(-1),
-            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1)
-        });
-        await fixture.DbContext.SaveChangesAsync();
-
-        var result = await fixture.Service.ResetPasswordAsync(rawToken, "UpdatedPassword123!");
-
-        Assert.Equal(PasswordWorkflowStatus.InvalidToken, result.Status);
-        Assert.True(await fixture.UserManager.CheckPasswordAsync(user, StrongPassword));
-    }
-
-    [Fact]
     public async Task InactiveAccountsDoNotReceiveResetMailAndCannotReset()
     {
         await using var fixture = await PasswordWorkflowFixture.CreateAsync();
@@ -110,11 +88,12 @@ public sealed class IdentityPasswordWorkflowServiceTests
 
         await fixture.Service.RequestPasswordResetAsync(user.Email!);
         var reset = await fixture.Service.ResetPasswordAsync(
+            user.Email!,
             "not-a-token",
             "UpdatedPassword123!");
 
         Assert.Empty(fixture.Email.Messages);
-        Assert.Equal(PasswordWorkflowStatus.InvalidToken, reset.Status);
+        Assert.Equal(PasswordWorkflowStatus.AccountInactive, reset.Status);
     }
 
     [Fact]
@@ -186,10 +165,8 @@ public sealed class IdentityPasswordWorkflowServiceTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddDataProtection();
-            services.AddSingleton<TimeProvider>(TimeProvider.System);
             services.AddSingleton<IConfiguration>(configuration);
             services.AddSingleton<IEmailSender>(email);
-            services.AddSingleton<IEmailQueue>(new InlineEmailQueue(email));
             services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
             services.AddIdentityCore<ApplicationUser>(options =>
                 {
@@ -253,15 +230,6 @@ public sealed class IdentityPasswordWorkflowServiceTests
         {
             Messages.Add(new EmailMessage(to, subject, htmlBody));
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class InlineEmailQueue(RecordingEmailSender email) : IEmailQueue
-    {
-        public bool TryEnqueue(string to, string subject, string htmlBody)
-        {
-            email.SendEmailAsync(to, subject, htmlBody).GetAwaiter().GetResult();
-            return true;
         }
     }
 

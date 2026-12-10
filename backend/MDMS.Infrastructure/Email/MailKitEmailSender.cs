@@ -1,17 +1,15 @@
 using MDMS.Application.Email;
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using MimeKit;
-using System.Net;
-using System.Text.RegularExpressions;
 
 namespace MDMS.Infrastructure.Email;
 
 public sealed class MailKitEmailSender(
-    IOptions<SmtpEmailSettings> options,
+    IConfiguration configuration,
     IHostEnvironment environment,
     ILogger<MailKitEmailSender> logger) : IEmailSender
 {
@@ -21,9 +19,17 @@ public sealed class MailKitEmailSender(
         string htmlBody,
         CancellationToken cancellationToken = default)
     {
-        var settings = options.Value;
+        var smtpSection = configuration.GetSection(SmtpEmailSettings.SectionName);
+        var settings = new SmtpEmailSettings
+        {
+            Host = smtpSection["Host"] ?? string.Empty,
+            Port = int.TryParse(smtpSection["Port"], out var port) ? port : 0,
+            Username = smtpSection["Username"] ?? string.Empty,
+            Password = smtpSection["Password"] ?? string.Empty,
+            SenderEmail = smtpSection["SenderEmail"] ?? string.Empty
+        };
 
-        if (environment.IsDevelopment() && IsMissingConfiguration(settings))
+        if (environment.IsDevelopment() && IsMissingConfiguration(smtpSection))
         {
             logger.LogInformation("Email skipped because SMTP is not configured.");
             return;
@@ -34,29 +40,21 @@ public sealed class MailKitEmailSender(
         try
         {
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress(settings.FromName, settings.SenderEmail));
+            message.From.Add(new MailboxAddress("MDMS", settings.SenderEmail));
             message.To.Add(MailboxAddress.Parse(to));
             message.Subject = subject;
-            var plainText = WebUtility.HtmlDecode(Regex.Replace(htmlBody, "<[^>]+>", " "));
-            var link = Regex.Match(htmlBody, @"href=""([^""]+)""", RegexOptions.IgnoreCase);
-            if (link.Success)
-                plainText += Environment.NewLine + WebUtility.HtmlDecode(link.Groups[1].Value);
-            message.Body = new BodyBuilder
-            {
-                HtmlBody = htmlBody,
-                TextBody = plainText
-            }.ToMessageBody();
+            message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
 
             using var client = new SmtpClient();
             await client.ConnectAsync(
                 settings.Host,
                 settings.Port,
-                settings.UseSsl
-                    ? SecureSocketOptions.SslOnConnect
-                    : settings.StartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.None,
+                SecureSocketOptions.StartTls,
                 cancellationToken);
-            if (!string.IsNullOrWhiteSpace(settings.Username))
-                await client.AuthenticateAsync(settings.Username, settings.Password, cancellationToken);
+            await client.AuthenticateAsync(
+                settings.Username,
+                settings.Password,
+                cancellationToken);
             await client.SendAsync(FormatOptions.Default, new SmtpSendRequest(message), cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
         }
@@ -73,8 +71,10 @@ public sealed class MailKitEmailSender(
         }
     }
 
-    private static bool IsMissingConfiguration(SmtpEmailSettings settings) =>
-        string.IsNullOrWhiteSpace(settings.Host)
-        || settings.Port == 0
-        || string.IsNullOrWhiteSpace(settings.SenderEmail);
+    private static bool IsMissingConfiguration(IConfigurationSection section) =>
+        string.IsNullOrWhiteSpace(section["Host"])
+        || string.IsNullOrWhiteSpace(section["Port"])
+        || string.IsNullOrWhiteSpace(section["SenderEmail"])
+        || string.IsNullOrWhiteSpace(section["Username"])
+        || string.IsNullOrWhiteSpace(section["Password"]);
 }

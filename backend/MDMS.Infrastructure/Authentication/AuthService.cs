@@ -20,8 +20,6 @@ public sealed class AuthService(
     public async Task<LoginResult> LoginAsync(
         string email,
         string password,
-        string? selectedRole = null,
-        bool rememberMe = false,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -48,22 +46,13 @@ public sealed class AuthService(
         var roles = await userManager.GetRolesAsync(user);
         if (roles.Count != 1
             || !SupportedRoles.Contains(roles[0])
-            || (roles[0] == "ZoneAdmin" && !user.ZoneId.HasValue)
-            || (selectedRole is not null && !string.Equals(
-                roles[0], NormalizeSelectedRole(selectedRole), StringComparison.Ordinal)))
+            || (roles[0] == "ZoneAdmin" && !user.ZoneId.HasValue))
         {
-            return selectedRole is not null
-                ? new LoginResult(LoginResultCode.InvalidCredentials)
-                : new LoginResult(LoginResultCode.AccountNotConfigured);
+            return new LoginResult(LoginResultCode.AccountNotConfigured);
         }
 
         var role = roles[0];
-        var issuedToken = tokenService.CreateToken(
-            user.Id,
-            role,
-            user.ZoneId,
-            rememberMe ? TimeSpan.FromDays(30) : null,
-            user.SecurityStamp);
+        var issuedToken = tokenService.CreateToken(user.Id, role, user.ZoneId);
         return new LoginResult(
             LoginResultCode.Success,
             new LoginResponse(
@@ -121,12 +110,4 @@ public sealed class AuthService(
 
     private static string ToClientRole(string identityRole) =>
         identityRole == "EnterpriseAdmin" ? Role.Enterprise.ToString() : identityRole;
-
-    private static string NormalizeSelectedRole(string role) => role switch
-    {
-        "Enterprise" or "EnterpriseAdmin" => "EnterpriseAdmin",
-        "ZoneAdmin" => "ZoneAdmin",
-        "EndUser" => "EndUser",
-        _ => string.Empty
-    };
 }

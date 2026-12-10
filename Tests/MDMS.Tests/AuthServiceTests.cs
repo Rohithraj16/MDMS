@@ -109,28 +109,6 @@ public sealed class AuthServiceTests
         Assert.Equal(LoginResultCode.AccountDeactivated, correctPassword.Code);
     }
 
-    [Fact]
-    public async Task Login_RejectsWrongSelectedRoleAndRememberMeExtendsLifetime()
-    {
-        await using var fixture = await AuthFixture.CreateAsync();
-        var user = await fixture.CreateIdentityUserAsync(
-            "enterprise@example.test",
-            "Enterprise User",
-            "EnterpriseAdmin");
-
-        var wrongRole = await fixture.AuthService.LoginAsync(
-            user.Email!, ValidPassword, "ZoneAdmin");
-        var remembered = await fixture.AuthService.LoginAsync(
-            user.Email!, ValidPassword, "Enterprise", rememberMe: true);
-
-        Assert.Equal(LoginResultCode.InvalidCredentials, wrongRole.Code);
-        var response = Assert.IsType<LoginResponse>(remembered.Response);
-        Assert.InRange(
-            response.ExpiresAtUtc - DateTimeOffset.UtcNow,
-            TimeSpan.FromDays(29),
-            TimeSpan.FromDays(30));
-    }
-
     private sealed class AuthFixture : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;

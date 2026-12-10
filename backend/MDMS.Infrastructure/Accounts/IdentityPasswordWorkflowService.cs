@@ -1,14 +1,10 @@
 using System.Text;
 using System.Text.Encodings.Web;
-using System.Security.Cryptography;
 using MDMS.Application.Accounts;
 using MDMS.Application.Email;
-using MDMS.Domain.Entities;
-using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -16,12 +12,9 @@ namespace MDMS.Infrastructure.Accounts;
 
 public sealed class IdentityPasswordWorkflowService(
     UserManager<ApplicationUser> userManager,
-    ApplicationDbContext dbContext,
     IEmailSender emailSender,
-    IEmailQueue emailQueue,
     IConfiguration configuration,
-    ILogger<IdentityPasswordWorkflowService> logger,
-    TimeProvider timeProvider) : IPasswordWorkflowService
+    ILogger<IdentityPasswordWorkflowService> logger) : IPasswordWorkflowService
 {
     public async Task RequestPasswordResetAsync(
         string email,
@@ -34,28 +27,11 @@ public sealed class IdentityPasswordWorkflowService(
 
         try
         {
-            var now = timeProvider.GetUtcNow();
-            var rawToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-            var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
-            await dbContext.PasswordResetTokens
-                .Where(item => item.UserId == user.Id && item.UsedAt == null)
-                .ExecuteUpdateAsync(update => update.SetProperty(item => item.UsedAt, now), cancellationToken);
-            dbContext.PasswordResetTokens.Add(new PasswordResetToken
-            {
-                UserId = user.Id,
-                TokenHash = tokenHash,
-                ExpiresAt = now.AddMinutes(30),
-                CreatedAt = now
-            });
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await SendLinkEmailAsync(
+            await SendPasswordLinkAsync(
                 user,
                 "reset-password",
                 "Reset your MDMS password",
                 "A password reset was requested for your MDMS account.",
-                rawToken,
-                includeEmail: false,
-                queueEmail: true,
                 cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -71,50 +47,22 @@ public sealed class IdentityPasswordWorkflowService(
     }
 
     public async Task<PasswordWorkflowResult> ResetPasswordAsync(
-        string rawToken,
+        string email,
+        string encodedToken,
         string newPassword,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(rawToken) || rawToken.Length > 256)
+        var user = await userManager.FindByEmailAsync(email.Trim());
+        if (user is null)
+            return Result(PasswordWorkflowStatus.UserNotFound);
+        if (!user.IsActive)
+            return Result(PasswordWorkflowStatus.AccountInactive);
+        if (!TryDecodeToken(encodedToken, out var token))
             return Result(PasswordWorkflowStatus.InvalidToken);
 
-        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
-        var now = timeProvider.GetUtcNow();
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var resetToken = await dbContext.PasswordResetTokens.SingleOrDefaultAsync(
-            item => item.TokenHash == tokenHash && item.UsedAt == null && item.ExpiresAt > now,
-            cancellationToken);
-        if (resetToken is null)
-            return Result(PasswordWorkflowStatus.InvalidToken);
-
-        var user = await userManager.FindByIdAsync(resetToken.UserId.ToString());
-        if (user is null || !user.IsActive)
-            return Result(PasswordWorkflowStatus.InvalidToken);
-
-        var passwordErrors = new List<string>();
-        foreach (var validator in userManager.PasswordValidators)
-        {
-            var validation = await validator.ValidateAsync(userManager, user, newPassword);
-            if (!validation.Succeeded)
-                passwordErrors.AddRange(validation.Errors.Select(error => error.Description));
-        }
-        if (passwordErrors.Count > 0)
-            return Result(PasswordWorkflowStatus.PasswordPolicyFailed, passwordErrors);
-
-        user.PasswordHash = userManager.PasswordHasher.HashPassword(user, newPassword);
-        user.SecurityStamp = Guid.NewGuid().ToString("N");
-        var update = await userManager.UpdateAsync(user);
-        if (!update.Succeeded)
-            return FromIdentityResult(update);
-
-        resetToken.UsedAt = now;
-        await dbContext.PasswordResetTokens
-            .Where(item => item.UserId == user.Id && item.Id != resetToken.Id && item.UsedAt == null)
-            .ExecuteUpdateAsync(builder => builder.SetProperty(item => item.UsedAt, now), cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return Result(PasswordWorkflowStatus.Success);
+        var identityResult = await userManager.ResetPasswordAsync(user, token, newPassword);
+        return FromIdentityResult(identityResult);
     }
 
     public async Task SendAccountSetupLinkAsync(
@@ -188,44 +136,22 @@ public sealed class IdentityPasswordWorkflowService(
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        await SendLinkEmailAsync(
-            user, path, subject, intro, encodedToken,
-            includeEmail: true, queueEmail: false, cancellationToken);
-    }
-
-    private async Task SendLinkEmailAsync(
-        ApplicationUser user,
-        string path,
-        string subject,
-        string intro,
-        string encodedToken,
-        bool includeEmail,
-        bool queueEmail,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(user.Email))
-            throw new InvalidOperationException("The account has no email address.");
-
-        var link = BuildLink(path, includeEmail ? user.Email : null, encodedToken);
+        var link = BuildLink(path, user.Email, encodedToken);
         var encodedLink = HtmlEncoder.Default.Encode(link);
         var body = $"""
-            <h1>MDMS</h1>
             <p>{HtmlEncoder.Default.Encode(intro)}</p>
-            <p><a href="{encodedLink}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px">Reset password</a></p>
-            <p>This link expires in 30 minutes. If you did not request this email, you can ignore it.</p>
+            <p><a href="{encodedLink}">Continue to your MDMS account</a></p>
+            <p>This link expires in 30 minutes. If you did not request it, you can ignore this email.</p>
             """;
 
-        if (queueEmail)
-        {
-            if (!emailQueue.TryEnqueue(user.Email, subject, body))
-                throw new InvalidOperationException("The password recovery email queue is unavailable.");
-            return;
-        }
-
-        await emailSender.SendEmailAsync(user.Email, subject, body, cancellationToken);
+        await emailSender.SendEmailAsync(
+            user.Email,
+            subject,
+            body,
+            cancellationToken);
     }
 
-    private string BuildLink(string path, string? email, string encodedToken)
+    private string BuildLink(string path, string email, string encodedToken)
     {
         var configuredBaseUrl = configuration["FrontendBaseUrl"];
         if (!Uri.TryCreate(configuredBaseUrl, UriKind.Absolute, out var baseUri)
@@ -236,8 +162,8 @@ public sealed class IdentityPasswordWorkflowService(
             throw new InvalidOperationException("FrontendBaseUrl must be a valid HTTP or HTTPS base URL.");
         }
 
-        var emailQuery = email is null ? string.Empty : $"email={Uri.EscapeDataString(email)}&";
-        return $"{baseUri.ToString().TrimEnd('/')}/{path}?{emailQuery}token={Uri.EscapeDataString(encodedToken)}";
+        return $"{baseUri.ToString().TrimEnd('/')}/{path}"
+            + $"?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(encodedToken)}";
     }
 
     private static bool TryDecodeToken(string encodedToken, out string token)

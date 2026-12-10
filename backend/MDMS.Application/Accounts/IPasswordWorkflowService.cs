@@ -5,7 +5,8 @@ public interface IPasswordWorkflowService
     Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken = default);
 
     Task<PasswordWorkflowResult> ResetPasswordAsync(
-        string token,
+        string email,
+        string encodedToken,
         string newPassword,
         CancellationToken cancellationToken = default);
 
