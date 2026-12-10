@@ -41,15 +41,7 @@ public sealed class PasswordResetControllerTests
             string token, string newPassword, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PasswordWorkflowResult(PasswordWorkflowStatus.Success, []));
 
-        public Task SendAccountSetupLinkAsync(Guid userId, CancellationToken cancellationToken = default, string? invitedBy = null) =>
-            Task.CompletedTask;
-
-        public Task<PreparedAccountSetupInvite> PrepareAccountSetupInviteAsync(
-            Guid userId, string? invitedBy = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new PreparedAccountSetupInvite("test@example.test", "invite", "body"));
-
-        public Task QueueAccountSetupInviteAsync(
-            PreparedAccountSetupInvite invitation, CancellationToken cancellationToken = default) =>
+        public Task SendAccountSetupLinkAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
         public Task<PasswordWorkflowResult> CompleteAccountSetupAsync(

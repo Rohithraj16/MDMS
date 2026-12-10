@@ -20,6 +20,7 @@ public sealed class MeterConfiguration : IEntityTypeConfiguration<Meter>
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.TariffCategory);
         builder.HasIndex(x => x.InstalledDate);
+        builder.HasOne(x => x.OwnerUser).WithMany(x => x.OwnedMeters).HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
         builder.HasOne(x => x.Zone).WithMany(x => x.Meters).HasForeignKey(x => x.ZoneId).OnDelete(DeleteBehavior.Restrict).IsRequired();
     }
 }

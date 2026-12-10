@@ -56,8 +56,7 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
             zones = zones.Where(zone =>
                 zone.Name.ToLower().Contains(search)
                 || zone.Location.ToLower().Contains(search)
-                || dbContext.Users.Where(user => user.Id == zone.AdminUserId)
-                    .Select(user => user.FullName.ToLower()).FirstOrDefault()!.Contains(search));
+                || (zone.AdminUser != null && zone.AdminUser.Name.ToLower().Contains(search)));
         }
 
         if (status.HasValue)
@@ -93,8 +92,7 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Latitude,
                 zone.Longitude,
                 zone.Description,
-                dbContext.Users.Where(user => user.Id == zone.AdminUserId)
-                    .Select(user => user.FullName).FirstOrDefault(),
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
                 zone.Version,
@@ -131,8 +129,7 @@ public sealed class ZoneQueries(ApplicationDbContext dbContext, ICurrentUser cur
                 zone.Latitude,
                 zone.Longitude,
                 zone.Description,
-                dbContext.Users.Where(user => user.Id == zone.AdminUserId)
-                    .Select(user => user.FullName).FirstOrDefault(),
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
                 zone.Version,

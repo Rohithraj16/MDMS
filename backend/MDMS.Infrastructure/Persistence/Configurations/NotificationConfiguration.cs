@@ -18,5 +18,6 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         builder.HasIndex(x => x.IsRead);
         builder.HasIndex(x => x.CreatedAt);
         builder.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt });
+        builder.HasOne(x => x.User).WithMany(x => x.Notifications).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict).IsRequired();
     }
 }

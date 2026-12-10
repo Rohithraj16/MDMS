@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Data;
-using System.ComponentModel.DataAnnotations;
 using MDMS.Application.Access;
 using MDMS.Application.Accounts;
 using MDMS.Application.Zones;
@@ -29,17 +28,6 @@ public sealed class ZoneManagementService(
         if (currentUser.UserId is not Guid actorId)
             return new(ZoneManagementOutcome.Failed, Errors: ["The authenticated user could not be identified."]);
 
-        if (command.Admin is not null)
-        {
-            if (!string.IsNullOrWhiteSpace(command.Admin.PhoneNumber)
-                && !new PhoneAttribute().IsValid(command.Admin.PhoneNumber))
-                return new(ZoneManagementOutcome.ValidationError, Errors: ["The Zone Admin phone number is invalid."]);
-
-            var adminEmail = User.NormalizeEmail(command.Admin.Email);
-            if (await userManager.FindByEmailAsync(adminEmail) is not null)
-                return new(ZoneManagementOutcome.InvalidAdmin, Errors: ["An account with this email address already exists."]);
-        }
-
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var zone = new Zone
         {
@@ -52,28 +40,51 @@ public sealed class ZoneManagementService(
             Status = ZoneStatus.Active
         };
 
+        if (command.Admin is not null)
+        {
+            var adminEmail = User.NormalizeEmail(command.Admin.Email);
+            if (await dbContext.DomainUsers.AnyAsync(
+                    user => user.Email == adminEmail,
+                    cancellationToken))
+            {
+                dbContext.AuditLogs.Add(CreateAuditLog(
+                    actorId,
+                    "Zone.Created",
+                    zone.Id,
+                    AuditLogStatus.Failure));
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return new(
+                    ZoneManagementOutcome.InvalidAdmin,
+                    Errors: ["An account with this email address already exists."]);
+            }
+
+            var domainAdmin = new User
+            {
+                Name = command.Admin.FullName.Trim(),
+                Email = adminEmail,
+                PasswordHash = CreateLegacyPasswordHash(),
+                Phone = command.Admin.PhoneNumber?.Trim() ?? string.Empty,
+                Role = Role.ZoneAdmin,
+                IsActive = true,
+                CreatedAt = timeProvider.GetUtcNow()
+            };
+            dbContext.DomainUsers.Add(domainAdmin);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            zone.AdminUser = domainAdmin;
+            zone.AdminUserId = domainAdmin.Id;
+        }
+
         dbContext.Zones.Add(zone);
         await dbContext.SaveChangesAsync(cancellationToken);
-        dbContext.ZoneSettings.AddRange(new[]
-        {
-            new ZoneSettings { ZoneId = zone.Id, Key = "HighConsumptionThreshold", Value = "100" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "LowVoltageThresholdVolts", Value = "200" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "HighVoltageThresholdVolts", Value = "250" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "AlertNotificationsEnabled", Value = "true" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "EmailNotificationsEnabled", Value = "true" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "SmsNotificationsEnabled", Value = "false" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "InAppNotificationsEnabled", Value = "true" },
-            new ZoneSettings { ZoneId = zone.Id, Key = "DefaultTariffCategory", Value = TariffCategory.Residential.ToString() }
-        });
-        await dbContext.SaveChangesAsync(cancellationToken);
 
-        PreparedAccountSetupInvite? invitation = null;
         if (command.Admin is not null)
         {
             var adminEmail = User.NormalizeEmail(command.Admin.Email);
             var identityAdmin = new ApplicationUser
             {
-                Id = Guid.NewGuid(),
+                Id = zone.AdminUserId!.Value,
                 UserName = adminEmail,
                 Email = adminEmail,
                 PhoneNumber = command.Admin.PhoneNumber?.Trim(),
@@ -101,28 +112,16 @@ public sealed class ZoneManagementService(
                 return IdentityFailure(roleResult);
             }
 
-            zone.AdminUserId = identityAdmin.Id;
+            var domainAdmin = zone.AdminUser!;
+            domainAdmin.ZoneId = zone.Id;
             await dbContext.SaveChangesAsync(cancellationToken);
-            invitation = await passwordWorkflowService.PrepareAccountSetupInviteAsync(
-                identityAdmin.Id,
-                await ResolveActorNameAsync(actorId),
-                cancellationToken);
-            dbContext.AuditLogs.Add(new AuditLog
-            {
-                UserId = actorId,
-                Action = "User.Created",
-                Resource = $"User:{identityAdmin.Id}",
-                Status = AuditLogStatus.Success,
-                Timestamp = timeProvider.GetUtcNow()
-            });
+            await passwordWorkflowService.SendAccountSetupLinkAsync(identityAdmin.Id, cancellationToken);
         }
 
         dbContext.AuditLogs.Add(CreateAuditLog(actorId, "Zone.Created", zone.Id, AuditLogStatus.Success));
         await dbContext.SaveChangesAsync(cancellationToken);
         var result = await GetZoneDtoAsync(zone.Id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        if (invitation is not null)
-            await passwordWorkflowService.QueueAccountSetupInviteAsync(invitation, cancellationToken);
         return new(ZoneManagementOutcome.Success, result);
     }
 
@@ -368,19 +367,12 @@ public sealed class ZoneManagementService(
                 zone.Latitude,
                 zone.Longitude,
                 zone.Description,
-                dbContext.Users.Where(user => user.Id == zone.AdminUserId)
-                    .Select(user => user.FullName).FirstOrDefault(),
+                zone.AdminUser == null ? null : zone.AdminUser.Name,
                 zone.Meters.Count(),
                 zone.Status,
                 zone.Version,
                 zone.AdminUserId))
             .SingleAsync(cancellationToken);
-
-    private async Task<string> ResolveActorNameAsync(Guid actorId)
-    {
-        var actor = await userManager.FindByIdAsync(actorId.ToString());
-        return actor?.FullName is { Length: > 0 } name ? name : actor?.Email ?? "an MDMS administrator";
-    }
 
     private void IncrementTestProviderVersion(Zone zone)
     {
@@ -423,6 +415,9 @@ public sealed class ZoneManagementService(
                 ? ["An account with this email address already exists."]
                 : result.Errors.Select(error => error.Description).ToArray());
     }
+
+    private static string CreateLegacyPasswordHash() =>
+        BCrypt.Net.BCrypt.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

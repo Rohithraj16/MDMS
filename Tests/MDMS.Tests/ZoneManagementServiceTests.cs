@@ -42,24 +42,13 @@ public sealed class ZoneManagementServiceTests
         Assert.Equal(result.Value.Id, identityAdmin.ZoneId);
         Assert.Equal(new[] { "ZoneAdmin" }, await fixture.UserManager.GetRolesAsync(identityAdmin));
         Assert.Equal(new[] { identityAdmin.Id }, fixture.PasswordWorkflow.SetupUserIds);
-        Assert.Empty(await fixture.DbContext.DomainUsers.Where(user => user.Id == identityAdmin.Id).ToListAsync());
 
-        var audits = await fixture.DbContext.AuditLogs.OrderBy(audit => audit.Action).ToListAsync();
-        Assert.Collection(audits,
-            audit =>
-            {
-                Assert.Equal("User.Created", audit.Action);
-                Assert.Equal(fixture.ActorId, audit.UserId);
-                Assert.Equal($"User:{identityAdmin.Id}", audit.Resource);
-            },
-            audit =>
-            {
-                Assert.Equal("Zone.Created", audit.Action);
-                Assert.Equal(fixture.ActorId, audit.UserId);
-                Assert.Equal($"Zone/{result.Value.Id}", audit.Resource);
-                Assert.Equal(AuditLogStatus.Success, audit.Status);
-                Assert.Equal(TimeSpan.Zero, audit.Timestamp.Offset);
-            });
+        var audit = await fixture.DbContext.AuditLogs.SingleAsync();
+        Assert.Equal(fixture.ActorId, audit.UserId);
+        Assert.Equal("Zone.Created", audit.Action);
+        Assert.Equal($"Zone/{result.Value.Id}", audit.Resource);
+        Assert.Equal(AuditLogStatus.Success, audit.Status);
+        Assert.Equal(TimeSpan.Zero, audit.Timestamp.Offset);
     }
 
     [Fact]
@@ -276,18 +265,6 @@ public sealed class ZoneManagementServiceTests
                 Phone = "+910000000000"
             });
             await fixture.DbContext.SaveChangesAsync();
-            var actor = new ApplicationUser
-            {
-                Id = actorId,
-                UserName = "enterprise.admin@example.test",
-                Email = "enterprise.admin@example.test",
-                NormalizedUserName = "ENTERPRISE.ADMIN@EXAMPLE.TEST",
-                NormalizedEmail = "ENTERPRISE.ADMIN@EXAMPLE.TEST",
-                FullName = "Enterprise Admin",
-                LockoutEnabled = true
-            };
-            await fixture.UserManager.CreateAsync(actor);
-            await fixture.UserManager.AddToRoleAsync(actor, "EnterpriseAdmin");
             return fixture;
         }
 
@@ -318,7 +295,6 @@ public sealed class ZoneManagementServiceTests
             await DbContext.SaveChangesAsync();
 
             owner.ZoneId = zone.Id;
-            await CreateIdentityUserAsync(owner, "EndUser", zone.Id);
             DbContext.Meters.AddRange(
                 NewMeter("ACTIVE-001", owner.Id, zone.Id, MeterStatus.Active),
                 NewMeter("ACTIVE-002", owner.Id, zone.Id, MeterStatus.Active),
@@ -354,7 +330,6 @@ public sealed class ZoneManagementServiceTests
             await DbContext.SaveChangesAsync();
 
             owner.ZoneId = zone.Id;
-            await CreateIdentityUserAsync(owner, "EndUser", zone.Id);
             for (var i = 0; i < activeCount; i++)
             {
                 DbContext.Meters.Add(NewMeter($"ACTIVE-{i + 1:000}", owner.Id, zone.Id, MeterStatus.Active));
@@ -362,24 +337,6 @@ public sealed class ZoneManagementServiceTests
 
             await DbContext.SaveChangesAsync();
             return zone;
-        }
-
-        private async Task CreateIdentityUserAsync(User user, string role, Guid? zoneId = null)
-        {
-            var identityUser = new ApplicationUser
-            {
-                Id = user.Id,
-                UserName = user.Email,
-                Email = user.Email,
-                NormalizedUserName = user.Email.ToUpperInvariant(),
-                NormalizedEmail = user.Email.ToUpperInvariant(),
-                FullName = user.Name,
-                ZoneId = zoneId,
-                PhoneNumber = user.Phone,
-                LockoutEnabled = true
-            };
-            await UserManager.CreateAsync(identityUser);
-            await UserManager.AddToRoleAsync(identityUser, role);
         }
 
         public async ValueTask DisposeAsync()
@@ -403,22 +360,11 @@ public sealed class ZoneManagementServiceTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task SendAccountSetupLinkAsync(Guid userId, CancellationToken cancellationToken = default, string? invitedBy = null)
+        public Task SendAccountSetupLinkAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             SetupUserIds.Add(userId);
             return Task.CompletedTask;
         }
-
-        public Task<PreparedAccountSetupInvite> PrepareAccountSetupInviteAsync(
-            Guid userId, string? invitedBy = null, CancellationToken cancellationToken = default)
-        {
-            SetupUserIds.Add(userId);
-            return Task.FromResult(new PreparedAccountSetupInvite("test@example.test", "invite", "body"));
-        }
-
-        public Task QueueAccountSetupInviteAsync(
-            PreparedAccountSetupInvite invitation, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
 
         public Task<PasswordWorkflowResult> CompleteAccountSetupAsync(
             string email,

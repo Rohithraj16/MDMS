@@ -1,9 +1,7 @@
 using System.Security.Claims;
 using System.Text;
-using System.Collections.Concurrent;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
-using MDMS.Application.Email;
 using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Hosting;
@@ -34,7 +32,6 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
 
     public HttpClient Client { get; private set; } = null!;
     public ApiSeedData SeedData { get; private set; } = null!;
-    public RecordingIntegrationEmailSender EmailSender { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -50,15 +47,11 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
                 ["Authentication:Jwt:Audience"] = JwtAudience,
                 ["Authentication:Jwt:AccessTokenMinutes"] = "30",
                 ["Cors:AllowedOrigins:0"] = "http://localhost:5173",
-                ["FrontendBaseUrl"] = "http://localhost:5173",
                 ["Seed:DefaultPassword"] = TestPassword
             });
         });
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<IEmailSender>();
-            services.AddSingleton(EmailSender);
-            services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<RecordingIntegrationEmailSender>());
             services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.RemoveAll<ApplicationDbContext>();
@@ -97,40 +90,33 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         var zoneA = NewZone("Test Zone A", zoneAdminA.Id);
         var zoneB = NewZone("Test Zone B", zoneAdminB.Id);
 
-        dbContext.DomainUsers.AddRange(enterprise, zoneAdminA, zoneAdminB);
+        var customerA1 = NewDomainUser("customer.a1@test.example", "Customer A1", Role.EndUser, zoneA.Id);
+        var customerA2 = NewDomainUser("customer.a2@test.example", "Customer A2", Role.EndUser, zoneA.Id);
+        var customerB1 = NewDomainUser("customer.b1@test.example", "Customer B1", Role.EndUser, zoneB.Id);
+        var customerB2 = NewDomainUser("customer.b2@test.example", "Customer B2", Role.EndUser, zoneB.Id, isActive: false);
+
+        var meterA1 = NewMeter("TEST-A1-01", customerA1.Id, zoneA.Id);
+        var meterA2 = NewMeter("TEST-A2-01", customerA2.Id, zoneA.Id);
+        var meterB1 = NewMeter("TEST-B1-01", customerB1.Id, zoneB.Id);
+        var meterB2 = NewMeter("TEST-B2-01", customerB2.Id, zoneB.Id);
+
+        dbContext.DomainUsers.AddRange(
+            enterprise, zoneAdminA, zoneAdminB, customerA1, customerA2, customerB1, customerB2);
+        dbContext.Zones.AddRange(zoneA, zoneB);
+        dbContext.Meters.AddRange(meterA1, meterA2, meterB1, meterB2);
+        await dbContext.SaveChangesAsync();
+        zoneAdminA.ZoneId = zoneA.Id;
+        zoneAdminB.ZoneId = zoneB.Id;
         await dbContext.SaveChangesAsync();
 
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         await CreateIdentityUserAsync(userManager, enterprise, "EnterpriseAdmin");
         await CreateIdentityUserAsync(userManager, zoneAdminA, "ZoneAdmin");
         await CreateIdentityUserAsync(userManager, zoneAdminB, "ZoneAdmin");
-
-        dbContext.Zones.AddRange(zoneA, zoneB);
-        await dbContext.SaveChangesAsync();
-        zoneAdminA.ZoneId = zoneA.Id;
-        zoneAdminB.ZoneId = zoneB.Id;
-        await dbContext.SaveChangesAsync();
-
-        await SetIdentityZoneAsync(userManager, zoneAdminA.Id, zoneA.Id);
-        await SetIdentityZoneAsync(userManager, zoneAdminB.Id, zoneB.Id);
-
-        var customerA1 = NewDomainUser("customer.a1@test.example", "Customer A1", Role.EndUser, zoneA.Id);
-        var customerA2 = NewDomainUser("customer.a2@test.example", "Customer A2", Role.EndUser, zoneA.Id);
-        var customerB1 = NewDomainUser("customer.b1@test.example", "Customer B1", Role.EndUser, zoneB.Id);
-        var customerB2 = NewDomainUser("customer.b2@test.example", "Customer B2", Role.EndUser, zoneB.Id, isActive: false);
-        dbContext.DomainUsers.AddRange(customerA1, customerA2, customerB1, customerB2);
-        await dbContext.SaveChangesAsync();
         await CreateIdentityUserAsync(userManager, customerA1, "EndUser");
         await CreateIdentityUserAsync(userManager, customerA2, "EndUser");
         await CreateIdentityUserAsync(userManager, customerB1, "EndUser");
         await CreateIdentityUserAsync(userManager, customerB2, "EndUser");
-
-        var meterA1 = NewMeter("TEST-A1-01", customerA1.Id, zoneA.Id);
-        var meterA2 = NewMeter("TEST-A2-01", customerA2.Id, zoneA.Id);
-        var meterB1 = NewMeter("TEST-B1-01", customerB1.Id, zoneB.Id);
-        var meterB2 = NewMeter("TEST-B2-01", customerB2.Id, zoneB.Id);
-        dbContext.Meters.AddRange(meterA1, meterA2, meterB1, meterB2);
-        await dbContext.SaveChangesAsync();
 
         SeedData = new ApiSeedData(
             enterprise.Id,
@@ -166,41 +152,6 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         return domainUser.Id;
     }
 
-    public async Task<Guid> CreateIdentityOnlyEnterpriseAdminAsync(string email)
-    {
-        await using var scope = Services.CreateAsyncScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = new ApplicationUser
-        {
-            UserName = email,
-            Email = email,
-            FullName = "Identity Only Enterprise Admin",
-            IsActive = true,
-            LockoutEnabled = true
-        };
-        EnsureSucceeded(await userManager.CreateAsync(user, TestPassword));
-        EnsureSucceeded(await userManager.AddToRoleAsync(user, "EnterpriseAdmin"));
-        return user.Id;
-    }
-
-    public async Task<Guid> CreateIdentityOnlyZoneAdminAsync(string email, Guid zoneId)
-    {
-        await using var scope = Services.CreateAsyncScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = new ApplicationUser
-        {
-            UserName = email,
-            Email = email,
-            FullName = "Identity Only Zone Admin",
-            ZoneId = zoneId,
-            IsActive = true,
-            LockoutEnabled = true
-        };
-        EnsureSucceeded(await userManager.CreateAsync(user, TestPassword));
-        EnsureSucceeded(await userManager.AddToRoleAsync(user, "ZoneAdmin"));
-        return user.Id;
-    }
-
     public async Task DeactivateIdentityUserAsync(Guid userId)
     {
         await using var scope = Services.CreateAsyncScope();
@@ -232,14 +183,6 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         };
         EnsureSucceeded(await userManager.CreateAsync(identityUser, TestPassword));
         EnsureSucceeded(await userManager.AddToRoleAsync(identityUser, role));
-    }
-
-    private static async Task SetIdentityZoneAsync(UserManager<ApplicationUser> userManager, Guid userId, Guid zoneId)
-    {
-        var user = await userManager.FindByIdAsync(userId.ToString())
-            ?? throw new InvalidOperationException("Integration test Identity user was not found.");
-        user.ZoneId = zoneId;
-        EnsureSucceeded(await userManager.UpdateAsync(user));
     }
 
     private static void EnsureSucceeded(IdentityResult result)
@@ -302,22 +245,6 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>, 
         TariffCategory = TariffCategory.Residential
     };
 }
-
-public sealed class RecordingIntegrationEmailSender : IEmailSender
-{
-    private readonly ConcurrentQueue<RecordedIntegrationEmail> _messages = new();
-
-    public IReadOnlyCollection<RecordedIntegrationEmail> Messages => _messages.ToArray();
-
-    public Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        _messages.Enqueue(new RecordedIntegrationEmail(to, subject, htmlBody));
-        return Task.CompletedTask;
-    }
-}
-
-public sealed record RecordedIntegrationEmail(string To, string Subject, string HtmlBody);
 
 public sealed record ApiSeedData(
     Guid EnterpriseAdminId,

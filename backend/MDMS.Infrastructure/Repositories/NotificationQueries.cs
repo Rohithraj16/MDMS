@@ -13,7 +13,7 @@ public sealed class NotificationQueries(ApplicationDbContext dbContext) : INotif
         bool? isRead = null,
         CancellationToken cancellationToken = default)
     {
-        if (!await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
+        if (!await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
             return null;
 
         IQueryable<MDMS.Domain.Entities.Notification> notifications = dbContext.Notifications.AsNoTracking()
@@ -45,7 +45,7 @@ public sealed class NotificationQueries(ApplicationDbContext dbContext) : INotif
         int count = 5,
         CancellationToken cancellationToken = default)
     {
-        if (!await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
+        if (!await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
             return null;
 
         var takeCount = Math.Clamp(count, 1, 50);
@@ -65,7 +65,7 @@ public sealed class NotificationQueries(ApplicationDbContext dbContext) : INotif
 
     public async Task<int?> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
+        if (!await dbContext.DomainUsers.AsNoTracking().AnyAsync(user => user.Id == userId, cancellationToken))
             return null;
 
         return await dbContext.Notifications.AsNoTracking()

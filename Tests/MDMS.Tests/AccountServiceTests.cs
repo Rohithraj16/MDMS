@@ -1,7 +1,8 @@
 using MDMS.Application.Accounts;
+using MDMS.Domain.Entities;
+using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Accounts;
 using MDMS.Infrastructure.Persistence;
-using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -16,13 +17,13 @@ public sealed class AccountServiceTests
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("profile@example.test");
         var otherUser = NewUser("existing@example.test");
-        fixture.DbContext.Users.AddRange(user, otherUser);
+        fixture.DbContext.DomainUsers.AddRange(user, otherUser);
         await fixture.DbContext.SaveChangesAsync();
 
         var profile = await fixture.Service.UpdateProfileAsync(
             user.Id, " Updated Name ", " NEW@Example.Test ", " +123456789 ");
         var duplicateEmail = await fixture.Service.UpdateProfileAsync(
-            user.Id, "Updated Name", otherUser.Email!, "+123456789");
+            user.Id, "Updated Name", otherUser.Email, "+123456789");
 
         Assert.Equal(AccountOperationCode.Success, profile.Code);
         Assert.Equal("new@example.test", profile.Profile!.Email);
@@ -35,23 +36,22 @@ public sealed class AccountServiceTests
     {
         await using var fixture = await AccountFixture.CreateAsync();
         var user = NewUser("profile@example.test");
-        fixture.DbContext.Users.Add(user);
+        fixture.DbContext.DomainUsers.Add(user);
         await fixture.DbContext.SaveChangesAsync();
 
         var result = await fixture.Service.GetProfileAsync(user.Id);
 
         Assert.Equal(AccountOperationCode.Success, result.Code);
-        Assert.Equal(new ProfileDetails(user.Id, user.FullName, user.Email!, user.PhoneNumber!), result.Profile);
+        Assert.Equal(new ProfileDetails(user.Id, user.Name, user.Email, user.Phone), result.Profile);
     }
 
-    private static ApplicationUser NewUser(string email) => new()
+    private static User NewUser(string email) => new()
     {
-        FullName = "Test User",
+        Name = "Test User",
         Email = email,
-        NormalizedEmail = email.ToUpperInvariant(),
-        UserName = email,
-        NormalizedUserName = email.ToUpperInvariant(),
-        PhoneNumber = "+910000000000"
+        PasswordHash = "not-used",
+        Phone = "+910000000000",
+        Role = Role.EndUser
     };
 
     private sealed class AccountFixture(

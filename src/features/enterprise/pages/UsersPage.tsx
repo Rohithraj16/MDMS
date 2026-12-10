@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ConfirmDialog } from "../../../components/common";
 import { useToast } from "../../../components/common/ToastContext";
 import { useAuth } from "../../../context";
-import UserInviteDialog from "../../../shared/components/UserInviteDialog";
-import { createManagedUser, resendUserInvite } from "../../../services/userManagement";
 import { getErrorMessage } from "../../../services/http";
 import { AnalyticsDoughnutChart } from "../../../shared/components/AnalyticsCharts";
 import PageHeader from "../../../shared/components/PageHeader";
@@ -24,7 +22,6 @@ import {
   getUserStatusSummary,
   updateUserStatus,
 } from "../services/usersApi";
-import { getZones } from "../services/zonesApi";
 import type {
   UserListItemDto,
   UserRole,
@@ -76,19 +73,6 @@ export default function UsersPage() {
     action: "Active" | "Inactive";
     result: BulkDeactivateUsersResponse;
   } | null>(null);
-  const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const [invitePendingId, setInvitePendingId] = useState<string | null>(null);
-  const [inviteZones, setInviteZones] = useState<{ id: string; name: string }[]>([]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getZones({ page: 1, pageSize: 100, sortBy: "name", sortDir: "asc" }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setInviteZones(result.items.map(({ id, name }) => ({ id, name })));
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
 
   const roleFilter =
     activeTab === "admins"
@@ -196,19 +180,6 @@ export default function UsersPage() {
     [isUpdatingStatus, summaryRequest, toastError, toastSuccess, usersRequest],
   );
 
-  const handleResendInvite = useCallback(async (userId: string) => {
-    setInvitePendingId(userId);
-    try {
-      await resendUserInvite(userId);
-      toastSuccess("Invitation email sent.");
-      usersRequest.retry();
-    } catch (error) {
-      toastError(getErrorMessage(error));
-    } finally {
-      setInvitePendingId(null);
-    }
-  }, [toastError, toastSuccess, usersRequest]);
-
   const columns = useMemo<EnterpriseDataTableColumn<UserListItemDto>[]>(
     () => [
       {
@@ -258,8 +229,8 @@ export default function UsersPage() {
         sortBy: "status",
         render: (user) => (
           <StatusBadge
-            label={user.invitePending ? "Invite pending" : statusLabel[user.status]}
-            tone={user.invitePending ? "warning" : user.status === 0 ? "active" : "inactive"}
+            label={statusLabel[user.status]}
+            tone={user.status === 0 ? "active" : "inactive"}
           />
         ),
       },
@@ -272,36 +243,21 @@ export default function UsersPage() {
             return <span style={{ color: "var(--text-secondary)", fontSize: "12px" }}>Current user</span>;
           }
           const nextStatus: "Active" | "Inactive" = user.status === 0 ? "Inactive" : "Active";
-          return <div className="zones-action-group">
-            {user.invitePending && <button type="button" className="zones-inline-btn" disabled={invitePendingId === user.id}
-              onClick={() => void handleResendInvite(user.id)}>{invitePendingId === user.id ? "Sending..." : "Resend invite"}</button>}
-            <button type="button" className="zones-inline-btn" disabled={isUpdatingStatus}
-              onClick={() => setSingleTarget({ user, targetStatus: nextStatus })}>
+          return (
+            <button
+              type="button"
+              className="zones-inline-btn"
+              disabled={isUpdatingStatus}
+              onClick={() => setSingleTarget({ user, targetStatus: nextStatus })}
+            >
               {user.status === 0 ? "Deactivate" : "Activate"}
             </button>
-          </div>;
+          );
         },
       },
     ],
-    [currentUser?.id, handleResendInvite, invitePendingId, isUpdatingStatus, selectedIds, toggleSelect],
+    [currentUser?.id, isUpdatingStatus, selectedIds, toggleSelect],
   );
-
-  const handleCreateUser = async (request: Parameters<typeof createManagedUser>[0]) => {
-    try {
-      const created = await createManagedUser(request);
-      setIsInviteOpen(false);
-      setActiveTab(created.role === 0 ? "consumers" : "admins");
-      setStatus("");
-      setSearch("");
-      setPage(1);
-      usersRequest.retry();
-      summaryRequest.retry();
-      toastSuccess(`Invitation sent to ${created.email}.`);
-    } catch (error) {
-      toastError(getErrorMessage(error));
-      throw error;
-    }
-  };
 
   return (
     <main className="users-page">
@@ -310,7 +266,6 @@ export default function UsersPage() {
         subtitle="Monitor enterprise administrators, zone administrators and consumers."
         actions={
           <div className="zones-action-group">
-            <button type="button" className="zones-inline-btn" onClick={() => setIsInviteOpen(true)}>Add user</button>
             <button
               type="button"
               className="zones-inline-btn"
@@ -577,9 +532,6 @@ export default function UsersPage() {
           void handleSingleStatusChange();
         }}
       />
-
-      {isInviteOpen && <UserInviteDialog roles={["EndUser", "ZoneAdmin"]} zones={inviteZones}
-        onClose={() => setIsInviteOpen(false)} onSubmit={handleCreateUser} />}
 
       <ConfirmDialog
         isOpen={bulkAction !== null}

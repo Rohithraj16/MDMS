@@ -2,7 +2,6 @@ using MDMS.Domain.Enums;
 
 namespace MDMS.Domain.Entities;
 
-
 public sealed class Zone
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -16,6 +15,7 @@ public sealed class Zone
     public ZoneStatus Status { get; set; } = ZoneStatus.Active;
     public uint Version { get; set; }
 
+    public User? AdminUser { get; set; }
     public ICollection<User> Users { get; set; } = new List<User>();
     public ICollection<Meter> Meters { get; set; } = new List<Meter>();
     public ICollection<Alert> Alerts { get; set; } = new List<Alert>();

@@ -2,7 +2,6 @@
 
 namespace MDMS.Domain.Entities;
 
-
 public sealed class Notification
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -12,4 +11,5 @@ public sealed class Notification
     public bool IsRead { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
+    public User? User { get; set; }
 }

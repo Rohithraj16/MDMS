@@ -1,13 +1,17 @@
 using MDMS.Application.Authentication;
+using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
+using MDMS.Infrastructure.Persistence;
 using MDMS.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.Authentication;
 
 public sealed class AuthService(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
+    ApplicationDbContext dbContext,
     IJwtTokenService tokenService) : IAuthService
 {
     private static readonly HashSet<string> SupportedRoles =
@@ -99,7 +103,20 @@ public sealed class AuthService(
                 user.ZoneId);
         }
 
-        return null;
+        var legacyUser = await dbContext.DomainUsers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (legacyUser is null || !legacyUser.IsActive)
+        {
+            return null;
+        }
+
+        return new AuthUserDto(
+            legacyUser.Id,
+            legacyUser.Name,
+            legacyUser.Email,
+            legacyUser.Role.ToString(),
+            legacyUser.ZoneId);
     }
 
     private static string ToClientRole(string identityRole) =>

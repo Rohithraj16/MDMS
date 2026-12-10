@@ -2,7 +2,6 @@ using MDMS.Application.Dashboards;
 using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Persistence;
-using MDMS.Infrastructure.Persistence.Identity;
 using MDMS.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -26,14 +25,7 @@ public sealed class DashboardQueriesTests
             throw SkipException.ForSkip("The PostgreSQL test connection is not configured.");
 
         await using var connection = new NpgsqlConnection(connectionString);
-        try
-        {
-            await connection.OpenAsync();
-        }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InvalidPassword)
-        {
-            throw SkipException.ForSkip("The configured PostgreSQL test credentials were rejected.");
-        }
+        await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(connection).Options;
         await using var dbContext = new ApplicationDbContext(options);
@@ -41,8 +33,6 @@ public sealed class DashboardQueriesTests
 
         var zoneAdmin = NewUser("Zone Admin", null);
         dbContext.DomainUsers.Add(zoneAdmin);
-        await dbContext.SaveChangesAsync();
-        dbContext.Users.Add(NewIdentityUser(zoneAdmin));
         await dbContext.SaveChangesAsync();
 
         var zone = new Zone
@@ -67,7 +57,6 @@ public sealed class DashboardQueriesTests
             TariffCategory = TariffCategory.Residential
         };
         dbContext.DomainUsers.Add(customer);
-        dbContext.Users.Add(NewIdentityUser(customer));
         dbContext.Meters.Add(meter);
         await dbContext.SaveChangesAsync();
 
@@ -136,19 +125,6 @@ public sealed class DashboardQueriesTests
         Role = Role.EndUser,
         ZoneId = zoneId,
         IsActive = true
-    };
-
-    private static ApplicationUser NewIdentityUser(User user) => new()
-    {
-        Id = user.Id,
-        UserName = user.Email,
-        NormalizedUserName = user.Email.ToUpperInvariant(),
-        Email = user.Email,
-        NormalizedEmail = user.Email.ToUpperInvariant(),
-        FullName = user.Name,
-        ZoneId = user.ZoneId,
-        IsActive = user.IsActive,
-        LockoutEnabled = true
     };
 
     private static MeterReading NewReading(Guid meterId, decimal value, DateTimeOffset timestamp) => new()

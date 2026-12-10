@@ -31,7 +31,6 @@ export interface CustomerListItemDto {
 	zoneName: string | null;
 	meterCount: number;
 	status: UserStatus;
-	invitePending: boolean;
 }
 
 export interface CustomerDetailsDto extends CustomerListItemDto {

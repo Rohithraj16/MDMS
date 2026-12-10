@@ -3,9 +3,7 @@ import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../../components/common";
 import { useToast } from "../../../components/common/ToastContext";
 import { getErrorMessage } from "../../../services/http";
-import { createManagedUser, resendUserInvite } from "../../../services/userManagement";
 import CsvImportModal, { type CsvImportPreviewView } from "../../../shared/components/CsvImportModal";
-import UserInviteDialog from "../../../shared/components/UserInviteDialog";
 import "../../../shared/components/DataTable.css";
 import PageHeader from "../../../shared/components/PageHeader";
 import StatusBadge from "../../../shared/components/StatusBadge";
@@ -38,8 +36,6 @@ export default function UsersPage() {
 	}>({ key: "" });
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 	const [isImportOpen, setIsImportOpen] = useState(false);
-	const [isInviteOpen, setIsInviteOpen] = useState(false);
-	const [invitePendingId, setInvitePendingId] = useState<string | null>(null);
 	const [bulkAction, setBulkAction] = useState<"Active" | "Inactive" | null>(null);
 	const [singleTarget, setSingleTarget] = useState<{
 		customer: CustomerListItemDto;
@@ -149,32 +145,6 @@ export default function UsersPage() {
 		}
 	}
 
-	async function handleCreateUser(request: Parameters<typeof createManagedUser>[0]) {
-		try {
-			const created = await createManagedUser(request);
-			setIsInviteOpen(false);
-			setPage(1);
-			setRefreshKey((key) => key + 1);
-			toastSuccess(`Invitation sent to ${created.email}.`);
-		} catch (error) {
-			toastError(getErrorMessage(error));
-			throw error;
-		}
-	}
-
-	async function handleResendInvite(userId: string) {
-		setInvitePendingId(userId);
-		try {
-			await resendUserInvite(userId);
-			toastSuccess("Invitation email sent.");
-			setRefreshKey((key) => key + 1);
-		} catch (error) {
-			toastError(getErrorMessage(error));
-		} finally {
-			setInvitePendingId(null);
-		}
-	}
-
 	async function handlePreviewImport(file: File): Promise<CsvImportPreviewView> {
 		const preview = await previewCustomerImport(file);
 		lastPreviewRef.current = preview;
@@ -208,8 +178,6 @@ export default function UsersPage() {
 				subtitle="Customer accounts and their registered meter information."
 				actions={
 					<div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-						<button type="button" className="zone-users__details-button" disabled={!zoneId}
-							onClick={() => setIsInviteOpen(true)}>Add user</button>
 						<button
 							type="button"
 							className="zone-users__details-button"
@@ -299,17 +267,12 @@ export default function UsersPage() {
 												<td>{customer.meterCount}</td>
 												<td>
 													<StatusBadge
-														label={customer.invitePending ? "Invite pending" : customer.status === 0 ? "Active" : "Inactive"}
-														tone={customer.invitePending ? "warning" : customer.status === 0 ? "active" : "inactive"}
+														label={customer.status === 0 ? "Active" : "Inactive"}
+														tone={customer.status === 0 ? "active" : "inactive"}
 													/>
 												</td>
 												<td>
 													<div className="zone-users__actions">
-														{customer.invitePending && <button type="button" className="zone-users__details-button"
-															disabled={invitePendingId === customer.id}
-															onClick={() => void handleResendInvite(customer.id)}>
-															{invitePendingId === customer.id ? "Sending..." : "Resend invite"}
-														</button>}
 														<Link
 															className="zone-users__details-button"
 															to={`/zone/users/${encodeURIComponent(customer.id)}`}
@@ -373,9 +336,6 @@ export default function UsersPage() {
 				onConfirm={handleConfirmImport}
 				onImported={() => setRefreshKey((current) => current + 1)}
 			/>
-
-			{isInviteOpen && zoneId && <UserInviteDialog roles={["EndUser"]} zones={[]}
-				fixedZoneId={zoneId} onClose={() => setIsInviteOpen(false)} onSubmit={handleCreateUser} />}
 
 			<ConfirmDialog
 				isOpen={Boolean(singleTarget)}

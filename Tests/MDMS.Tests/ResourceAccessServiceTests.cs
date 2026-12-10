@@ -3,8 +3,6 @@ using MDMS.Domain.Entities;
 using MDMS.Domain.Enums;
 using MDMS.Infrastructure.Authorization;
 using MDMS.Infrastructure.Persistence;
-using MDMS.Infrastructure.Persistence.Identity;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -132,19 +130,6 @@ public sealed class ResourceAccessServiceTests
             };
 
             dbContext.DomainUsers.AddRange(firstAdmin, secondAdmin, firstCustomer, secondCustomer);
-            var endUserRole = new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = "EndUser", NormalizedName = "ENDUSER" };
-            var zoneAdminRole = new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = "ZoneAdmin", NormalizedName = "ZONEADMIN" };
-            dbContext.Roles.AddRange(endUserRole, zoneAdminRole);
-            dbContext.Users.AddRange(
-                new ApplicationUser { Id = firstAdmin.Id, FullName = "Admin A", ZoneId = firstZone.Id },
-                new ApplicationUser { Id = secondAdmin.Id, FullName = "Admin B", ZoneId = secondZone.Id },
-                new ApplicationUser { Id = firstCustomer.Id, FullName = "Customer A", ZoneId = firstZone.Id },
-                new ApplicationUser { Id = secondCustomer.Id, FullName = "Customer B", ZoneId = secondZone.Id });
-            dbContext.UserRoles.AddRange(
-                new IdentityUserRole<Guid> { UserId = firstAdmin.Id, RoleId = zoneAdminRole.Id },
-                new IdentityUserRole<Guid> { UserId = secondAdmin.Id, RoleId = zoneAdminRole.Id },
-                new IdentityUserRole<Guid> { UserId = firstCustomer.Id, RoleId = endUserRole.Id },
-                new IdentityUserRole<Guid> { UserId = secondCustomer.Id, RoleId = endUserRole.Id });
             dbContext.Zones.AddRange(firstZone, secondZone);
             dbContext.Meters.AddRange(firstMeter, secondMeter);
             await dbContext.SaveChangesAsync();

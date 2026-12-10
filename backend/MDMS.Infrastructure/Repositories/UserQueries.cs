@@ -59,8 +59,7 @@ public sealed class UserQueries(ApplicationDbContext dbContext, ICurrentUser cur
         var items = await ordered.Skip(skip).Take(pageSize)
             .Select(user => new UserListItemDto(user.Id, user.Name, user.Email, user.Role,
                 user.Zone == null ? null : user.Zone.Name,
-                user.IsActive ? UserStatus.Active : UserStatus.Inactive,
-                user.IsActive && dbContext.Users.Any(identityUser => identityUser.Id == user.Id && identityUser.PasswordHash == null)))
+                user.IsActive ? UserStatus.Active : UserStatus.Inactive))
             .ToListAsync(cancellationToken);
         return new PagedResult<UserListItemDto>(items, totalCount, page, pageSize);
     }
